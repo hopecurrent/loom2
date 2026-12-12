@@ -1,7 +1,7 @@
 //! An ending the store could not keep, said again by the host itself
 //! (decision 0035, "Where the two hosts differ"; finding 130).
 //!
-//! **`STOE-exit`.** A place hands each ending in once. One the store could
+//! **`STOL-exit`.** A place hands each ending in once. One the store could
 //! not keep the host remembers, asks to be woken a second on, and says
 //! again at that wake, before its step, until it is kept. The contract
 //! (`support/contract.rs`) holds every place to the whole of it; these are
@@ -15,12 +15,12 @@ mod contract;
 use std::error::Error;
 
 use serde_json::{Value, json};
-use stoe_engine::define::Weave;
-use stoe_host::event::LOG_KEEP;
-use stoe_host::host::{End, Host, Ran, Told, placed, reasons};
-use stoe_host::request::Request;
-use stoe_host::serve::WeaveId;
-use stoe_host::threading::RETRY_MS;
+use stol_engine::define::Weave;
+use stol_host::event::LOG_KEEP;
+use stol_host::host::{End, Host, Ran, Told, placed, reasons};
+use stol_host::request::Request;
+use stol_host::serve::WeaveId;
+use stol_host::threading::RETRY_MS;
 
 use contract::{Breaker, Flaky, T0};
 
@@ -34,7 +34,7 @@ fn host() -> Result<(Hosted, Breaker), Box<dyn Error>> {
     let parts = Weave::from_json(contract::WEAVE)?
         .parts::<Value, ()>(contract::NAME)
         .map_err(reasons)?;
-    let stoe = placed(parts, contract::ENDPOINT)?;
+    let stol = placed(parts, contract::ENDPOINT)?;
     let told = Told {
         weave: WeaveId::of(contract::NAME, contract::WEAVE.as_bytes()),
         token: None,
@@ -42,7 +42,7 @@ fn host() -> Result<(Hosted, Breaker), Box<dyn Error>> {
         log_keep: LOG_KEEP,
     };
     let breaker = Breaker::default();
-    Ok((Host::new(stoe, Flaky::new(breaker.clone()), told), breaker))
+    Ok((Host::new(stol, Flaky::new(breaker.clone()), told), breaker))
 }
 
 /// A record posted to `completes` at [`T0`], and the number of the command
@@ -78,7 +78,7 @@ fn states(host: &mut Hosted, now: u64) -> Result<Vec<String>, Box<dyn Error>> {
         .collect())
 }
 
-/// **`STOE-exit`** / finding 130. An ending not kept asks for a wake a
+/// **`STOL-exit`** / finding 130. An ending not kept asks for a wake a
 /// second on, and is not said again before it; one the store fails again
 /// at that wake is owed again, a second later; the next is kept, and the
 /// record moves by it. Each time it was not kept is a line in the log.
@@ -102,7 +102,7 @@ fn finding_130_an_ending_not_kept_is_said_again_until_it_is() -> TestResult {
     assert_eq!(host.alarm(again), Some(again + RETRY_MS));
     assert_eq!(states(&mut host, again)?, ["completes"]);
 
-    // Kept: nothing is owed, and the stoe is idle.
+    // Kept: nothing is owed, and the stol is idle.
     assert_eq!(host.alarm(again + RETRY_MS), None);
     assert_eq!(states(&mut host, again + RETRY_MS)?, ["done"]);
     let not_kept = host
@@ -114,7 +114,7 @@ fn finding_130_an_ending_not_kept_is_said_again_until_it_is() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-exit`** / finding 130. An ending the place says again itself,
+/// **`STOL-exit`** / finding 130. An ending the place says again itself,
 /// and is kept, is owed no longer: the wake the host asked for says
 /// nothing again, and nothing is logged for it.
 #[test]
@@ -134,7 +134,7 @@ fn finding_130_an_ending_said_again_by_the_place_is_owed_no_longer() -> TestResu
     Ok(())
 }
 
-/// **`STOE-timeout`** / finding 130. A wake whose own step the store could
+/// **`STOL-timeout`** / finding 130. A wake whose own step the store could
 /// not keep, with an ending owed for later, is woken again at the sooner
 /// of the two.
 #[test]

@@ -1,8 +1,8 @@
 //! The laptop's HTTP: axum carries each request to the host and its reply
 //! back (decision 0035, point 2, "listen").
 //!
-//! What a request asks, how one is refused, the token and what the stoe
-//! replies are the host's, written once for every place ([`stoe_host`]):
+//! What a request asks, how one is refused, the token and what the stol
+//! replies are the host's, written once for every place ([`stol_host`]):
 //! axum here reads a request's bytes into a [`request::Request`], hands it
 //! to the host (`Fetch`), and sends back the [`request::Response`] it
 //! gets. A body is read only when the host reads one (`Fetch::reads_body`),
@@ -24,11 +24,11 @@ use axum::{
     },
     response::{IntoResponse, Response},
 };
-use stoe_host::request;
-use stoe_host::serve;
-use stoe_host::threading::CHALLENGE;
+use stol_host::request;
+use stol_host::serve;
+use stol_host::threading::CHALLENGE;
 
-pub use stoe_host::serve::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
+pub use stol_host::serve::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
 
 /// What axum hands each request to: the host, behind its lock.
 pub(crate) trait Fetch: Send + Sync {
@@ -61,7 +61,7 @@ async fn answer(State(host): State<Arc<dyn Fetch>>, request: Request) -> Respons
     send(host.fetch(&read))
 }
 
-/// The request as `stoe-host` reads one. A header that is not UTF-8 is
+/// The request as `stol-host` reads one. A header that is not UTF-8 is
 /// read with what is not replaced.
 fn read(parts: &Parts, body: Vec<u8>) -> request::Request {
     let header = |name: &str| {

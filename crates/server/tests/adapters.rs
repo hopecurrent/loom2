@@ -13,12 +13,12 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 /// The six event types (decision 0025, point 1 and "Read without asking").
 const TYPES: [&str; 6] = [
-    "stoelzl.record.posted",
-    "stoelzl.record.refused",
-    "stoelzl.record.moved",
-    "stoelzl.record.gone",
-    "stoelzl.command.started",
-    "stoelzl.command.ended",
+    "stol.record.posted",
+    "stol.record.refused",
+    "stol.record.moved",
+    "stol.record.gone",
+    "stol.command.started",
+    "stol.command.ended",
 ];
 
 /// What `data` may hold of what a weave names (decision 0039, point 9).
@@ -47,7 +47,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> std::io::Result<Self> {
         let path =
-            std::env::temp_dir().join(format!("stoe-adapters-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("stol-adapters-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path)?;
         Ok(Self(path))
@@ -65,7 +65,7 @@ impl Drop for Scratch {
 fn append(dir: &Path, env: &[(&str, &Path)], event: &str) -> std::io::Result<Output> {
     let mut child = Command::new(adapters().join("append-to-file"))
         .current_dir(dir)
-        .env_remove("STOE_EVENTS_FILE")
+        .env_remove("STOL_EVENTS_FILE")
         .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -86,7 +86,7 @@ fn examples() -> Result<Vec<String>, Box<dyn Error>> {
 
 /// Decision 0025, point 2: an adapter that is a command is handed the
 /// event on its stdin. `append-to-file` appends each event, as it came, as
-/// one line of the file `STOE_EVENTS_FILE` names; a pretty-printed event
+/// one line of the file `STOL_EVENTS_FILE` names; a pretty-printed event
 /// is still one line, and prints nothing.
 #[test]
 fn append_to_file_appends_each_event_as_one_line() -> TestResult {
@@ -102,7 +102,7 @@ fn append_to_file_appends_each_event_as_one_line() -> TestResult {
         } else {
             serde_json::to_string_pretty(&value)?
         };
-        let ran = append(&scratch.0, &[("STOE_EVENTS_FILE", &file)], &text)?;
+        let ran = append(&scratch.0, &[("STOL_EVENTS_FILE", &file)], &text)?;
         assert!(
             ran.status.success(),
             "{}",
@@ -121,7 +121,7 @@ fn append_to_file_appends_each_event_as_one_line() -> TestResult {
     Ok(())
 }
 
-/// Decision 0025, point 2: with no `STOE_EVENTS_FILE`, the events go to
+/// Decision 0025, point 2: with no `STOL_EVENTS_FILE`, the events go to
 /// `events.jsonl` in the directory the command is run in.
 #[test]
 fn append_to_file_writes_events_jsonl_by_default() -> TestResult {
@@ -147,7 +147,7 @@ fn append_to_file_refuses_an_empty_stdin() -> TestResult {
     let scratch = Scratch::new("empty")?;
     let file = scratch.0.join("kept.jsonl");
     std::fs::write(&file, "before\n")?;
-    let ran = append(&scratch.0, &[("STOE_EVENTS_FILE", &file)], "\n")?;
+    let ran = append(&scratch.0, &[("STOL_EVENTS_FILE", &file)], "\n")?;
     assert_eq!(ran.status.code(), Some(1));
     assert_eq!(
         String::from_utf8_lossy(&ran.stderr).trim(),

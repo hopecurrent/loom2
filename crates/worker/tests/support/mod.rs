@@ -1,5 +1,5 @@
 //! What the tests stand in for a Durable Object with: a SQLite database in
-//! memory behind [`Sql`], and posts to hand a stoe.
+//! memory behind [`Sql`], and posts to hand a stol.
 
 // Each test file uses its own part of this.
 #![allow(dead_code)]
@@ -11,11 +11,11 @@ use std::rc::Rc;
 use rusqlite::types::{Value as Bound, ValueRef};
 use rusqlite::{Connection, params_from_iter};
 use serde_json::Value;
-use stoe_engine::define::{Weave, minutes};
-use stoe_worker::http::Request;
-use stoe_worker::sql::{Sql, SqlValue};
+use stol_engine::define::{Weave, minutes};
+use stol_worker::http::Request;
+use stol_worker::sql::{Sql, SqlValue};
 
-/// The document of a dev stoe, written here: what a Worker is handed as
+/// The document of a dev stol, written here: what a Worker is handed as
 /// its `WEAVE`. A work item is placed at the start, `queued`, and
 /// leased at once; a lease that runs out, after thirty minutes, puts it
 /// back in the queue. The Worker knows no weave by name; a test hands
@@ -34,12 +34,12 @@ pub fn dev() -> String {
     .to_json()
 }
 
-/// The document of a ci stoe, written here: a candidate is queued, then
+/// The document of a ci stol, written here: a candidate is queued, then
 /// tested, and is admitted when its merge, type and lint checks are all
 /// green, or else rejected.
 #[must_use]
 pub fn ci() -> String {
-    let green = |check: &str| stoe_core::Expr::field(check);
+    let green = |check: &str| stol_core::Expr::field(check);
     Weave::from(
         Weave::new()
             .start("queued")
@@ -176,7 +176,7 @@ impl Sql for Sqlite {
     }
 }
 
-/// A post to a stoe: the record that is its body, and the post's own ID,
+/// A post to a stol: the record that is its body, and the post's own ID,
 /// sent as its `Idempotency-Key` (decision 0025, the standing rule).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Post {

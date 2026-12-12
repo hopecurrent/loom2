@@ -7,10 +7,10 @@ use std::error::Error;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use stoe_core::{Exited, Expr};
-use stoe_engine::construct::Stoe;
-use stoe_engine::define::Weave;
-use stoe_engine::{Arrival, Ended, Engine, Gone, MemoryStore, Moved, Reason, Started, Verb};
+use stol_core::{Exited, Expr};
+use stol_engine::construct::Stol;
+use stol_engine::define::Weave;
+use stol_engine::{Arrival, Ended, Engine, Gone, MemoryStore, Moved, Reason, Started, Verb};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -40,8 +40,8 @@ fn engine() -> Result<Engine<Value, MemoryStore<Value>>, String> {
         .parts("changes")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://changes.test".to_string();
-    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    Ok(Engine::new(stoe, MemoryStore::new()))
+    let stol = Stol::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    Ok(Engine::new(stol, MemoryStore::new()))
 }
 
 fn moved(id: &str, from: &str, to: &str, reason: Reason) -> Moved {
@@ -60,7 +60,7 @@ fn ended(number: u64, exited: Exited) -> Ended {
         number,
         exited,
         printed: Vec::new(),
-        ending: stoe_engine::step::Ending::default(),
+        ending: stol_engine::step::Ending::default(),
     }
 }
 
@@ -198,7 +198,7 @@ fn decision_0025_a_started_command_names_its_record() -> TestResult {
     Ok(())
 }
 
-/// Decision 0025 and `STOE-gone`: a record let go is said with its ID and
+/// Decision 0025 and `STOL-gone`: a record let go is said with its ID and
 /// the state it left, and is not said to have moved.
 #[test]
 fn decision_0025_a_record_let_go_says_its_id_and_the_state_it_left() -> TestResult {

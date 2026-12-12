@@ -2,10 +2,10 @@
 # examples/issues/leaves/validate — check that an issue follows the format.
 #
 # The issues weave runs this as the `run` of its start, `posted`
-# (examples/issues/issues.stoe.json names `validate`, and the host finds this
+# (examples/issues/issues.stol.json names `validate`, and the host finds this
 # file in the weave's leaves/ folder):
 #
-#     stoe --host examples/issues/threading.json
+#     stol --host examples/issues/threading.json
 #
 # stdin   The record, as JSON: the issue.
 #           title   a string, not empty, at most 120 characters

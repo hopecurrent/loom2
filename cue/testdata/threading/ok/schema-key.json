@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/hopecurrent/stoe/main/schema/threading.schema.json",
+  "$schema": "https://raw.githubusercontent.com/hopecurrent/stol/main/schema/threading.schema.json",
   "weave": "weave.json",
   "port": 3000
 }

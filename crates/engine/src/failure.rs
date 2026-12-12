@@ -1,10 +1,10 @@
-//! The three kinds of failure a stoe can meet, and the error types that reach
+//! The three kinds of failure a stol can meet, and the error types that reach
 //! one.
 //!
-//! A stoe does not report a failure of one kind as another. A record it
+//! A stol does not report a failure of one kind as another. A record it
 //! cannot read ([`Unreadable`](crate::Unreadable)) and a gate's error are
 //! input; a store that fails is local; a
-//! stoe that cannot be built is construction. A failure reaches exactly one
+//! stol that cannot be built is construction. A failure reaches exactly one
 //! kind.
 //!
 //! `FailureKind` is `#[non_exhaustive]` on purpose: a fourth kind is a minor
@@ -22,13 +22,13 @@ use crate::record::Unwritable;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FailureKind {
-    /// A record reached this stoe and failed its own gate. It goes back to the
+    /// A record reached this stol and failed its own gate. It goes back to the
     /// caller; nothing is stored.
     Input,
     /// The store or an effect failed. The pass aborts and the transition is not
     /// committed.
     Local,
-    /// The stoe could not be built. There is no stoe to carry on with, so the
+    /// The stol could not be built. There is no stol to carry on with, so the
     /// process stops.
     Construction,
 }

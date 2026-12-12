@@ -19,7 +19,7 @@
 # threading the host image reads, and the weave it names):
 #   FLY_API_TOKEN  the token fly uses
 #   FLY_APP        the app's name; fly.toml names none (decision 0031)
-#   STOE_IMAGE     the image to run, already built and published where
+#   STOL_IMAGE     the image to run, already built and published where
 #                  Fly.io can pull it: the host in the weave's image
 #                  (containers/host/Dockerfile), built for linux/amd64
 #                  where that is native. Nothing is built here.
@@ -31,15 +31,15 @@
 # Cloudflare (the directory holds wrangler.jsonc and threading.json, whose
 # `weave` names the weave):
 #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID  what wrangler uses
-#   STOE_ENDPOINT  the address the Worker is reached at, handed to it as
+#   STOL_ENDPOINT  the address the Worker is reached at, handed to it as
 #                  ENDPOINT; its /health is asked
-#   STOE_TOKEN must be a secret of the Worker, or the stoe is open to
+#   STOL_TOKEN must be a secret of the Worker, or the stol is open to
 #   anyone: `wrangler secret list` is asked for its name.
 #   Wrangler builds a Worker's container images for linux/amd64, so with
 #   containers it runs only where amd64 is native (finding 111): on
 #   another machine a real run stops, and a dry run says so.
 #
-# env     STOE_DEPLOY_WAIT  Seconds to keep asking /health (default 300),
+# env     STOL_DEPLOY_WAIT  Seconds to keep asking /health (default 300),
 #                           every 5 seconds.
 #
 # --dry-run checks the directory and the variables as a real run does,
@@ -170,10 +170,10 @@ names_in() {
 }
 
 # Asks GET <url> until its weave's sha256 is the one given, for up to
-# STOE_DEPLOY_WAIT seconds.
+# STOL_DEPLOY_WAIT seconds.
 ask_health() {
     url=$1 want=$2
-    wait=${STOE_DEPLOY_WAIT:-300}
+    wait=${STOL_DEPLOY_WAIT:-300}
     if [ -n "$dry" ]; then
         printf 'would ask: %s until its weave.sha256 is %s, for up to %s seconds\n' "$url" "$want" "$wait"
         return 0
@@ -209,7 +209,7 @@ deploy_fly() {
     if grep -Eq '^[[:space:]]*app[[:space:]]*=' "$toml"; then
         stop "$toml names an app: remove its app line; the app is read from FLY_APP (decision 0031)"
     fi
-    need_variables FLY_API_TOKEN FLY_APP STOE_IMAGE
+    need_variables FLY_API_TOKEN FLY_APP STOL_IMAGE
     need_tool fly "scripts/setup installs it."
     want=$(sha256_of "$weave")
     needed=$(names_in "$threading")
@@ -233,7 +233,7 @@ deploy_fly() {
     fi
 
     # --ha=false: one machine, as the journal is one file on one volume.
-    run fly deploy --config "$toml" --app "$FLY_APP" --image "$STOE_IMAGE" --ha=false
+    run fly deploy --config "$toml" --app "$FLY_APP" --image "$STOL_IMAGE" --ha=false
     ask_health "https://$FLY_APP.fly.dev/health" "$want"
 }
 
@@ -242,7 +242,7 @@ deploy_cloudflare() {
     config=$dir/wrangler.jsonc
     [ -f "$config" ] || stop "$config is not here"
     weave=$(weave_of "$dir/threading.json")
-    need_variables CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID STOE_ENDPOINT
+    need_variables CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID STOL_ENDPOINT
     need_tool wrangler "scripts/setup installs it."
     if grep -q '"containers"' "$config"; then
         machine=$(uname -m)
@@ -260,17 +260,17 @@ deploy_cloudflare() {
     # sha256 of what it is handed is the file's.
     text=$(cat "$weave"; printf x)
     text=${text%x}
-    endpoint=${STOE_ENDPOINT%/}
+    endpoint=${STOL_ENDPOINT%/}
 
     if [ -n "$dry" ]; then
         run wrangler secret list --config "$config" --format json
-        echo "would check: STOE_TOKEN is a secret of the Worker"
+        echo "would check: STOL_TOKEN is a secret of the Worker"
     else
         printf '+ %s\n' "$(quoted wrangler secret list --config "$config" --format json)"
         held=$(wrangler secret list --config "$config" --format json) ||
-            stop "wrangler secret list failed: put STOE_TOKEN first (wrangler secret put STOE_TOKEN --config $config)"
-        printf '%s' "$held" | jq -r '.[] | .name | strings' | grep -qx STOE_TOKEN ||
-            stop "STOE_TOKEN is not a secret of the Worker, so its stoe would be open to anyone: wrangler secret put STOE_TOKEN --config $config. Nothing was deployed"
+            stop "wrangler secret list failed: put STOL_TOKEN first (wrangler secret put STOL_TOKEN --config $config)"
+        printf '%s' "$held" | jq -r '.[] | .name | strings' | grep -qx STOL_TOKEN ||
+            stop "STOL_TOKEN is not a secret of the Worker, so its stol would be open to anyone: wrangler secret put STOL_TOKEN --config $config. Nothing was deployed"
     fi
 
     run wrangler deploy --config "$config" --var "WEAVE:$text" --var "ENDPOINT:$endpoint"

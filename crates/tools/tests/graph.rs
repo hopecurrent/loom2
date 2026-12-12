@@ -3,7 +3,7 @@
 //! back, to be read by a person, every state and every way out.
 //!
 //! No spec id names the drawing yet; each test names the decision and the
-//! item. The drawing is made in `stoe-tools`, as a function of the weave,
+//! item. The drawing is made in `stol-tools`, as a function of the weave,
 //! with no IO, so every caller draws the same thing. The drawings of whole
 //! weaves are kept as fixtures: the design loop's weave, as the owner was
 //! shown it on 2026-12-11 and rewritten for weavecode version 0.1, and the dev
@@ -13,19 +13,19 @@
 
 use std::error::Error;
 
-use stoe_core::{Expr, Op};
-use stoe_engine::construct::ConstructionError;
-use stoe_engine::define::Weave;
-use stoe_tools::graph::{Drawing, mermaid};
+use stol_core::{Expr, Op};
+use stol_engine::construct::ConstructionError;
+use stol_engine::define::Weave;
+use stol_tools::graph::{Drawing, mermaid};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, as it is checked in.
-const DEV: &str = include_str!("../../../examples/weaves/dev.stoe.json");
+const DEV: &str = include_str!("../../../examples/weaves/dev.stol.json");
 
 /// The design loop's weave: 22 states, a ladder of reading states each with
 /// a state to wait in, and 13 ways out on failure to three dead ends.
-const DESIGN_LOOP: &str = include_str!("../../engine/tests/fixtures/design-loop.stoe.json");
+const DESIGN_LOOP: &str = include_str!("../../engine/tests/fixtures/design-loop.stol.json");
 
 /// The first lines of every drawing.
 const HEAD: &str = "stateDiagram-v2\n    direction TB\n";
@@ -97,11 +97,11 @@ fn graph_0026_24_17_draws_each_example() -> TestResult {
         include_str!("../../engine/tests/fixtures/dev.mmd")
     );
     assert_eq!(
-        drawn(include_str!("../../../examples/intake/intake.stoe.json"))?,
+        drawn(include_str!("../../../examples/intake/intake.stol.json"))?,
         include_str!("fixtures/intake.mmd")
     );
     assert_eq!(
-        drawn(include_str!("../../../examples/issues/issues.stoe.json"))?,
+        drawn(include_str!("../../../examples/issues/issues.stol.json"))?,
         include_str!("fixtures/issues.mmd")
     );
     Ok(())

@@ -8,12 +8,12 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use stoe_engine::step::Ending;
-use stoe_engine::{Carry, Gone, Line, Moved, Reason, Started, Stepped, Verb};
-use stoe_host::event::{
+use stol_engine::step::Ending;
+use stol_engine::{Carry, Gone, Line, Moved, Reason, Started, Stepped, Verb};
+use stol_host::event::{
     CUT, Event, Kind, LOG_KEEP, RECORD_KEEP, gone_line, kept_end, label, rfc3339,
 };
-use stoe_host::threading::{Adapter, AdapterTo, Threading};
+use stol_host::threading::{Adapter, AdapterTo, Threading};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -130,7 +130,7 @@ fn decision_0025_an_event_is_one_line_in_order() {
     let json = Event::posted("7", "new").to_json("desk", "a-1", 1_765_357_205_501);
     assert_eq!(
         json,
-        r#"{"specversion":"1.0","id":"a-1","source":"desk","type":"stoelzl.record.posted","time":"2025-12-10T09:00:05.501Z","subject":"7","data":{"to":"new","reason":"Posted"}}"#
+        r#"{"specversion":"1.0","id":"a-1","source":"desk","type":"stol.record.posted","time":"2025-12-10T09:00:05.501Z","subject":"7","data":{"to":"new","reason":"Posted"}}"#
     );
 }
 
@@ -277,10 +277,10 @@ fn decision_0034_point_6_an_ending_is_said_as_the_log_is_told() {
     assert_eq!(told.data.duration_ms, Some(9));
 }
 
-/// `STOE-gone`. A record that is gone is one line, with the state it left,
+/// `STOL-gone`. A record that is gone is one line, with the state it left,
 /// the same on every host (decision 0034, point 6).
 #[test]
-fn stoe_gone_is_one_line_with_the_state_it_left() {
+fn stol_gone_is_one_line_with_the_state_it_left() {
     let gone = Gone {
         id: "a".to_string(),
         from: "done".to_string(),
@@ -288,7 +288,7 @@ fn stoe_gone_is_one_line_with_the_state_it_left() {
     };
     assert_eq!(
         gone_line(&gone),
-        r#"stoe: a record left "done" for nowhere and is gone"#
+        r#"stol: a record left "done" for nowhere and is gone"#
     );
 }
 
@@ -310,8 +310,8 @@ fn decision_0025_kinds_are_named_by_their_type() {
     for kind in Kind::ALL {
         assert_eq!(Kind::of_type(kind.type_name()), Some(kind));
     }
-    assert_eq!(Kind::of_type("stoelzl.record.posted"), Some(Kind::Posted));
-    assert_eq!(Kind::of_type("stoelzl.record.lost"), None);
+    assert_eq!(Kind::of_type("stol.record.posted"), Some(Kind::Posted));
+    assert_eq!(Kind::of_type("stol.record.lost"), None);
 }
 
 /// The document `adapters` writes, or the error reading it gives.
@@ -379,7 +379,7 @@ fn decision_0025_adapters_are_read_from_the_threading() -> TestResult {
     let document = read(
         r#"[
           { "command": "adapters/append-to-file" },
-          { "url": "https://example.test/in", "events": ["stoelzl.record.moved"],
+          { "url": "https://example.test/in", "events": ["stol.record.moved"],
             "headers": { "X-User": "writer", "X-Key": { "env": "KEY" } } }
         ]"#,
     )?;
@@ -443,8 +443,8 @@ fn decision_0025_an_adapter_written_wrong_is_an_error_in_words() {
         r#"only an adapter with a "url" has "headers""#,
     );
     refused(
-        r#"[{ "url": "https://b", "events": ["stoelzl.record.lost"] }]"#,
-        r#""stoelzl.record.lost" is not an event type: the types are stoelzl.record.posted, "#,
+        r#"[{ "url": "https://b", "events": ["stol.record.lost"] }]"#,
+        r#""stol.record.lost" is not an event type: the types are stol.record.posted, "#,
     );
     refused(
         r#"[{ "url": "https://b", "headers": { "X-Key": 1 } }]"#,

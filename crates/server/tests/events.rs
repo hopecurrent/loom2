@@ -1,4 +1,4 @@
-//! The laptop host says each event to its adapters: a stoe started from a
+//! The laptop host says each event to its adapters: a stol started from a
 //! threading that lists them, talked to over HTTP, with
 //! `adapters/append-to-file` as a real command adapter and a listener on
 //! this machine as an address adapter.
@@ -18,9 +18,9 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use serde_json::{Value, json};
-use stoe_host::threading::Threading;
-use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::threading;
+use stol_host::threading::Threading;
+use stol_server::http::{HELD_PATH, RECORDS_PATH};
+use stol_server::threading;
 use tokio::net::TcpListener;
 use tokio::process::Command;
 
@@ -32,7 +32,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> std::io::Result<Self> {
-        let path = std::env::temp_dir().join(format!("stoe-events-{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("stol-events-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path)?;
         Ok(Self(path))
@@ -113,7 +113,7 @@ async fn listener() -> Result<(String, Heard), Failure> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     tokio::spawn(async move { axum::serve(listener, app).await });
-    Ok((format!("http://{address}/events?from=stoe"), heard))
+    Ok((format!("http://{address}/events?from=stol"), heard))
 }
 
 /// The lines of `file`, each read as JSON; none when it is not there yet.
@@ -156,7 +156,7 @@ fn last_move<'a>(events: &'a [Value], subject: &str) -> Result<&'a Value, Failur
     Ok(events
         .iter()
         .rev()
-        .find(|e| e["type"] == "stoelzl.record.moved" && e["subject"] == subject)
+        .find(|e| e["type"] == "stol.record.moved" && e["subject"] == subject)
         .ok_or_else(|| format!("no move of {subject}"))?)
 }
 
@@ -185,7 +185,7 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
             { "url": "http://127.0.0.1:9/nowhere" },
             {
                 "command": format!(
-                    "STOE_EVENTS_FILE='{}' '{}'",
+                    "STOL_EVENTS_FILE='{}' '{}'",
                     kept.display(),
                     append_to_file().display()
                 )
@@ -193,7 +193,7 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
             {
                 "url": url,
                 "headers": { "X-Key": { "env": "EVENTS_KEY" }, "X-Plain": "plain" },
-                "events": ["stoelzl.record.moved", "stoelzl.command.ended"]
+                "events": ["stol.record.moved", "stol.command.ended"]
             }
         ]
     });
@@ -201,8 +201,8 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
     let host = threading::settle_with(document, |name| {
         (name == "EVENTS_KEY").then(|| "k3y".to_string())
     })?;
-    let stoe = host.start().await?;
-    let base = stoe.base_url().to_string();
+    let stol = host.start().await?;
+    let base = stol.base_url().to_string();
     let client = reqwest::Client::new();
 
     let mut ids = Vec::new();
@@ -233,12 +233,12 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
 
     let types: HashSet<&str> = events.iter().filter_map(|e| e["type"].as_str()).collect();
     let six = [
-        "stoelzl.record.posted",
-        "stoelzl.record.refused",
-        "stoelzl.record.moved",
-        "stoelzl.record.gone",
-        "stoelzl.command.started",
-        "stoelzl.command.ended",
+        "stol.record.posted",
+        "stol.record.refused",
+        "stol.record.moved",
+        "stol.record.gone",
+        "stol.command.started",
+        "stol.command.ended",
     ];
     assert_eq!(types, six.into_iter().collect());
     let unique: HashSet<&str> = events.iter().filter_map(|e| e["id"].as_str()).collect();
@@ -251,14 +251,14 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
     }
 
     assert_eq!(
-        one(&events, "stoelzl.record.posted", ok)?["data"],
+        one(&events, "stol.record.posted", ok)?["data"],
         json!({ "to": "new", "reason": "Posted" })
     );
     assert_eq!(
-        one(&events, "stoelzl.record.posted", lost)?["data"],
+        one(&events, "stol.record.posted", lost)?["data"],
         json!({ "to": "limbo", "reason": "Posted" })
     );
-    let refused = one(&events, "stoelzl.record.refused", "e-refused")?;
+    let refused = one(&events, "stol.record.refused", "e-refused")?;
     assert_eq!(refused["data"]["reason"], "Refused");
     assert!(
         refused["data"]["message"]
@@ -266,23 +266,23 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
             .is_some_and(|m| m.contains("nowhere"))
     );
     assert_eq!(
-        one(&events, "stoelzl.command.started", ok)?["data"],
+        one(&events, "stol.command.started", ok)?["data"],
         json!({ "from": "work", "command": "work" })
     );
-    let ended = &one(&events, "stoelzl.command.ended", ok)?["data"];
+    let ended = &one(&events, "stol.command.ended", ok)?["data"];
     assert_eq!(
         (ended["exit"].clone(), ended["stderr"].clone()),
         (json!(0), json!(""))
     );
     assert!(ended["duration_ms"].is_u64());
-    let ended = &one(&events, "stoelzl.command.ended", bad)?["data"];
+    let ended = &one(&events, "stol.command.ended", bad)?["data"];
     assert_eq!(
         (ended["exit"].clone(), ended["stderr"].clone()),
         (json!(1), json!("it broke"))
     );
     let moves: Vec<&Value> = events
         .iter()
-        .filter(|e| e["type"] == "stoelzl.record.moved" && e["subject"] == ok.as_str())
+        .filter(|e| e["type"] == "stol.record.moved" && e["subject"] == ok.as_str())
         .map(|e| &e["data"])
         .collect();
     assert_eq!(
@@ -297,12 +297,12 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
         json!({ "from": "work", "to": "failed", "reason": "Failed" })
     );
     assert_eq!(
-        one(&events, "stoelzl.record.gone", lost)?["data"],
+        one(&events, "stol.record.gone", lost)?["data"],
         json!({ "from": "limbo", "reason": "Gone" })
     );
 
     // Killed at its limit: `TimedOut`, said in its ending and then in its move.
-    let ended = one(&events, "stoelzl.command.ended", slow)?;
+    let ended = one(&events, "stol.command.ended", slow)?;
     assert_eq!(ended["data"]["reason"], "TimedOut");
     assert!(ended["data"].get("exit").is_none(), "{ended}");
     assert!(ended["data"]["message"].is_string(), "{ended}");
@@ -328,7 +328,7 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
         assert_eq!(headers["x-plain"], "plain");
         let event: Value = serde_json::from_str(body)?;
         assert!(
-            ["stoelzl.record.moved", "stoelzl.command.ended"]
+            ["stol.record.moved", "stol.command.ended"]
                 .contains(&event["type"].as_str().unwrap_or_default()),
             "{event}"
         );
@@ -361,8 +361,8 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
             .collect()
     );
 
-    // A hanging adapter does not hold the stoe up when it stops.
-    tokio::time::timeout(Duration::from_secs(5), stoe.shutdown()).await?;
+    // A hanging adapter does not hold the stol up when it stops.
+    tokio::time::timeout(Duration::from_secs(5), stol.shutdown()).await?;
     Ok(())
 }
 
@@ -376,17 +376,17 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
         r#"{ "weavecode": 0.1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#,
     )?;
     let (url, _) = listener().await?;
-    let refusing = url.replace("/events?from=stoe", "/refuse");
+    let refusing = url.replace("/events?from=stol", "/refuse");
     let threading = json!({
         "weave": weave,
         "port": 0,
         "adapters": [
-            { "command": "echo nope >&2; exit 3", "events": ["stoelzl.record.posted"] },
-            { "url": refusing, "events": ["stoelzl.record.posted"] }
+            { "command": "echo nope >&2; exit 3", "events": ["stol.record.posted"] },
+            { "url": refusing, "events": ["stol.record.posted"] }
         ]
     });
     let threading = scratch.write("host.json", &threading.to_string())?;
-    let mut process = Command::new(env!("CARGO_BIN_EXE_stoe"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_stol"))
         .arg("--host")
         .arg(&threading)
         .stdout(Stdio::piped())
@@ -412,13 +412,13 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let failures: Vec<&str> = stderr
         .lines()
-        .filter(|line| line.starts_with("stoe: adapter "))
+        .filter(|line| line.starts_with("stol: adapter "))
         .collect();
     let refused = format!(
-        "stoe: adapter {}: an event was not sent: the address answered 500 Internal Server Error: no table",
+        "stol: adapter {}: an event was not sent: the address answered 500 Internal Server Error: no table",
         refusing.trim_end_matches('/')
     );
-    let exited = "stoe: adapter echo nope >&2; exit 3: an event was not sent: exit status: 3: nope";
+    let exited = "stol: adapter echo nope >&2; exit 3: an event was not sent: exit status: 3: nope";
     assert_eq!(failures.len(), 4, "{stderr}");
     assert_eq!(
         failures.iter().filter(|line| **line == refused).count(),
@@ -473,26 +473,26 @@ async fn decision_0031_point_2_an_adapters_address_is_read_from_a_variable() -> 
         r#"{ "weavecode": 0.1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#,
     )?;
     let (url, heard) = listener().await?;
-    let refusing = url.replace("/events?from=stoe", "/refuse");
-    let posted = ["stoelzl.record.posted"];
+    let refusing = url.replace("/events?from=stol", "/refuse");
+    let posted = ["stol.record.posted"];
     let threading = json!({
         "weave": draft,
         "port": 0,
         "adapters": [
-            { "url": { "env": "STOE_TEST_EVENTS_URL" }, "headers": { "X-Plain": "p" }, "events": posted },
-            { "url": { "env": "STOE_TEST_REFUSING_URL" }, "events": posted },
-            { "url": { "env": "STOE_TEST_DOWN_URL" }, "events": posted },
+            { "url": { "env": "STOL_TEST_EVENTS_URL" }, "headers": { "X-Plain": "p" }, "events": posted },
+            { "url": { "env": "STOL_TEST_REFUSING_URL" }, "events": posted },
+            { "url": { "env": "STOL_TEST_DOWN_URL" }, "events": posted },
             { "url": refusing, "events": posted }
         ]
     });
     let threading = scratch.write("host.json", &threading.to_string())?;
     let down = "http://127.0.0.1:9/nowhere?key=down";
-    let mut process = Command::new(env!("CARGO_BIN_EXE_stoe"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_stol"))
         .arg("--host")
         .arg(&threading)
-        .env("STOE_TEST_EVENTS_URL", &url)
-        .env("STOE_TEST_REFUSING_URL", &refusing)
-        .env("STOE_TEST_DOWN_URL", down)
+        .env("STOL_TEST_EVENTS_URL", &url)
+        .env("STOL_TEST_REFUSING_URL", &refusing)
+        .env("STOL_TEST_DOWN_URL", down)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
@@ -509,7 +509,7 @@ async fn decision_0031_point_2_an_adapters_address_is_read_from_a_variable() -> 
         let (headers, body) = heard.first().ok_or("nothing heard")?;
         assert_eq!(headers["x-plain"], "p");
         let event: Value = serde_json::from_str(body)?;
-        assert_eq!(event["type"], "stoelzl.record.posted");
+        assert_eq!(event["type"], "stol.record.posted");
     }
     // The other sends have had time to fail.
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -524,12 +524,12 @@ async fn decision_0031_point_2_an_adapters_address_is_read_from_a_variable() -> 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let failures: Vec<&str> = stderr
         .lines()
-        .filter(|line| line.starts_with("stoe: adapter "))
+        .filter(|line| line.starts_with("stol: adapter "))
         .collect();
     assert_eq!(failures.len(), 3, "{stderr}");
     assert!(
         failures.contains(
-            &"stoe: adapter $STOE_TEST_REFUSING_URL: an event was not sent: the address answered 500 Internal Server Error: no table"
+            &"stol: adapter $STOL_TEST_REFUSING_URL: an event was not sent: the address answered 500 Internal Server Error: no table"
         ),
         "{stderr}"
     );
@@ -537,12 +537,12 @@ async fn decision_0031_point_2_an_adapters_address_is_read_from_a_variable() -> 
         failures
             .iter()
             .any(|line| line
-                .starts_with("stoe: adapter $STOE_TEST_DOWN_URL: an event was not sent: ")),
+                .starts_with("stol: adapter $STOL_TEST_DOWN_URL: an event was not sent: ")),
         "{stderr}"
     );
     assert!(
         failures.contains(&format!(
-            "stoe: adapter {refusing}: an event was not sent: the address answered 500 Internal Server Error: no table"
+            "stol: adapter {refusing}: an event was not sent: the address answered 500 Internal Server Error: no table"
         ).as_str()),
         "{stderr}"
     );
@@ -551,7 +551,7 @@ async fn decision_0031_point_2_an_adapters_address_is_read_from_a_variable() -> 
         for address in hidden {
             assert!(!line.contains(address), "{address} in {line:?}");
         }
-        if !line.starts_with(&format!("stoe: adapter {refusing}")) {
+        if !line.starts_with(&format!("stol: adapter {refusing}")) {
             assert!(!line.contains("/refuse"), "{line:?}");
         }
     }
@@ -566,7 +566,7 @@ fn decision_0031_point_2_an_address_whose_variable_is_not_set_stops_the_start() 
     let scratch = Scratch::new("address-not-set")?;
     let threading = json!({
         "weave": "desk.json",
-        "adapters": [{ "url": { "env": "STOE_TEST_NOT_SET_URL" } }]
+        "adapters": [{ "url": { "env": "STOL_TEST_NOT_SET_URL" } }]
     });
     let document = Threading::from_json(&threading.to_string())?;
     let refused = threading::settle_with(document.clone(), |_| None)
@@ -574,27 +574,27 @@ fn decision_0031_point_2_an_address_whose_variable_is_not_set_stops_the_start() 
         .ok_or("it started")?;
     assert_eq!(
         refused,
-        "adapter $STOE_TEST_NOT_SET_URL: the environment variable STOE_TEST_NOT_SET_URL is not set, and the address is read from it"
+        "adapter $STOL_TEST_NOT_SET_URL: the environment variable STOL_TEST_NOT_SET_URL is not set, and the address is read from it"
     );
     let settled = threading::settle_with(document, |_| {
         Some("https://ch.example.com/?query=x".to_string())
     })?;
     let shown = format!("{:?}", settled.adapters);
     assert!(
-        shown.contains("$STOE_TEST_NOT_SET_URL") && !shown.contains("ch.example.com"),
+        shown.contains("$STOL_TEST_NOT_SET_URL") && !shown.contains("ch.example.com"),
         "{shown}"
     );
 
     let threading = scratch.write("host.json", &threading.to_string())?;
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_stoe"))
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_stol"))
         .arg("--host")
         .arg(&threading)
-        .env_remove("STOE_TEST_NOT_SET_URL")
+        .env_remove("STOL_TEST_NOT_SET_URL")
         .output()?;
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("the environment variable STOE_TEST_NOT_SET_URL is not set"),
+        stderr.contains("the environment variable STOL_TEST_NOT_SET_URL is not set"),
         "{stderr}"
     );
     Ok(())
@@ -645,7 +645,7 @@ async fn listening(process: &mut tokio::process::Child) -> Result<String, Failur
     let stdout = process.stdout.take().ok_or("the process has no stdout")?;
     let mut lines = BufReader::new(stdout).lines();
     loop {
-        let line = lines.next_line().await?.ok_or("the stoe never listened")?;
+        let line = lines.next_line().await?.ok_or("the stol never listened")?;
         if let Some((_, url)) = line.split_once(" listening on ") {
             return Ok(url.to_string());
         }

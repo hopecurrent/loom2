@@ -1,5 +1,5 @@
 [package]
-name = "stoe-host"
+name = "stol-host"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,8 +10,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-stoe-core = { workspace = true }
-stoe-engine = { workspace = true }
+stol-core = { workspace = true }
+stol-engine = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

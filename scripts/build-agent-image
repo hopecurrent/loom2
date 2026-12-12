@@ -3,8 +3,8 @@
 #
 #     scripts/build-agent-image
 #
-# Builds containers/agent/Dockerfile as stoe-agent:local, or as the name in
-# STOE_AGENT_IMAGE. The first build downloads Debian packages, Node, pi and
+# Builds containers/agent/Dockerfile as stol-agent:local, or as the name in
+# STOL_AGENT_IMAGE. The first build downloads Debian packages, Node, pi and
 # Rust, and takes several minutes; after that only what changed is built.
 # Build it again when scripts/work-inside changes: the image holds a copy.
 #
@@ -15,13 +15,13 @@ set -eu
 # ignored.
 for old in LOOM_AGENT_IMAGE; do
     if eval "[ -n \"\${$old+x}\" ]"; then
-        echo "$0: $old is not read: set STOE_${old#LOOM_}" >&2
+        echo "$0: $old is not read: set STOL_${old#LOOM_}" >&2
         exit 2
     fi
 done
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-image=${STOE_AGENT_IMAGE:-stoe-agent:local}
+image=${STOL_AGENT_IMAGE:-stol-agent:local}
 
 command -v docker >/dev/null 2>&1 || { echo "docker is not installed" >&2; exit 1; }
 

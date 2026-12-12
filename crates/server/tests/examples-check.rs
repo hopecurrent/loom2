@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
-use stoe_server::threading;
+use stol_server::threading;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -37,9 +37,9 @@ fn threadings(folder: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
             .is_some_and(|extension| extension == "json")
         {
             let text = std::fs::read_to_string(&path)?;
-            let names_a_stoe = serde_json::from_str::<Value>(&text)
+            let names_a_stol = serde_json::from_str::<Value>(&text)
                 .is_ok_and(|value| value.get("weave").is_some_and(Value::is_string));
-            if names_a_stoe {
+            if names_a_stol {
                 found.push(path);
             }
         }
@@ -52,7 +52,7 @@ fn threadings(folder: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
 /// else. One not there is said.
 fn weave_of(threading: &Path) -> Result<PathBuf, Box<dyn Error>> {
     let document = threading::read(threading)?;
-    let named = document.weave.ok_or("no stoe named")?;
+    let named = document.weave.ok_or("no stol named")?;
     let weave = PathBuf::from(&named);
     if weave.is_file() {
         Ok(weave)
@@ -115,7 +115,7 @@ fn faults_of(threading: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     let at = weave.display();
     let mut faults = Vec::new();
 
-    let checked = Command::new(env!("CARGO_BIN_EXE_stoe"))
+    let checked = Command::new(env!("CARGO_BIN_EXE_stol"))
         .args(["check", "--json"])
         .arg(&weave)
         .output()?;
@@ -134,7 +134,7 @@ fn faults_of(threading: &Path) -> Result<Vec<String>, Box<dyn Error>> {
         faults.push(format!("{at}: check says {fault}"));
     }
 
-    let drawn = Command::new(env!("CARGO_BIN_EXE_stoe"))
+    let drawn = Command::new(env!("CARGO_BIN_EXE_stol"))
         .arg("graph")
         .arg(&weave)
         .output()?;
@@ -162,7 +162,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> std::io::Result<Self> {
         let folder =
-            std::env::temp_dir().join(format!("stoe-examples-check-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("stol-examples-check-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&folder)?;
         Ok(Self(folder))
     }

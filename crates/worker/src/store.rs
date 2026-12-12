@@ -1,17 +1,17 @@
-//! `SqlStore`: a stoe's store in a Durable Object's SQLite.
+//! `SqlStore`: a stol's store in a Durable Object's SQLite.
 //!
 //! The engine's [`Store`] over three tables, and a fourth the host keeps
 //! beside them. Nothing is kept in memory:
 //! every call reads or writes rows, so an object that is dropped and made
 //! again holds what it held before, each record in its state with the time
-//! it entered it and its wake time (`STOE-host`, decision 0002).
+//! it entered it and its wake time (`STOL-host`, decision 0002).
 //!
 //! | table | a row is | read by |
 //! |---|---|---|
 //! | `records` | a record held: the ID the store handed out for it, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON, with `state` and `since` beside it | `commanded`, `due`, `next_wake`, `GET /held`; `forget` deletes it |
 //! | `numbers` | one row: the last number handed out for a command | `number` |
 //! | `ids` | one row: the last ID handed out for a record, as a number | `id` |
-//! | `sent` | a post the host handed to `step`: its `Idempotency-Key`, and the ID its record was held under, a record that is gone included (**`STOE-arrival`**, R16) | [`Keep::sent`]; [`Keep::one_write`] writes it |
+//! | `sent` | a post the host handed to `step`: its `Idempotency-Key`, and the ID its record was held under, a record that is gone included (**`STOL-arrival`**, R16) | [`Keep::sent`]; [`Keep::one_write`] writes it |
 //!
 //! A store saved before the engine read no envelope has a `records` table
 //! with a `produced_at` column, and no `ids`: it is not read (R12). Nor is
@@ -22,7 +22,7 @@
 //! `records` has an index on the wake time, so a step reads the records
 //! that are due and no others (decision 0013), one on the command's
 //! number, so an ending finds its record by one read. Nothing produced is
-//! kept (**`STOE-no-produce`**).
+//! kept (**`STOL-no-produce`**).
 //!
 //! A Durable Object applies what one event writes together when nothing is
 //! awaited between the writes, and a step awaits nothing. So a step's
@@ -41,9 +41,9 @@ use std::marker::PhantomData;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use stoe_engine::{Engine, Held, Stepped, Store};
-use stoe_host::Served;
-use stoe_host::keep::{self, Keep, Work};
+use stol_engine::{Engine, Held, Stepped, Store};
+use stol_host::Served;
+use stol_host::keep::{self, Keep, Work};
 
 use crate::sql::{Sql, SqlValue};
 
@@ -100,7 +100,7 @@ impl<E> From<serde_json::Error> for SqlStoreError<E> {
     }
 }
 
-/// A stoe's records, kept in SQLite.
+/// A stol's records, kept in SQLite.
 #[derive(Debug)]
 pub struct SqlStore<Q, R> {
     sql: Q,
@@ -147,7 +147,7 @@ impl<Q: Sql, R> SqlStore<Q, R> {
         })
     }
 
-    /// **`STOE-arrival`.** Keep that the host handed the post whose
+    /// **`STOL-arrival`.** Keep that the host handed the post whose
     /// `Idempotency-Key` is `key` to `step`, and its record is held under
     /// `held`.
     fn keep_sent(&self, key: &str, held: &str) -> Stored<(), Q> {

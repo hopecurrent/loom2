@@ -1,7 +1,7 @@
 //! A threading that names an `image`: on the laptop host, every command of
 //! the weave runs in a new container of it.
 //!
-//! **`STOE-command`.** Decision 0029, points 1 and 2: a weave's tools live
+//! **`STOL-command`.** Decision 0029, points 1 and 2: a weave's tools live
 //! in its image, and a laptop runs each command there, not with the
 //! machine's tools. The binary is run as a process, talked to over HTTP,
 //! with a fake `docker` first on its `PATH`: a small sh script that writes
@@ -20,8 +20,8 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use stoe_host::AsItStands;
-use stoe_server::http::{HELD_PATH, RECORDS_PATH};
+use stol_host::AsItStands;
+use stol_server::http::{HELD_PATH, RECORDS_PATH};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -29,7 +29,7 @@ type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
 
 /// The image the threadings here name.
-const IMAGE: &str = "stoe-test:local";
+const IMAGE: &str = "stol-test:local";
 
 /// A folder in the temporary directory, removed when dropped: the weave,
 /// its `leaves/`, the threading, the fake `docker` in `bin/`, and the file
@@ -40,7 +40,7 @@ impl Weave {
     /// A folder named for `test`, holding `written` as `weave.json` and `leaves/named`, a
     /// command that passes when its record says `"ok":true`.
     fn new(test: &str, written: &Value) -> Result<Self, Failure> {
-        let folder = std::env::temp_dir().join(format!("stoe-image-{}-{test}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("stol-image-{}-{test}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(folder.join("leaves"))?;
         std::fs::create_dir_all(folder.join("bin"))?;
@@ -138,7 +138,7 @@ impl Weave {
         let stdout = process.stdout.take().ok_or("the process has no stdout")?;
         let mut lines = BufReader::new(stdout).lines();
         let base = loop {
-            let line = lines.next_line().await?.ok_or("the stoe never listened")?;
+            let line = lines.next_line().await?.ok_or("the stol never listened")?;
             if let Some((_, url)) = line.split_once(" listening on ") {
                 break url.to_string();
             }
@@ -160,7 +160,7 @@ impl Weave {
         }
         let file = self.0.join("threading.json");
         std::fs::write(&file, threading.to_string())?;
-        let mut command = Command::new(env!("CARGO_BIN_EXE_stoe"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_stol"));
         command
             .arg("--host")
             .arg(&file)
@@ -183,7 +183,7 @@ impl Drop for Weave {
     }
 }
 
-/// Post `records` to the stoe at `base`, and wait until it holds `count`
+/// Post `records` to the stol at `base`, and wait until it holds `count`
 /// records and none is in a state that runs a command, `running`: the
 /// states then, in the order the records were posted.
 async fn settled(
@@ -258,16 +258,16 @@ fn name_in(call: &str) -> Option<&str> {
         .next()
 }
 
-/// **`STOE-command`.** Decision 0029, points 1 and 2. With `image`, a
+/// **`STOL-command`.** Decision 0029, points 1 and 2. With `image`, a
 /// line, a leaf's command, a name found in `leaves/` and a list are each
-/// run as `docker run --rm -i --name stoe-<the host's pid>-<number>
+/// run as `docker run --rm -i --name stol-<the host's pid>-<number>
 /// --entrypoint "" <image>`, then `sh -c <line>` or the list. A name in
 /// `leaves/` is handed as `leaves/<name>`, relative to the image's working
 /// directory. The record is on the command's stdin, and moves by its exit
 /// status: one that says `"ok":true` passes all four, one that does not
 /// fails the first.
 #[tokio::test]
-async fn stoe_command_with_an_image_runs_every_command_in_a_container() -> TestResult {
+async fn stol_command_with_an_image_runs_every_command_in_a_container() -> TestResult {
     let weave = Weave::new("each", &each_kind())?;
     let more = json!({ "image": IMAGE, "leaves": check_leaf() });
     let (process, base) = weave.start(&more, &weave.path()).await?;
@@ -280,7 +280,7 @@ async fn stoe_command_with_an_image_runs_every_command_in_a_container() -> TestR
     assert_eq!(names.len(), 4, "{calls:?}");
     for name in &names {
         let number = name
-            .strip_prefix(&format!("stoe-{pid}-"))
+            .strip_prefix(&format!("stol-{pid}-"))
             .unwrap_or_default();
         assert!(number.parse::<u64>().is_ok(), "{name}");
     }
@@ -312,11 +312,11 @@ async fn stoe_command_with_an_image_runs_every_command_in_a_container() -> TestR
     Ok(())
 }
 
-/// **`STOE-command`.** Decision 0029. A command still running at its limit
+/// **`STOL-command`.** Decision 0029. A command still running at its limit
 /// has its container killed by its name, `docker kill <name>`, before its
 /// `docker` client is: it has failed.
 #[tokio::test]
-async fn stoe_command_in_an_image_past_its_limit_has_its_container_killed() -> TestResult {
+async fn stol_command_in_an_image_past_its_limit_has_its_container_killed() -> TestResult {
     let written = json!({
         "weavecode": 0.1,
         "start": "slow",
@@ -347,10 +347,10 @@ async fn stoe_command_in_an_image_past_its_limit_has_its_container_killed() -> T
     Ok(())
 }
 
-/// **`STOE-command`.** Decision 0029. With `image`, a `docker` that cannot
+/// **`STOL-command`.** Decision 0029. With `image`, a `docker` that cannot
 /// be found is a command that failed: the record takes the failed way.
 #[tokio::test]
-async fn stoe_command_in_an_image_with_no_docker_fails() -> TestResult {
+async fn stol_command_in_an_image_with_no_docker_fails() -> TestResult {
     let weave = Weave::new("none", &each_kind())?;
     let more = json!({ "image": IMAGE, "leaves": check_leaf() });
     let empty = weave.0.join("leaves");
@@ -367,10 +367,10 @@ fn path_of(folder: &Path) -> String {
     folder.display().to_string()
 }
 
-/// **`STOE-command`.** Without `image`, `docker` is never called: each
+/// **`STOL-command`.** Without `image`, `docker` is never called: each
 /// command runs on the machine, as it did before decision 0029.
 #[tokio::test]
-async fn stoe_command_without_an_image_never_calls_docker() -> TestResult {
+async fn stol_command_without_an_image_never_calls_docker() -> TestResult {
     let weave = Weave::new("bare", &each_kind())?;
     let more = json!({ "leaves": check_leaf() });
     let (process, base) = weave.start(&more, &weave.path()).await?;
@@ -389,7 +389,7 @@ async fn stoe_command_without_an_image_never_calls_docker() -> TestResult {
 }
 
 /// A variable no test sets: the binary is started without it.
-const UNSET: &str = "STOE_IMAGE_TEST_UNSET";
+const UNSET: &str = "STOL_IMAGE_TEST_UNSET";
 
 /// A weave of one command, a line that passes, `exit 0`,, then `done`.
 fn one_line() -> Value {
@@ -425,55 +425,55 @@ async fn one_call(
     Ok((rest, weave))
 }
 
-/// **`STOE-command`.** Decision 0031, point 4. With `image` and
+/// **`STOL-command`.** Decision 0031, point 4. With `image` and
 /// `variables`, a name set in the host's environment is passed to
 /// `docker run` as `-e NAME`, before the image: the fake `docker` finds
 /// the value in its own environment, and no argument holds the value.
 #[tokio::test]
 async fn decision_0031_point_4_a_set_variable_is_handed_by_name_only() -> TestResult {
     let value = "a-value-that-is-never-an-argument";
-    let more = json!({ "image": IMAGE, "variables": ["STOE_IMAGE_TEST_URL"] });
-    let (rest, weave) = one_call("set", &more, &[("STOE_IMAGE_TEST_URL", value)]).await?;
+    let more = json!({ "image": IMAGE, "variables": ["STOL_IMAGE_TEST_URL"] });
+    let (rest, weave) = one_call("set", &more, &[("STOL_IMAGE_TEST_URL", value)]).await?;
 
     assert_eq!(
         rest,
-        format!("[-e][STOE_IMAGE_TEST_URL][--entrypoint][][{IMAGE}][sh][-c][exit 0]")
+        format!("[-e][STOL_IMAGE_TEST_URL][--entrypoint][][{IMAGE}][sh][-c][exit 0]")
     );
     assert!(!weave.calls().concat().contains(value));
-    assert_eq!(weave.handed(), [format!("STOE_IMAGE_TEST_URL={value}")]);
+    assert_eq!(weave.handed(), [format!("STOL_IMAGE_TEST_URL={value}")]);
     Ok(())
 }
 
-/// **`STOE-command`.** Decision 0031, point 4. A name the threading
+/// **`STOL-command`.** Decision 0031, point 4. A name the threading
 /// names that is not set in the host's environment is not passed; one
 /// that is set beside it still is.
 #[tokio::test]
 async fn decision_0031_point_4_a_variable_not_set_is_not_passed() -> TestResult {
-    let more = json!({ "image": IMAGE, "variables": [UNSET, "STOE_IMAGE_TEST_KEY"] });
-    let (rest, weave) = one_call("unset", &more, &[("STOE_IMAGE_TEST_KEY", "k")]).await?;
+    let more = json!({ "image": IMAGE, "variables": [UNSET, "STOL_IMAGE_TEST_KEY"] });
+    let (rest, weave) = one_call("unset", &more, &[("STOL_IMAGE_TEST_KEY", "k")]).await?;
 
     assert_eq!(
         rest,
-        format!("[-e][STOE_IMAGE_TEST_KEY][--entrypoint][][{IMAGE}][sh][-c][exit 0]")
+        format!("[-e][STOL_IMAGE_TEST_KEY][--entrypoint][][{IMAGE}][sh][-c][exit 0]")
     );
-    assert_eq!(weave.handed(), ["STOE_IMAGE_TEST_KEY=k"]);
+    assert_eq!(weave.handed(), ["STOL_IMAGE_TEST_KEY=k"]);
     Ok(())
 }
 
-/// **`STOE-command`.** Decision 0031, point 4. With no `variables`, the
+/// **`STOL-command`.** Decision 0031, point 4. With no `variables`, the
 /// arguments of `docker run` are what they were before it: no `-e`, even
 /// with a variable set in the host's environment.
 #[tokio::test]
 async fn decision_0031_point_4_no_variables_passes_none() -> TestResult {
     let more = json!({ "image": IMAGE });
-    let (rest, weave) = one_call("novars", &more, &[("STOE_IMAGE_TEST_URL", "u")]).await?;
+    let (rest, weave) = one_call("novars", &more, &[("STOL_IMAGE_TEST_URL", "u")]).await?;
 
     assert_eq!(rest, format!("[--entrypoint][][{IMAGE}][sh][-c][exit 0]"));
     assert_eq!(weave.handed(), Vec::<String>::new());
     Ok(())
 }
 
-/// **`STOE-command`.** Decision 0031, point 4. A name that is not a
+/// **`STOL-command`.** Decision 0031, point 4. A name that is not a
 /// variable's name, a letter or `_` and then letters, digits and `_`,
 /// refuses the start, and the error says which.
 #[tokio::test]

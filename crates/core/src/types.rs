@@ -1,4 +1,4 @@
-//! Core types shared across every stoe. No domain knowledge here.
+//! Core types shared across every stol. No domain knowledge here.
 
 use serde::{Deserialize, Serialize};
 
@@ -59,7 +59,7 @@ impl From<u64> for Times {
 /// state. Returns `None` to pass; `Some(reason)` to error. It is handed no
 /// other record (decision 0019).
 ///
-/// **`STOE-query`.** What came back is the JSON object a state's `query`
+/// **`STOL-query`.** What came back is the JSON object a state's `query`
 /// printed, handed to the ways out of that state for the one try after the
 /// command ended, when it completed: a guard may read it, and nothing of it is
 /// kept. Every other try has none.
@@ -70,7 +70,7 @@ impl From<u64> for Times {
 pub type Guard<R, P = ()> =
     Box<dyn Fn(&R, Option<&serde_json::Value>, &P, Times) -> Option<String> + Send + Sync>;
 
-/// **`STOE-exit`.** How a command ended, as a way out reads it: completed or
+/// **`STOL-exit`.** How a command ended, as a way out reads it: completed or
 /// failed, and nothing else. A command that crashed, could not be started,
 /// or was still running when its time limit passed has failed, as any
 /// non-zero exit has. Which exit is which is the host's to read (22.6).
@@ -98,7 +98,7 @@ pub struct Transition<R, P = ()> {
     /// The state this row goes to.
     pub to: String,
     /// `Some` for a way out after the state's command: open only when the
-    /// command ended so (`STOE-exit`). `None` for every other row.
+    /// command ended so (`STOL-exit`). `None` for every other row.
     pub exited: Option<Exited>,
     /// Whether the row is a timeout, written `after`: open once the record
     /// has been in its state long enough. Its guard says how long; this says
@@ -164,13 +164,13 @@ pub enum WayOut {
     Stays,
 }
 
-/// A stoe's public declaration — served at `/.well-known/stoe.json`.
+/// A stol's public declaration — served at `/.well-known/stol.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StoeManifest {
-    /// Human-readable name, e.g. "dev-stoe".
+pub struct StolManifest {
+    /// Human-readable name, e.g. "dev-stol".
     pub name: String,
-    /// Unique instance ID, e.g. "dev-stoe::dawn-macbook".
+    /// Unique instance ID, e.g. "dev-stol::dawn-macbook".
     pub id: String,
-    /// URL where this stoe is reachable.
+    /// URL where this stol is reachable.
     pub endpoint: String,
 }

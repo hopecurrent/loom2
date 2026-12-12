@@ -1,5 +1,5 @@
 //! The example weave in `examples/weaves/`, `dev`, read as a test
-//! reads it. No host knows it by name: a test that wants the dev stoe loads
+//! reads it. No host knows it by name: a test that wants the dev stol loads
 //! its file, as anyone would.
 //!
 //! Every error is an [`io::Error`], so that a test's `?` takes it whatever
@@ -13,14 +13,14 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use stoe_engine::define::{Weave, write_duration};
+use stol_engine::define::{Weave, write_duration};
 
 /// The path of the example weave called `name`: `dev`.
 #[must_use]
 pub fn path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/weaves")
-        .join(format!("{name}.stoe.json"))
+        .join(format!("{name}.stol.json"))
 }
 
 /// The document of the example weave called `name`, as its file holds
@@ -60,7 +60,7 @@ pub fn work_item(id: &str, kind: &str, red_tests: &[&str], allowed_paths: &[&str
 }
 
 /// The example weave called `name`, with each of its thirty-minute
-/// times written as `time` instead: how long the dev stoe waits for its
+/// times written as `time` instead: how long the dev stol waits for its
 /// work.
 ///
 /// # Errors

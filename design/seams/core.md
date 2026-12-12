@@ -2,101 +2,101 @@
 
 **Question.** What are the pure pieces, and what must always be true of them?
 
-**Reply.** Core is the pure part of stoe with zero IO dependencies. It defines
+**Reply.** Core is the pure part of stol with zero IO dependencies. It defines
 types (`Transition`, `Guard`, `WayOut`, `Times`, `Envelope`,
-`StoeManifest`, `Stateful`), the table's reader, `way_out()`, the standard
+`StolManifest`, `Stateful`), the table's reader, `way_out()`, the standard
 guard combinators (`all`, `any`, `not`), and the
 expressions a weave's conditions are written in (`expr`). Nothing in core
 touches the network, the filesystem, or a clock: the times a guard reads are
-handed to it. `step`, the store and construction are `stoe-engine`'s.
+handed to it. `step`, the store and construction are `stol-engine`'s.
 
 This contract covers `way_out()` and the combinators. The rest of
 `way_out()`'s ladder (decision 0008) and `expr` are covered by the tests in
 `crates/core/tests/` (`way_out.rs`, `expr.rs`, `json_record.rs`), not by the
 invariants below.
 
-**Requirement sources.** Invariants below quote `STOE-*` IDs from
-`specs/stoe.md` §2.1–2.3. The same IDs
+**Requirement sources.** Invariants below quote `STOL-*` IDs from
+`specs/stol.md` §2.1–2.3. The same IDs
 head the tests in `crates/core/tests/`: `types.rs` and `guard.rs` hold the
 tests the invariants below name, beside the others.
 
 ## Invariants
 
-1. **`STOE-guard` — `None` opens a row and `Some(reason)` closes it.** A
+1. **`STOL-guard` — `None` opens a row and `Some(reason)` closes it.** A
    row from the record's state whose guard returns `None` is open, and
    `way_out` returns `WayOut::Open` to the row's `to`; a guard returning
    `Some(reason)` closes the row, and when no row from the state is open the
    record stays (`WayOut::Stays`). Tests, in `crates/core/tests/way_out.rs`:
-   `stoe_ladder_way_out_guards_choose_between_rows_of_one_state` and
-   `stoe_ladder_way_out_stays_when_no_row_is_open`.
+   `stol_ladder_way_out_guards_choose_between_rows_of_one_state` and
+   `stol_ladder_way_out_stays_when_no_row_is_open`.
 
-2. **`STOE-guard` — no guard is always open.** A row with `guard: None` is
+2. **`STOL-guard` — no guard is always open.** A row with `guard: None` is
    open without any predicate being called. Test:
-   `stoe_ladder_way_out_moves_by_the_one_open_row` in
+   `stol_ladder_way_out_moves_by_the_one_open_row` in
    `crates/core/tests/way_out.rs`.
 
-3. **`STOE-guard-all` — `all` short-circuits on the first error.** `all`
+3. **`STOL-guard-all` — `all` short-circuits on the first error.** `all`
    returns the first `Some(reason)`; the loop returns immediately at the first
    error (`guard.rs`), so later guards are not called. It returns
    `None` when every guard returns `None`; an empty list returns `None`.
    Tests, in `crates/core/tests/guard.rs`:
-   `stoe_guard_all_errors_on_first_failure` (`[error_a,
+   `stol_guard_all_errors_on_first_failure` (`[error_a,
    error_b]` returns `Some("a")`; the test asserts which reason wins, not the
    call count),
-   `stoe_guard_all_passes_when_all_pass`,
-   `stoe_guard_all_errors_when_one_fails`, and
-   `stoe_guard_all_empty_passes` (4 tests).
+   `stol_guard_all_passes_when_all_pass`,
+   `stol_guard_all_errors_when_one_fails`, and
+   `stol_guard_all_empty_passes` (4 tests).
 
-4. **`STOE-guard-any` — `any` passes on the first pass.** `any` returns `None`
+4. **`STOL-guard-any` — `any` passes on the first pass.** `any` returns `None`
    as soon as one guard returns `None` (`guard.rs`); if every guard
    errors, it returns the last error reason; an empty list returns
    `Some("no guard passed")` (`guard.rs`). Tests, in
    `crates/core/tests/guard.rs`:
-   `stoe_guard_any_passes_when_one_passes`,
-   `stoe_guard_any_short_circuits_on_first_pass`,
-   `stoe_guard_any_errors_when_all_error`, and
-   `stoe_guard_any_empty_errors` (4 tests; the empty-list test
+   `stol_guard_any_passes_when_one_passes`,
+   `stol_guard_any_short_circuits_on_first_pass`,
+   `stol_guard_any_errors_when_all_error`, and
+   `stol_guard_any_empty_errors` (4 tests; the empty-list test
    asserts only `is_some()`, not the message).
 
-5. **`STOE-guard-not` — `not` inverts both outcomes.** `not(pass)` returns
+5. **`STOL-guard-not` — `not` inverts both outcomes.** `not(pass)` returns
    `Some("guard passed (negated)")` (message at `guard.rs`; the test asserts
    only `is_some()`); `not(error)` returns `None`; `not(not(pass))` returns
    `None`, because the inner negation yields `Some` and the outer maps `Some` to
    `None`. Tests, in `crates/core/tests/guard.rs`:
-   `stoe_guard_not_inverts_pass_to_error`,
-   `stoe_guard_not_inverts_error_to_pass`, and
-   `stoe_guard_not_not_passes_when_original_passes` (3 tests).
+   `stol_guard_not_inverts_pass_to_error`,
+   `stol_guard_not_inverts_error_to_pass`, and
+   `stol_guard_not_not_passes_when_original_passes` (3 tests).
 
-6. **`STOE-effects` — effect names keep their order.** For an open row,
+6. **`STOL-effects` — effect names keep their order.** For an open row,
    `WayOut::Open::effects` is a copy of the row's `effects`, in the same
-   order. Test: `stoe_ladder_way_out_moves_by_the_one_open_row` in
+   order. Test: `stol_ladder_way_out_moves_by_the_one_open_row` in
    `crates/core/tests/way_out.rs` (the row's `["write"]` comes back).
 
-   Core's part of `STOE-effects` stops at ordering and returning the names.
-   `step` in `stoe-engine` returns each as an envelope produced, and a host
+   Core's part of `STOL-effects` stops at ordering and returning the names.
+   `step` in `stol-engine` returns each as an envelope produced, and a host
    carries it out (decision 0013); both are non-goals here.
 
-7. **`STOE-envelope-fields` — all seven required fields are present; six
+7. **`STOL-envelope-fields` — all seven required fields are present; six
     survive JSON.** `Envelope` declares `id`, `envelope_type`,
     `schema_version`, `produced_by`, `produced_at`, `depends_on`, and `record`
     as non-`Option` fields, and an eighth, `input`, as an optional one (on an
     effect's envelope, the fields of the record that opened its way out) (`types.rs`).
     In `crates/core/tests/types.rs`,
-    `stoe_envelope_round_trips_through_json` constructs all seven
+    `stol_envelope_round_trips_through_json` constructs all seven
     and asserts that `id`, `envelope_type`, `schema_version`, `produced_by`,
     `produced_at`, and `depends_on` are unchanged after serialize/deserialize;
     it does not assert the round-tripped `record`.
-    `stoe_envelope_uses_wire_field_names` decodes JSON member
+    `stol_envelope_uses_wire_field_names` decodes JSON member
     names `type`, `schemaVersion`, `producedBy`, `producedAt`, and `dependsOn`
     into the renamed Rust fields (`#[serde(rename = ...)]` at `types.rs`)
     and asserts four of them (`envelope_type`, `produced_by`,
     `schema_version`, `produced_at`). Both tests are required for this
     invariant: the first fixes the field set, the second fixes the wire names.
 
-8. **`STOE-manifest` — all manifest fields survive JSON.** A
-    `StoeManifest` constructed with `name`, `id`, `consumes`, `produces`,
+8. **`STOL-manifest` — all manifest fields survive JSON.** A
+    `StolManifest` constructed with `name`, `id`, `consumes`, `produces`,
     `gate`, and `endpoint` serializes and deserializes with all six values
-    unchanged. Test: `stoe_manifest_serializes_all_fields` in
+    unchanged. Test: `stol_manifest_serializes_all_fields` in
     `crates/core/tests/types.rs`.
 
 ## Illegal states
@@ -117,7 +117,7 @@ definitions. They are compile-time facts, not runtime checks.
 | A guard that is not `'static` (borrows the caller's stack) | `Guard` is `Box<dyn Fn(..)>`, which defaults to `+ 'static`; combinators also state `R: 'static, P: 'static` | `crates/core/src/types.rs`, `crates/core/src/guard.rs` |
 | Calling a guard, or reading `guard`/`to`, without a matching record type | `Transition::guard` and `Transition::to` are only reachable through a `Transition<R, P>` produced for the same `R` that `way_out` is given | `crates/core/src/types.rs` |
 | An `Envelope` with a missing required field | None of its seven required fields is `Option` or has `#[serde(default)]`; struct literals must supply all fields and serde decoding rejects missing ones. `input` is optional and defaults to none | `crates/core/src/types.rs` |
-| A `StoeManifest` with a missing field | All six fields are required `String`/`Vec<String>` values | `crates/core/src/types.rs` |
+| A `StolManifest` with a missing field | All six fields are required `String`/`Vec<String>` values | `crates/core/src/types.rs` |
 | A record passed to `way_out` that has no state at all | `way_out<R: Stateful>` requires `R: Stateful`, hence a `state(&self) -> &str` implementation | `crates/core/src/walk.rs`, `crates/core/src/types.rs` |
 
 What the types do **not** prevent (these are legal values; see the failure
@@ -141,12 +141,12 @@ classes for detection):
 
 | Class | Symptom | Where/how it is detected | Evidence |
 |---|---|---|---|
-| Guard error | The row is closed: `way_out` tries the next row from the record's state, and returns `WayOut::Stays` when none is open. The guard's reason is not returned | The caller sees the record stay; `stoe_ladder_way_out_stays_when_no_row_is_open` | `crates/core/src/walk.rs` |
+| Guard error | The row is closed: `way_out` tries the next row from the record's state, and returns `WayOut::Stays` when none is open. The guard's reason is not returned | The caller sees the record stay; `stol_ladder_way_out_stays_when_no_row_is_open` | `crates/core/src/walk.rs` |
 | No row from the state | `WayOut::Stays`, which is not an error | The caller sees the record stay | `crates/core/src/walk.rs` |
-| State typo / dead end | `way_out` may return `Open` to a state no row leaves, where the record then stays | Core has no graph validator; construction in `stoe-engine` checks the table | `crates/core/src/types.rs`, `crates/core/src/walk.rs` |
+| State typo / dead end | `way_out` may return `Open` to a state no row leaves, where the record then stays | Core has no graph validator; construction in `stol-engine` checks the table | `crates/core/src/types.rs`, `crates/core/src/walk.rs` |
 | Row shadowing | An earlier open row from the same state is taken and a later one is unreachable while it is open; the result looks like a valid transition | Detected only by asserting the intended target; the ladder tests prove first-open behaviour, not that the row order is correct | `crates/core/src/walk.rs` |
 | Forgotten state write | `Open` is returned but the caller never calls `set_state`; the same row can be taken again and effects can be requested again | Caller's responsibility; `way_out` never calls `set_state` (it only has `&R`) | `crates/core/src/walk.rs`, `crates/core/src/types.rs` |
-| Unknown effect | `Open::effects` contains a name no leaf carries out | Construction's and the host's responsibility (`stoe-engine`, decisions 0015 and 0017); core only copies the names | `crates/core/src/walk.rs` |
+| Unknown effect | `Open::effects` contains a name no leaf carries out | Construction's and the host's responsibility (`stol-engine`, decisions 0015 and 0017); core only copies the names | `crates/core/src/walk.rs` |
 | Guard panic | The panic unwinds out through `way_out` from the guard call; core has no `catch_unwind` | Caller/test harness sees the panic. The workspace `clippy::panic = "deny"` lint covers core's own source, not a caller-supplied `Box<dyn Fn>` | `crates/core/src/walk.rs`, `Cargo.toml` |
 | Guard non-termination | `way_out` never returns; there is no timeout, deadline, or cancellation | Caller observes a hang; core has no time APIs (no `std::time`) | `crates/core/src/walk.rs` |
 | Guard impurity | The same `(record, input, params, times)` can produce different outcomes across calls via `RefCell`, atomics, or globals | Not detected; the `Fn` signature only blocks direct `&mut` writes | `crates/core/src/types.rs` |
@@ -166,24 +166,24 @@ classes for detection):
   Evidence: `grep -rn "std::time\|Instant\|SystemTime" crates/core/src` returns
   nothing.
 - **Network and HTTP.** Core has no socket, client, or server (`grep -rn
-  "std::net" crates/core/src` returns nothing); `StoeManifest::endpoint` is a
-  string, not a listener. Serving `/.well-known/stoe.json` and the HTTP
-  endpoints is server work (`STOE-http-*`). Evidence: `cargo tree -p
-  stoe-core --edges normal --depth 1` lists exactly `serde` and `serde_json`.
+  "std::net" crates/core/src` returns nothing); `StolManifest::endpoint` is a
+  string, not a listener. Serving `/.well-known/stol.json` and the HTTP
+  endpoints is server work (`STOL-http-*`). Evidence: `cargo tree -p
+  stol-core --edges normal --depth 1` lists exactly `serde` and `serde_json`.
 - **Effect application.** Core orders and returns effect names. `step` in
-  `stoe-engine` returns each as an envelope produced, and a host carries it out
+  `stol-engine` returns each as an envelope produced, and a host carries it out
   (decision 0013).
 - **`step`.** Core does not place arrivals, keep records, poll upstreams or
-  decide when to wake: that is `stoe-engine`'s `step` and the hosts'.
-- **Envelope production, polling, and ingestion.** `STOE-envelope-poll`'s
-  timestamp filter, `STOE-http-submit`, and duplicate-ID idempotence are server
+  decide when to wake: that is `stol-engine`'s `step` and the hosts'.
+- **Envelope production, polling, and ingestion.** `STOL-envelope-poll`'s
+  timestamp filter, `STOL-http-submit`, and duplicate-ID idempotence are server
   behavior; core only defines the envelope shape.
-- **Manifest serving and weave discovery.** Core serializes `StoeManifest`; it
-  does not serve it, register stoes, discover peers, or reverify upstream
-  records (`STOE-weave-*`).
+- **Manifest serving and weave discovery.** Core serializes `StolManifest`; it
+  does not serve it, register stols, discover peers, or reverify upstream
+  records (`STOL-weave-*`).
 - **Transition-table validation.** Core does not check that `to`/`from` names
   exist, that rows are reachable, that states have exits, or that effects are
-  known. Construction in `stoe-engine` does. See the "does not prevent" list
+  known. Construction in `stol-engine` does. See the "does not prevent" list
   above.
 - **Guard purity and termination enforcement.** The guard's `Fn` signature
   blocks direct mutation of its arguments but does not block interior
@@ -202,15 +202,15 @@ combinators', `types` the envelope's and the manifest's.
 
 | # | Invariant | Exact command | Expected |
 |---|---|---|---|
-| C1 | `STOE-guard` `None` opens, `Some` closes | `cargo test -p stoe-core --test way_out -- stoe_ladder_way_out_guards_choose stoe_ladder_way_out_stays` | 2 passed |
-| C2 | `STOE-guard` no guard is open, and `STOE-effects` | `cargo test -p stoe-core --test way_out stoe_ladder_way_out_moves_by_the_one_open_row` | 1 passed |
-| C3 | `STOE-guard-all` short-circuits | `cargo test -p stoe-core --test guard stoe_guard_all` | 4 passed |
-| C4 | `STOE-guard-any` passes on first pass | `cargo test -p stoe-core --test guard stoe_guard_any` | 4 passed |
-| C5 | `STOE-guard-not` inverts | `cargo test -p stoe-core --test guard stoe_guard_not` | 3 passed |
-| C6 | `STOE-envelope-fields` round trip and wire names | `cargo test -p stoe-core --test types stoe_envelope` | 2 passed |
-| C7 | `STOE-manifest` round trip | `cargo test -p stoe-core --test types stoe_manifest` | 1 passed |
+| C1 | `STOL-guard` `None` opens, `Some` closes | `cargo test -p stol-core --test way_out -- stol_ladder_way_out_guards_choose stol_ladder_way_out_stays` | 2 passed |
+| C2 | `STOL-guard` no guard is open, and `STOL-effects` | `cargo test -p stol-core --test way_out stol_ladder_way_out_moves_by_the_one_open_row` | 1 passed |
+| C3 | `STOL-guard-all` short-circuits | `cargo test -p stol-core --test guard stol_guard_all` | 4 passed |
+| C4 | `STOL-guard-any` passes on first pass | `cargo test -p stol-core --test guard stol_guard_any` | 4 passed |
+| C5 | `STOL-guard-not` inverts | `cargo test -p stol-core --test guard stol_guard_not` | 3 passed |
+| C6 | `STOL-envelope-fields` round trip and wire names | `cargo test -p stol-core --test types stol_envelope` | 2 passed |
+| C7 | `STOL-manifest` round trip | `cargo test -p stol-core --test types stol_manifest` | 1 passed |
 
-Core has no tests inside its source files: `cargo test -p stoe-core --tests`
+Core has no tests inside its source files: `cargo test -p stol-core --tests`
 runs all of them (`types` 3, `guard` 11, `way_out` 8, `expr` 28,
 `json_record` 2). Every required section above is complete; no placeholder
 text remains.

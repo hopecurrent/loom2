@@ -1,11 +1,11 @@
 //! What the engine asks of a store, asked of every store there is.
 //!
-//! **`STOE-step-record`** / **`STOE-host`.** The engine's `Store` says what
+//! **`STOL-step-record`** / **`STOL-host`.** The engine's `Store` says what
 //! each call returns, `Served` what `GET /held` reads, and `Keep` what a
 //! host asks beside: the ID a post's key was held under, and a step with
 //! its key as one write (decision 0035, point 2). The store in memory, the
 //! journal in a file and the store in SQLite are held to the same words
-//! here, call by call, so a stoe is the same stoe whichever keeps it.
+//! here, call by call, so a stol is the same stol whichever keeps it.
 
 mod support;
 
@@ -14,12 +14,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
-use stoe_engine::construct::Stoe;
-use stoe_engine::define::Weave;
-use stoe_engine::{Arrival, Engine, Held, MemoryStore, Outcome};
-use stoe_host::{Keep, Served};
-use stoe_server::journal::Journal;
-use stoe_worker::store::SqlStore;
+use stol_engine::construct::Stol;
+use stol_engine::define::Weave;
+use stol_engine::{Arrival, Engine, Held, MemoryStore, Outcome};
+use stol_host::{Keep, Served};
+use stol_server::journal::Journal;
+use stol_worker::store::SqlStore;
 
 use support::Sqlite;
 
@@ -50,7 +50,7 @@ fn empty_store_holds_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error
     Ok(())
 }
 
-/// **`STOE-arrival`.** A record saved is held under its ID, whole; saved
+/// **`STOL-arrival`.** A record saved is held under its ID, whole; saved
 /// again it takes the place of the one held, and keeps its place in
 /// the order records are served.
 fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
@@ -104,12 +104,12 @@ fn every_record_held_is_served<S: Served<Value>>(store: &mut S) -> Result<(), S:
     store.save(held("l1", 150, "shelved"), None)?;
     store.save(held("p2", 200, "shelved"), Some(1))?;
 
-    // **`STOE-http-held`.** Every record held is served.
+    // **`STOL-http-held`.** Every record held is served.
     assert_eq!(ids(&store.every_held()?), ["p1", "l1", "p2"]);
     Ok(())
 }
 
-/// **`STOE-exit`.** Each number a store hands out is new. A record saved
+/// **`STOL-exit`.** Each number a store hands out is new. A record saved
 /// with a number is found by it, as it was last saved; saved again with
 /// another, or with none, it is found by that one only. A number no record
 /// holds finds nothing.
@@ -150,7 +150,7 @@ fn a_command_is_found_by_its_number<S: Served<Value>>(store: &mut S) -> Result<(
     Ok(())
 }
 
-/// **`STOE-exit`** / **`STOE-arrival`.** A store opened again keeps each
+/// **`STOL-exit`** / **`STOL-arrival`.** A store opened again keeps each
 /// record's number, finds the record by it, and hands out no number and no
 /// ID it handed out before, also one no record was saved with.
 fn numbers_are_kept_across_a_reopen<S: Served<Value>>(
@@ -182,7 +182,7 @@ where
     Ok(())
 }
 
-/// **`STOE-gone`.** A record let go is not held: it is due nothing, wakes
+/// **`STOL-gone`.** A record let go is not held: it is due nothing, wakes
 /// for nothing, its command's number finds nothing, and it is not served. The records beside it are
 /// held as they were. Letting go a record that is not held changes nothing.
 fn forgotten_record_is_gone<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
@@ -204,7 +204,7 @@ fn forgotten_record_is_gone<S: Served<Value>>(store: &mut S) -> Result<(), S::Er
     Ok(())
 }
 
-/// **`STOE-gone`.** A store opened again keeps a record let go gone, and
+/// **`STOL-gone`.** A store opened again keeps a record let go gone, and
 /// holds the record beside it.
 fn gone_is_kept_across_a_reopen<S: Served<Value>>(
     before: &mut S,
@@ -231,14 +231,14 @@ where
     Ok(())
 }
 
-/// The dev stoe, written here, its records kept in `store`.
+/// The dev stol, written here, its records kept in `store`.
 fn dev<S: Keep<Value>>(store: S) -> Result<Engine<Value, S>, Box<dyn Error>> {
     let mut parts = Weave::from_json(&support::dev())?
         .parts::<Value, ()>("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://dev.test".to_string();
-    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    Ok(Engine::new(stoe, store))
+    let stol = Stol::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    Ok(Engine::new(stol, store))
 }
 
 /// A work item, posted.
@@ -246,7 +246,7 @@ fn posted(id: &str) -> Arrival {
     Arrival::handed(json!({ "id": id }))
 }
 
-/// **`STOE-arrival`** (R16). A post's key is kept with the ID its step
+/// **`STOL-arrival`** (R16). A post's key is kept with the ID its step
 /// held the record under, in the step's own write, and the same key asked
 /// again gives that first ID. A step with no key keeps none, and a post
 /// refused keeps no key: it may be sent again.
@@ -285,7 +285,7 @@ where
     Ok(())
 }
 
-/// **`STOE-arrival`** / decision 0035, point 2. A step that fails keeps
+/// **`STOL-arrival`** / decision 0035, point 2. A step that fails keeps
 /// nothing it wrote, nor its post's key: the store holds what it held
 /// before it, and the same post may be sent again.
 fn a_step_that_fails_keeps_neither_record_nor_key<S>(store: S) -> TestResult
@@ -330,14 +330,14 @@ where
 }
 
 #[test]
-fn stoe_step_record_store_in_memory_keeps_the_contract() -> TestResult {
+fn stol_step_record_store_in_memory_keeps_the_contract() -> TestResult {
     contract(|| Ok(MemoryStore::<Value>::new()))
 }
 
-/// **`STOE-exit`.** The store in memory, written as JSON and read back, is
+/// **`STOL-exit`.** The store in memory, written as JSON and read back, is
 /// opened again.
 #[test]
-fn stoe_exit_store_in_memory_keeps_numbers_across_a_reopen() -> TestResult {
+fn stol_exit_store_in_memory_keeps_numbers_across_a_reopen() -> TestResult {
     numbers_are_kept_across_a_reopen(&mut MemoryStore::<Value>::new(), |before| {
         Ok(serde_json::from_str(&serde_json::to_string(before)?)?)
     })
@@ -353,7 +353,7 @@ struct Files(Vec<PathBuf>);
 impl Files {
     fn next(&mut self) -> PathBuf {
         let name = format!(
-            "stoe-store-contract-{}-{}.jsonl",
+            "stol-store-contract-{}-{}.jsonl",
             std::process::id(),
             NAMED.fetch_add(1, Ordering::Relaxed)
         );
@@ -373,63 +373,63 @@ impl Drop for Files {
 }
 
 #[test]
-fn stoe_step_record_journal_keeps_the_contract() -> TestResult {
+fn stol_step_record_journal_keeps_the_contract() -> TestResult {
     let mut files = Files(Vec::new());
     contract(|| Ok(Journal::<Value>::open(files.next())?))
 }
 
 #[test]
-fn stoe_step_record_store_in_sqlite_keeps_the_contract() -> TestResult {
+fn stol_step_record_store_in_sqlite_keeps_the_contract() -> TestResult {
     contract(|| Ok(SqlStore::<Sqlite, Value>::open(Sqlite::new()?)?))
 }
 
-/// **`STOE-exit`.** The journal opened again over the same file.
+/// **`STOL-exit`.** The journal opened again over the same file.
 #[test]
-fn stoe_exit_journal_keeps_numbers_across_a_reopen() -> TestResult {
+fn stol_exit_journal_keeps_numbers_across_a_reopen() -> TestResult {
     let mut files = Files(Vec::new());
     let path = files.next();
     let mut before = Journal::<Value>::open(&path)?;
     numbers_are_kept_across_a_reopen(&mut before, |_| Ok(Journal::open(&path)?))
 }
 
-/// **`STOE-exit`.** The SQLite store opened again over the same database.
+/// **`STOL-exit`.** The SQLite store opened again over the same database.
 #[test]
-fn stoe_exit_store_in_sqlite_keeps_numbers_across_a_reopen() -> TestResult {
+fn stol_exit_store_in_sqlite_keeps_numbers_across_a_reopen() -> TestResult {
     let sql = Sqlite::new()?;
     let mut before = SqlStore::<Sqlite, Value>::open(sql.clone())?;
     numbers_are_kept_across_a_reopen(&mut before, |_| Ok(SqlStore::open(sql)?))
 }
 
-/// **`STOE-gone`.** The store in memory, written as JSON and read back,
+/// **`STOL-gone`.** The store in memory, written as JSON and read back,
 /// keeps a record let go gone.
 #[test]
-fn stoe_gone_store_in_memory_keeps_it_gone_across_a_reopen() -> TestResult {
+fn stol_gone_store_in_memory_keeps_it_gone_across_a_reopen() -> TestResult {
     gone_is_kept_across_a_reopen(&mut MemoryStore::<Value>::new(), |before| {
         Ok(serde_json::from_str(&serde_json::to_string(before)?)?)
     })
 }
 
-/// **`STOE-gone`.** The journal opened again over the same file.
+/// **`STOL-gone`.** The journal opened again over the same file.
 #[test]
-fn stoe_gone_journal_keeps_it_gone_across_a_reopen() -> TestResult {
+fn stol_gone_journal_keeps_it_gone_across_a_reopen() -> TestResult {
     let mut files = Files(Vec::new());
     let path = files.next();
     let mut before = Journal::<Value>::open(&path)?;
     gone_is_kept_across_a_reopen(&mut before, |_| Ok(Journal::open(&path)?))
 }
 
-/// **`STOE-gone`.** The SQLite store opened again over the same database.
+/// **`STOL-gone`.** The SQLite store opened again over the same database.
 #[test]
-fn stoe_gone_store_in_sqlite_keeps_it_gone_across_a_reopen() -> TestResult {
+fn stol_gone_store_in_sqlite_keeps_it_gone_across_a_reopen() -> TestResult {
     let sql = Sqlite::new()?;
     let mut before = SqlStore::<Sqlite, Value>::open(sql.clone())?;
     gone_is_kept_across_a_reopen(&mut before, |_| Ok(SqlStore::open(sql)?))
 }
 
-/// **`STOE-arrival`.** A post's key is kept across a reopen: the journal
+/// **`STOL-arrival`.** A post's key is kept across a reopen: the journal
 /// opened again over the same file gives the first ID.
 #[test]
-fn stoe_arrival_journal_keeps_a_key_across_a_reopen() -> TestResult {
+fn stol_arrival_journal_keeps_a_key_across_a_reopen() -> TestResult {
     let mut files = Files(Vec::new());
     let path = files.next();
     let mut before = dev(Journal::<Value>::open(&path)?)?;
@@ -443,11 +443,11 @@ fn stoe_arrival_journal_keeps_a_key_across_a_reopen() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-arrival`.** The SQLite store opened again over the same
+/// **`STOL-arrival`.** The SQLite store opened again over the same
 /// database gives the first ID. A key whose row cannot be written is not
 /// kept, and neither is the step it came with.
 #[test]
-fn stoe_arrival_store_in_sqlite_keeps_a_key_with_its_step_or_neither() -> TestResult {
+fn stol_arrival_store_in_sqlite_keeps_a_key_with_its_step_or_neither() -> TestResult {
     let sql = Sqlite::new()?;
     let mut before = dev(SqlStore::<Sqlite, Value>::open(sql.clone())?)?;
     SqlStore::one_write(&mut before, Some("k-1"), |engine| {

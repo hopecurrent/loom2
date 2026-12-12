@@ -7,14 +7,14 @@
 
 use std::error::Error;
 
-use stoe_engine::construct::Stoe;
-use stoe_engine::define::Weave;
-use stoe_tools::check::{Fault, Place, check, namings, refused, warnings};
+use stol_engine::construct::Stol;
+use stol_engine::define::Weave;
+use stol_tools::check::{Fault, Place, check, namings, refused, warnings};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, as the host reads it.
-const DEV: &str = include_str!("../../../examples/weaves/dev.stoe.json");
+const DEV: &str = include_str!("../../../examples/weaves/dev.stol.json");
 
 /// Each fault as `check` says it: `<line>:<column>: <message>`.
 fn said(weave: &str) -> Vec<String> {
@@ -91,7 +91,7 @@ fn check_0026_says_every_fault_building_returns() -> TestResult {
         .parts::<(), ()>("weave")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://127.0.0.1".to_string();
-    let host: Vec<String> = Stoe::new(parts)
+    let host: Vec<String> = Stol::new(parts)
         .err()
         .unwrap_or_default()
         .iter()
@@ -221,7 +221,7 @@ fn check_0026_places_the_starts_fault_at_start() {
 
     assert_eq!(
         said(unknown),
-        ["4:3: the start \"z\" is not a state the stoe has"]
+        ["4:3: the start \"z\" is not a state the stol has"]
     );
     assert_eq!(placed(unknown)[0].2, "/start");
     assert_eq!(said(empty), ["1:21: the weave names no start"]);
@@ -293,7 +293,7 @@ fn check_0026_warns_of_a_way_out_to_a_state_not_written_at_the_way_out() {
             column: 60,
             path: "/state/new/move/1".to_string(),
             code: "unwritten-state",
-            message: "state \"new\": the way out to \"acepted\" goes to a state the weave does not write under \"state\"; the stoe makes it a state with no way out".to_string(),
+            message: "state \"new\": the way out to \"acepted\" goes to a state the weave does not write under \"state\"; the stol makes it a state with no way out".to_string(),
         }]
     );
 }
@@ -354,7 +354,7 @@ fn warned(weave: &str) -> Vec<(&'static str, String)> {
         .collect()
 }
 
-/// Decision 0026, item 25.7, `STOE-side-channel`: a state that is not the
+/// Decision 0026, item 25.7, `STOL-side-channel`: a state that is not the
 /// start and that no way out goes to is a warning, placed at its key under
 /// `state`, code `reached-only-by-a-post`: only a post that names it
 /// places a record there. It is not a fault.
@@ -373,7 +373,7 @@ fn check_0026_side_channel_warns_of_a_state_only_a_post_reaches_at_its_key() {
     );
 }
 
-/// Decision 0026, item 25.7, `STOE-side-channel`: the start is never said,
+/// Decision 0026, item 25.7, `STOL-side-channel`: the start is never said,
 /// though no way out goes to it.
 #[test]
 fn check_0026_side_channel_never_says_the_start() {
@@ -382,7 +382,7 @@ fn check_0026_side_channel_never_says_the_start() {
     assert_eq!(warned(weave), []);
 }
 
-/// Decision 0026, item 25.7, `STOE-side-channel`: a state whose only way in
+/// Decision 0026, item 25.7, `STOL-side-channel`: a state whose only way in
 /// is its own way out is said: that way out brings no record in.
 #[test]
 fn check_0026_side_channel_says_a_state_whose_only_way_in_is_its_own() {
@@ -402,11 +402,11 @@ fn check_0026_side_channel_says_a_state_whose_only_way_in_is_its_own() {
     );
 }
 
-/// Decision 0026, item 25.7, `STOE-side-channel`: the intake example, whose
-/// stoe posts to `ruling`, warns of `ruling` alone, and has no fault.
+/// Decision 0026, item 25.7, `STOL-side-channel`: the intake example, whose
+/// stol posts to `ruling`, warns of `ruling` alone, and has no fault.
 #[test]
 fn check_0026_side_channel_warns_of_ruling_alone_in_the_intake_example() {
-    let intake = include_str!("../../../examples/intake/intake.stoe.json");
+    let intake = include_str!("../../../examples/intake/intake.stol.json");
 
     assert_eq!(check(intake), Vec::<Fault>::new());
     assert_eq!(
@@ -437,7 +437,7 @@ fn check_0026_namings_pass_over_a_key_that_names_no_state() {
 /// A weave that points an editor at its JSON Schema.
 const WITH_SCHEMA: &str = "{\n  \"$schema\": \"https://example.com/weavecode.schema.json\",\n  \"weavecode\": 0.1,\n  \"start\": \"a\",\n  \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] }, \"b\": {} }\n}\n";
 
-/// **`STOE-construct`**, decision 0032: a weave may say `"$schema"` at the
+/// **`STOL-construct`**, decision 0032: a weave may say `"$schema"` at the
 /// top, a string. It is read and set aside: no fault, and the weave read
 /// is the weave without it, written back without it.
 #[test]
@@ -455,7 +455,7 @@ fn decision_0032_a_weave_may_say_its_schema() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`**, decision 0032: a `"$schema"` that is not a
+/// **`STOL-construct`**, decision 0032: a `"$schema"` that is not a
 /// string, `null` too, is a fault at its value, as any value of the wrong
 /// type is; written anywhere but the top, it is a key the document does
 /// not know.

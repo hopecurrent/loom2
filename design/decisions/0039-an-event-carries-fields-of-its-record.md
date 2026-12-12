@@ -10,7 +10,7 @@ Adds to decisions 0025 and 0037, which stand.
 ## Context
 
 The words here are the glossary's (`design/glossary.md`); what a weave
-may hold is `specs/stoe.md`, 2.9 and 2.10, and `cue/weavecode.cue`; what
+may hold is `specs/stol.md`, 2.9 and 2.10, and `cue/weavecode.cue`; what
 an event holds is decision 0025. This decision changes none of them
 except where "Chosen by the writer" says.
 
@@ -172,6 +172,6 @@ The owner's words, each on 2026-12-11.
 
 - `cue/weavecode.cue`, the weave's reading in `crates/core`, `step` in
   `crates/engine`, the event in `crates/host`, `adapters/examples.jsonl`
-  and `specs/stoe.md` change. A brief and a plan item say how.
+  and `specs/stol.md` change. A brief and a plan item say how.
 - `hopecurrent/infra` pull request 5 and issue 3 are closed unbuilt if
   the design loop weave drops its table.

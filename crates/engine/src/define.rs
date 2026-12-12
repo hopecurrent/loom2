@@ -1,4 +1,4 @@
-//! Weave — a stoe written by state, as its diagram is drawn.
+//! Weave — a stol written by state, as its diagram is drawn.
 //!
 //! Decision 0007: a weave names a state, then each way out of it with
 //! its condition. Decision 0008: the ways out of one state are a ladder, read
@@ -6,7 +6,7 @@
 //! taken. The order in which the states are written means nothing.
 //!
 //! ```
-//! use stoe_engine::define::{Weave, minutes};
+//! use stol_engine::define::{Weave, minutes};
 //!
 //! let weave = Weave::new()
 //!     .start("queued")
@@ -22,18 +22,18 @@
 //! # let _ = weave;
 //! ```
 //!
-//! A condition is a [`stoe_core::Expr`]. `when(e)` is `e`; a way out with no
+//! A condition is a [`stol_core::Expr`]. `when(e)` is `e`; a way out with no
 //! condition has no guard, and
 //! `otherwise(state)` is exactly that, written so the last rung reads as
 //! one. A way out written after an unconditioned one could never be taken,
 //! so it is a [`ConstructionError`].
 //!
 //! A state's command and the ways out after it are written as the document
-//! writes them, one call for each key (**`STOE-verb`**, **`STOE-exit`**):
+//! writes them, one call for each key (**`STOL-verb`**, **`STOL-exit`**):
 //!
 //! ```
-//! use stoe_engine::define::{Weave, minutes};
-//! use stoe_core::Expr;
+//! use stol_engine::define::{Weave, minutes};
+//! use stol_core::Expr;
 //!
 //! let weave = Weave::new()
 //!     .start("checking")
@@ -55,17 +55,17 @@
 //!
 //! A weave names its start with `start` (decision 0018, point 2): the
 //! state a record that comes in is placed in, and the only state a
-//! weave must have (**`STOE-start`**). It names no upstream and no
+//! weave must have (**`STOL-start`**). It names no upstream and no
 //! sender, and no other state a record may come in at: a sender may name
-//! any state the stoe has (decision 0020, point 8), and a record sent to none
+//! any state the stol has (decision 0020, point 8), and a record sent to none
 //! is placed at the start. So one weave runs unchanged wherever its
-//! records come from (**`STOE-entry`**).
+//! records come from (**`STOL-entry`**).
 //!
-//! [`Weave::parts`] yields what [`Stoe::new`](crate::construct::Stoe::new) validates, or every reason
-//! the weave cannot be a stoe (**`STOE-construct`**).
+//! [`Weave::parts`] yields what [`Stol::new`](crate::construct::Stol::new) validates, or every reason
+//! the weave cannot be a stol (**`STOL-construct`**).
 //!
 //! A weave has no name (decision 0020): nothing in it refers to one.
-//! The stoe is named where it is started, and [`Weave::parts`] is
+//! The stol is named where it is started, and [`Weave::parts`] is
 //! handed that name.
 //!
 //! # A weave is data
@@ -74,7 +74,7 @@
 //! of one thing. [`Weave::to_json`] writes the document and
 //! [`Weave::from_json`] reads it; a weave read is the weave
 //! that was built, and goes through the same [`Weave::parts`] and
-//! [`Stoe::new`](crate::construct::Stoe::new), with the same errors. The document is written by state,
+//! [`Stol::new`](crate::construct::Stol::new), with the same errors. The document is written by state,
 //! in the builder's words:
 //!
 //! ```json
@@ -104,7 +104,7 @@
 //!   none is written `{}`. A way out has `go`, the state it goes to, and at
 //!   most one of `when` and `after`, or else it is `otherwise`, which holds
 //!   the state it goes to in place of `go` (decision 0021). `when` holds an
-//!   expression, written as [`stoe_core::Expr`] documents. A way out with no
+//!   expression, written as [`stol_core::Expr`] documents. A way out with no
 //!   condition is the same as `otherwise`.
 //! - A state may have one command, a key of the state beside `move`:
 //!   `run`, `take` or `query` (decision 0020, points 4 and 7). It holds a
@@ -145,7 +145,7 @@
 //!   in at. A document names no upstream: the host binds each source and
 //!   record type to a state, or leaves it to the start. `entries` is an
 //!   error that says `start` is written in its place.
-//! - The document names no stoe: `"loom"` is an error that says the host
+//! - The document names no stol: `"loom"` is an error that says the host
 //!   names it.
 //! - A key the document does not know is an error, as is a way out with two
 //!   conditions. Everything else that can be wrong with a weave is a
@@ -154,11 +154,11 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use stoe_core::{Exited, Expr, Guard, StoeManifest, Times, Transition};
+use stol_core::{Exited, Expr, Guard, StolManifest, Times, Transition};
 
 use crate::carry::{Carry, WayEvent};
 use crate::construct::{
-    Command, ConstructionError, Line, StoeParts, Timeout, Verb, check_table_and_commands,
+    Command, ConstructionError, Line, StolParts, Timeout, Verb, check_table_and_commands,
 };
 
 mod document;
@@ -166,7 +166,7 @@ mod document;
 pub use document::{read_duration, write_duration};
 
 /// The weavecode version: the one a weave says under `weavecode`, the only
-/// one this stoe reads, and the one `GET /health` replies as `version`
+/// one this stol reads, and the one `GET /health` replies as `version`
 /// (decision 0039, points 5 and 17). Serde writes it as `0.1`.
 pub const WEAVECODE_VERSION: f64 = 0.1;
 
@@ -191,7 +191,7 @@ enum Condition {
     When(Expr),
     /// `after(d)`: open once the record has been in the state for `d`.
     After(Duration),
-    /// **`STOE-exit`.** `completed` or `failed`: open once the state's command
+    /// **`STOL-exit`.** `completed` or `failed`: open once the state's command
     /// ended so, and, with a guard, when the guard holds too (R1).
     Exit(Exited, Option<Expr>),
 }
@@ -258,14 +258,14 @@ impl WayOut {
         self.event.as_ref()
     }
 
-    /// **`STOE-exit`.** How the state's command ended, for `completed` or
+    /// **`STOL-exit`.** How the state's command ended, for `completed` or
     /// `failed`; `None` for every other way out.
     #[must_use]
     pub const fn exited(&self) -> Option<Exited> {
         self.condition.exited()
     }
 
-    /// **`STOE-timeout`.** How long a record is in the state before it
+    /// **`STOL-timeout`.** How long a record is in the state before it
     /// opens, for `after`; `None` for every other way out.
     #[must_use]
     pub const fn after(&self) -> Option<Duration> {
@@ -275,7 +275,7 @@ impl WayOut {
         }
     }
 
-    /// **`STOE-guard`.** The condition it tests: its `when`, alone or
+    /// **`STOL-guard`.** The condition it tests: its `when`, alone or
     /// beside `completed` or `failed`; `None` for one with no `when`.
     #[must_use]
     pub const fn when(&self) -> Option<&Expr> {
@@ -291,19 +291,19 @@ impl WayOut {
     }
 }
 
-/// A stoe's weave, being written: its start, its states and the ways
+/// A stol's weave, being written: its start, its states and the ways
 /// out of each.
 ///
 /// Nothing is checked while it is written. [`Weave::parts`] checks it
-/// and yields the parts [`Stoe::new`](crate::construct::Stoe::new) validates.
+/// and yields the parts [`Stol::new`](crate::construct::Stol::new) validates.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(try_from = "document::Document", into = "document::Document")]
 pub struct Weave {
-    /// **`STOE-start`.** The start; empty until it is named.
+    /// **`STOL-start`.** The start; empty until it is named.
     start: String,
     states: Vec<String>,
     ways: Vec<WayOut>,
-    /// **`STOE-verb`.** Each state's command, in the order written.
+    /// **`STOL-verb`.** Each state's command, in the order written.
     commands: Vec<Command>,
     /// The fields every event about a record carries, as its top `event`
     /// names them, when it has one (decision 0039).
@@ -311,7 +311,7 @@ pub struct Weave {
 }
 
 impl Weave {
-    /// Begin a weave. It has no name: the stoe is named where it is
+    /// Begin a weave. It has no name: the stol is named where it is
     /// started, and [`Weave::parts`] is handed the name.
     #[must_use]
     pub fn new() -> Self {
@@ -322,7 +322,7 @@ impl Weave {
     /// [module](self) for the document.
     ///
     /// Reading checks only that the document is one. Whether the weave
-    /// is a stoe is for [`Weave::parts`] and [`Stoe::new`](crate::construct::Stoe::new) to say, as
+    /// is a stol is for [`Weave::parts`] and [`Stol::new`](crate::construct::Stol::new) to say, as
     /// it is for a weave built in Rust.
     ///
     /// # Errors
@@ -343,7 +343,7 @@ impl Weave {
         document::laid_out(&serde_json::to_string(self).unwrap_or_default())
     }
 
-    /// **`STOE-start`.** `"start": state`: where a record that comes in is
+    /// **`STOL-start`.** `"start": state`: where a record that comes in is
     /// placed when nothing places it elsewhere. A weave has one start:
     /// said twice, the last one stands. Which source and record type is
     /// placed in another state is the host's to say, not the weave's.
@@ -383,22 +383,22 @@ impl Weave {
         State { weave: self, name }
     }
 
-    /// **`STOE-construct`.** The parts [`Stoe::new`](crate::construct::Stoe::new) validates, for the stoe
+    /// **`STOL-construct`.** The parts [`Stol::new`](crate::construct::Stol::new) validates, for the stol
     /// called `name` whose record is `R`.
     ///
     /// The table has one row for each way out, in the order written. Every
-    /// `when` is its expression (**`STOE-guard`**), `after` the time in the
+    /// `when` is its expression (**`STOL-guard`**), `after` the time in the
     /// state compared to the duration in milliseconds, and a way out with no
     /// condition, `otherwise` included, a row with no guard. A way out after
     /// a command, `completed` or `failed`, is a row with `exited` set, and its
-    /// `when`, if it has one, is its guard (**`STOE-exit`**). Each row is
+    /// `when`, if it has one, is its guard (**`STOL-exit`**). Each row is
     /// named `from->to`.
     ///
     /// The manifest is derived: its `name` and `id` are `name`, the name the
-    /// stoe is started with. Its `endpoint` is empty:
-    /// where a stoe runs is not part of what it is, and the caller fills it
+    /// stol is started with. Its `endpoint` is empty:
+    /// where a stol runs is not part of what it is, and the caller fills it
     /// in. Each `after` is also one of
-    /// the parts' timeouts (**`STOE-timeout`**). Each state's command is one of the parts' commands (**`STOE-verb`**).
+    /// the parts' timeouts (**`STOL-timeout`**). Each state's command is one of the parts' commands (**`STOL-verb`**).
     ///
     /// # Errors
     ///
@@ -407,10 +407,10 @@ impl Weave {
     /// in the order written, ways out after a command aside; then a start
     /// that is not a state the weave opens or a way out goes to. When
     /// there is any of these, the faults of the table and the commands
-    /// follow them, as [`Stoe::new`](crate::construct::Stoe::new) says them,
+    /// follow them, as [`Stol::new`](crate::construct::Stol::new) says them,
     /// a dead way out not said again as a dead row. When there is none,
-    /// those are [`Stoe::new`](crate::construct::Stoe::new)'s to say.
-    pub fn parts<R, P>(self, name: &str) -> Result<StoeParts<R, P>, Vec<ConstructionError>>
+    /// those are [`Stol::new`](crate::construct::Stol::new)'s to say.
+    pub fn parts<R, P>(self, name: &str) -> Result<StolParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
         P: 'static,
@@ -428,7 +428,7 @@ impl Weave {
             })
             .collect();
 
-        // **`STOE-timeout`.** Each `after` is also said as data, so a step
+        // **`STOL-timeout`.** Each `after` is also said as data, so a step
         // can result when the way out opens without evaluating its guard.
         let timeouts: Vec<Timeout> = self
             .ways
@@ -444,8 +444,8 @@ impl Weave {
 
         let states: Vec<String> = self.states().into_iter().map(str::to_string).collect();
 
-        // **`STOE-construct`.** A weave with faults of its own still has its
-        // table and its commands checked, by the code `Stoe::new` runs, so
+        // **`STOL-construct`.** A weave with faults of its own still has its
+        // table and its commands checked, by the code `Stol::new` runs, so
         // every fault is said at once: its own first. A dead way out is not
         // said again as a dead row: one fault, one place.
         let mut errors = self.faults();
@@ -467,8 +467,8 @@ impl Weave {
             return Err(errors);
         }
 
-        Ok(StoeParts {
-            manifest: StoeManifest {
+        Ok(StolParts {
+            manifest: StolManifest {
                 name: name.to_string(),
                 id: name.to_string(),
                 endpoint: String::new(),
@@ -504,7 +504,7 @@ impl Weave {
     /// way out of another state goes to, in the order written. A way out of
     /// a state to itself does not bring a record in, so it does not count.
     /// Only a post that names such a state places a record there
-    /// (`STOE-side-channel`): `check` warns of it, for it may be meant.
+    /// (`STOL-side-channel`): `check` warns of it, for it may be meant.
     pub fn reached_only_by_a_post(&self) -> Vec<&str> {
         self.states
             .iter()
@@ -519,7 +519,7 @@ impl Weave {
             .collect()
     }
 
-    /// Every state the stoe built from this weave has, each once: the start
+    /// Every state the stol built from this weave has, each once: the start
     /// first, then each state written under `state` in the order written,
     /// then each state only a way out goes to, in the order written. These
     /// are the states [`Weave::parts`] gives, in its order; the drawing
@@ -544,7 +544,7 @@ impl Weave {
         self.ways.iter().filter(move |way| way.from == state)
     }
 
-    /// **`STOE-verb`.** The command of `state`, when the weave writes one:
+    /// **`STOL-verb`.** The command of `state`, when the weave writes one:
     /// the first, when it writes two, which [`Weave::parts`] refuses.
     #[must_use]
     pub fn command(&self, state: &str) -> Option<&Command> {
@@ -558,7 +558,7 @@ impl Weave {
 
         // The states that already have a way out with no condition: nothing
         // written after it in that state is ever reached. Which way out
-        // after a command is never reached is `Stoe::new`'s to say.
+        // after a command is never reached is `Stol::new`'s to say.
         let mut closed: Vec<&str> = Vec::new();
         for (row, way) in self
             .ways
@@ -607,7 +607,7 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         self.conditioned(Condition::When(condition))
     }
 
-    /// **`STOE-timeout`.** The next way out is a timeout: open once the record
+    /// **`STOL-timeout`.** The next way out is a timeout: open once the record
     /// has been in this state for `duration`, and not before.
     ///
     /// The time is counted from when the record entered the state, which the
@@ -630,7 +630,7 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         self.conditioned(Condition::Always).go(target)
     }
 
-    /// **`STOE-exit`.** `{ "completed": target }`: a way out after the state's
+    /// **`STOL-exit`.** `{ "completed": target }`: a way out after the state's
     /// command, to `target`, taken when the command's exit status was 0. A
     /// [`when`](Exit::when) may follow it (R1).
     #[must_use]
@@ -638,7 +638,7 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         self.exit(Exited::Completed, target)
     }
 
-    /// **`STOE-exit`.** `{ "failed": target }`: a way out after the state's
+    /// **`STOL-exit`.** `{ "failed": target }`: a way out after the state's
     /// command, to `target`, taken when the command ended any other way. A
     /// [`when`](Exit::when) may follow it (R1).
     #[must_use]
@@ -685,7 +685,7 @@ impl<const WRITTEN: bool> State<WRITTEN> {
     /// # Errors
     ///
     /// Every fault in the weave, as [`Weave::parts`] says.
-    pub fn parts<R, P>(self, name: &str) -> Result<StoeParts<R, P>, Vec<ConstructionError>>
+    pub fn parts<R, P>(self, name: &str) -> Result<StolParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
         P: 'static,
@@ -710,7 +710,7 @@ impl State<true> {
 }
 
 impl State<false> {
-    /// **`STOE-verb`.** `"run": line`: the state's command, run with the
+    /// **`STOL-verb`.** `"run": line`: the state's command, run with the
     /// record left as it was. `line` is a string, the line to run, or a
     /// list, the program and each argument.
     #[must_use]
@@ -718,16 +718,16 @@ impl State<false> {
         self.command(Verb::Run, line.into())
     }
 
-    /// **`STOE-verb`.** `"take": line`: the state's command, whose output
-    /// replaces the record when it completed (**`STOE-take`**). `line` is as
+    /// **`STOL-verb`.** `"take": line`: the state's command, whose output
+    /// replaces the record when it completed (**`STOL-take`**). `line` is as
     /// for [`run`](State::run).
     #[must_use]
     pub fn take(self, line: impl Into<Line>) -> Self {
         self.command(Verb::Take, line.into())
     }
 
-    /// **`STOE-verb`.** `"query": line`: the state's command, whose output
-    /// the ways out after it may read, for one try (**`STOE-query`**).
+    /// **`STOL-verb`.** `"query": line`: the state's command, whose output
+    /// the ways out after it may read, for one try (**`STOL-query`**).
     /// `line` is as for [`run`](State::run).
     #[must_use]
     pub fn query(self, line: impl Into<Line>) -> Self {
@@ -744,7 +744,7 @@ impl State<false> {
     }
 }
 
-/// **`STOE-verb`.** A list, the program and each argument, as a command is
+/// **`STOL-verb`.** A list, the program and each argument, as a command is
 /// written in a document: `.run(["./check", "--strict"])`.
 impl<const N: usize> From<[&str; N]> for Line {
     fn from(list: [&str; N]) -> Self {
@@ -759,7 +759,7 @@ impl<const WRITTEN: bool> From<State<WRITTEN>> for Weave {
     }
 }
 
-/// **`STOE-exit`.** A way out after the state's command, just written:
+/// **`STOL-exit`.** A way out after the state's command, just written:
 /// `completed` or `failed`, holding the state it goes to. A
 /// [`when`](Exit::when) may follow it, as `when` stands beside it in the
 /// document; anything else written closes it.

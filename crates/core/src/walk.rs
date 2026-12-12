@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::types::{Exited, Times, Transition, WayOut};
 
-/// **`STOE-ladder`.** The way out a step takes for one record, in `state`,
+/// **`STOL-ladder`.** The way out a step takes for one record, in `state`,
 /// at the times `at`: the time now and the time the record entered its
 /// state, both in Unix milliseconds. A bare time is a record that has only
 /// just entered.
@@ -25,7 +25,7 @@ use crate::types::{Exited, Times, Transition, WayOut};
 /// - no row is open: [`WayOut::Stays`]. A guard that errors is not an error
 ///   here; the record waits where it is.
 ///
-/// **`STOE-exit`.** A row after the state's command (`exited` is `Some`) is
+/// **`STOL-exit`.** A row after the state's command (`exited` is `Some`) is
 /// never open here: no command has ended in this try. [`way_out_after`] is
 /// the try that is told how one ended.
 ///
@@ -47,7 +47,7 @@ pub fn way_out<R, P>(
     )
 }
 
-/// **`STOE-exit`** / **`STOE-ladder`.** The way out a step takes for one
+/// **`STOL-exit`** / **`STOL-ladder`.** The way out a step takes for one
 /// record in `state` when that state's command ended as `exited`, at the
 /// times `at`.
 ///
@@ -58,7 +58,7 @@ pub fn way_out<R, P>(
 /// as [`way_out`] tries it. Which rows a state with a command may have at
 /// all is not this function's to say.
 ///
-/// **`STOE-query`.** `came_back` is what the state's `query` brought back,
+/// **`STOL-query`.** `came_back` is what the state's `query` brought back,
 /// when it did: each guard is handed it for this one try, and nothing of
 /// it is kept. [`way_out`] hands none.
 pub fn way_out_after<R, P>(
@@ -74,7 +74,7 @@ pub fn way_out_after<R, P>(
     opened(table, row)
 }
 
-/// **`STOE-ladder`** / **`STOE-exit`.** Where the row [`way_out`] or
+/// **`STOL-ladder`** / **`STOL-exit`.** Where the row [`way_out`] or
 /// [`way_out_after`] would take stands in `table`, counted from 0; `None`
 /// when none is open. `exited` is how the state's command ended, for the
 /// try after it, and `None` for any other try. What a weave wrote of the

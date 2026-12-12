@@ -7,9 +7,9 @@
 use std::fmt;
 
 use serde_json::Value;
-use stoe_engine::{Engine, Held, MemoryStore, Stepped, Store};
-use stoe_host::Served;
-use stoe_host::keep::{self, Keep, Work};
+use stol_engine::{Engine, Held, MemoryStore, Stepped, Store};
+use stol_host::Served;
+use stol_host::keep::{self, Keep, Work};
 
 /// Why a [`Failing`] store failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,10 +1,10 @@
 //! The fixtures the CUE schemas in `cue/` are checked against, read by the
-//! stoe itself.
+//! stol itself.
 //!
-//! **`STOE-construct`.** `cue/testdata/weave/ok` holds weaves a stoe is
+//! **`STOL-construct`.** `cue/testdata/weave/ok` holds weaves a stol is
 //! built from, and `cue/testdata/weave/bad` weaves it refuses, whether when
 //! read or when built. `cue/testdata/threading` holds threadings the
-//! same way (**`STOE-host`**). `cue/check --test` holds the schemas to the
+//! same way (**`STOL-host`**). `cue/check --test` holds the schemas to the
 //! same files, so the schemas and the reader cannot drift apart unseen.
 
 use std::error::Error;
@@ -12,9 +12,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use stoe_engine::construct::Stoe;
-use stoe_engine::define::Weave;
-use stoe_host::threading::Threading;
+use stol_engine::construct::Stol;
+use stol_engine::define::Weave;
+use stol_host::threading::Threading;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -33,7 +33,7 @@ fn fixtures(kind: &str, verdict: &str) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     Ok(files)
 }
 
-/// Why the stoe refuses the weave `json`, or `None` when it builds a stoe
+/// Why the stol refuses the weave `json`, or `None` when it builds a stol
 /// from it.
 fn refused(json: &str) -> Option<String> {
     let weave = match Weave::from_json(json) {
@@ -45,12 +45,12 @@ fn refused(json: &str) -> Option<String> {
         Err(errors) => return Some(format!("{errors:?}")),
     };
     "http://localhost:1".clone_into(&mut parts.manifest.endpoint);
-    Stoe::new(parts).err().map(|errors| format!("{errors:?}"))
+    Stol::new(parts).err().map(|errors| format!("{errors:?}"))
 }
 
-/// **`STOE-construct`.** Every weave the schema passes, the stoe builds.
+/// **`STOL-construct`.** Every weave the schema passes, the stol builds.
 #[test]
-fn stoe_construct_every_cue_ok_weave() -> TestResult {
+fn stol_construct_every_cue_ok_weave() -> TestResult {
     for file in fixtures("weave", "ok")? {
         let refusal = refused(&fs::read_to_string(&file)?);
         assert!(refusal.is_none(), "{}: {refusal:?}", file.display());
@@ -58,9 +58,9 @@ fn stoe_construct_every_cue_ok_weave() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** Every weave the schema refuses, the stoe refuses.
+/// **`STOL-construct`.** Every weave the schema refuses, the stol refuses.
 #[test]
-fn stoe_construct_refuses_every_cue_bad_weave() -> TestResult {
+fn stol_construct_refuses_every_cue_bad_weave() -> TestResult {
     for file in fixtures("weave", "bad")? {
         let refusal = refused(&fs::read_to_string(&file)?);
         assert!(refusal.is_some(), "{}: built", file.display());
@@ -68,9 +68,9 @@ fn stoe_construct_refuses_every_cue_bad_weave() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-host`.** Every threading the schema passes, the host reads.
+/// **`STOL-host`.** Every threading the schema passes, the host reads.
 #[test]
-fn stoe_host_reads_every_cue_ok_threading() -> TestResult {
+fn stol_host_reads_every_cue_ok_threading() -> TestResult {
     for file in fixtures("threading", "ok")? {
         let read = Threading::from_json(&fs::read_to_string(&file)?);
         assert!(read.is_ok(), "{}: {read:?}", file.display());
@@ -78,10 +78,10 @@ fn stoe_host_reads_every_cue_ok_threading() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-host`.** Every threading the schema refuses, the host
+/// **`STOL-host`.** Every threading the schema refuses, the host
 /// refuses.
 #[test]
-fn stoe_host_refuses_every_cue_bad_threading() -> TestResult {
+fn stol_host_refuses_every_cue_bad_threading() -> TestResult {
     for file in fixtures("threading", "bad")? {
         let read = Threading::from_json(&fs::read_to_string(&file)?);
         assert!(read.is_err(), "{}: read", file.display());

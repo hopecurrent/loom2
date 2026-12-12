@@ -7,14 +7,14 @@ use serde_json::{Value, json};
 
 use super::*;
 
-/// **`STOE-host`.** A record whose line cannot be written is not kept:
+/// **`STOL-host`.** A record whose line cannot be written is not kept:
 /// the step fails, so a sender is
 /// never replied to for a record a restart would lose. The file handle
 /// here is read-only, which makes every write fail.
 #[test]
-fn stoe_host_journal_that_cannot_write_keeps_nothing() -> Result<(), Box<dyn Error>> {
+fn stol_host_journal_that_cannot_write_keeps_nothing() -> Result<(), Box<dyn Error>> {
     let path = std::env::temp_dir().join(format!(
-        "stoe-journal-{}-cannot-write.jsonl",
+        "stol-journal-{}-cannot-write.jsonl",
         std::process::id()
     ));
     fs::write(&path, b"")?;
@@ -36,12 +36,12 @@ fn stoe_host_journal_that_cannot_write_keeps_nothing() -> Result<(), Box<dyn Err
     Ok(())
 }
 
-/// **`STOE-gone`.** A record whose letting go cannot be written is held as
+/// **`STOL-gone`.** A record whose letting go cannot be written is held as
 /// it was: a restart would find it, so the store does not let it go.
 #[test]
-fn stoe_gone_journal_that_cannot_write_keeps_the_record() -> Result<(), Box<dyn Error>> {
+fn stol_gone_journal_that_cannot_write_keeps_the_record() -> Result<(), Box<dyn Error>> {
     let path = std::env::temp_dir().join(format!(
-        "stoe-journal-{}-cannot-forget.jsonl",
+        "stol-journal-{}-cannot-forget.jsonl",
         std::process::id()
     ));
     fs::write(&path, b"")?;
@@ -63,13 +63,13 @@ fn stoe_gone_journal_that_cannot_write_keeps_the_record() -> Result<(), Box<dyn 
     Ok(())
 }
 
-/// **`STOE-arrival`.** A step's writes held that cannot be written as one
+/// **`STOL-arrival`.** A step's writes held that cannot be written as one
 /// line are not kept, nor is the post's key: the store holds what it
 /// held before the step, and the ID it handed out is handed out again.
 #[test]
-fn stoe_arrival_journal_that_cannot_write_a_step_keeps_none_of_it() -> Result<(), Box<dyn Error>> {
+fn stol_arrival_journal_that_cannot_write_a_step_keeps_none_of_it() -> Result<(), Box<dyn Error>> {
     let path = std::env::temp_dir().join(format!(
-        "stoe-journal-{}-cannot-write-a-step.jsonl",
+        "stol-journal-{}-cannot-write-a-step.jsonl",
         std::process::id()
     ));
     fs::write(&path, b"")?;
@@ -101,12 +101,12 @@ fn stoe_arrival_journal_that_cannot_write_a_step_keeps_none_of_it() -> Result<()
     Ok(())
 }
 
-/// **`STOE-arrival`.** Nothing held, and no key, writes nothing; a
+/// **`STOL-arrival`.** Nothing held, and no key, writes nothing; a
 /// key alone is written on a line of its own.
 #[test]
-fn stoe_arrival_journal_writes_nothing_for_nothing_held() -> Result<(), Box<dyn Error>> {
+fn stol_arrival_journal_writes_nothing_for_nothing_held() -> Result<(), Box<dyn Error>> {
     let path = std::env::temp_dir().join(format!(
-        "stoe-journal-{}-nothing-held.jsonl",
+        "stol-journal-{}-nothing-held.jsonl",
         std::process::id()
     ));
     let _ = fs::remove_file(&path);

@@ -1,10 +1,10 @@
-//! `Journal`: what a stoe held before a restart, it holds after it.
+//! `Journal`: what a stol held before a restart, it holds after it.
 //!
-//! **`STOE-host`** / **`STOE-step`.** The first tests step a dev stoe, written
+//! **`STOL-host`** / **`STOL-step`.** The first tests step a dev stol, written
 //! here, by hand over a journal, drop it, which is all a restart is to a store with
 //! no shutdown step, and open the same file again. The file is written to
 //! directly where a test needs the state a killed process leaves behind.
-//! The last test is a whole stoe over real HTTP, stopped and started again.
+//! The last test is a whole stol over real HTTP, stopped and started again.
 
 use std::{
     error::Error,
@@ -15,15 +15,15 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use stoe_engine::construct::{Stoe, StoeParts};
-use stoe_engine::define::Weave;
-use stoe_engine::record::Entry;
-use stoe_engine::{Arrival, Engine, Outcome, Store};
-use stoe_host::{AsItStands, Keep};
-use stoe_server::{
+use stol_engine::construct::{Stol, StolParts};
+use stol_engine::define::Weave;
+use stol_engine::record::Entry;
+use stol_engine::{Arrival, Engine, Outcome, Store};
+use stol_host::{AsItStands, Keep};
+use stol_server::{
     http::{HELD_PATH, RECORDS_PATH},
     journal::Journal,
-    stoe::HostConfig,
+    stol::HostConfig,
     threading,
 };
 
@@ -36,7 +36,7 @@ struct JournalFile(PathBuf);
 impl JournalFile {
     /// A path no other test uses: the process ID and the test's own `name`.
     fn new(name: &str) -> Self {
-        Self::called(&format!("stoe-journal-{}-{name}.jsonl", std::process::id()))
+        Self::called(&format!("stol-journal-{}-{name}.jsonl", std::process::id()))
     }
 
     /// The file `file` in the temporary directory, which need not be a
@@ -68,7 +68,7 @@ impl Drop for JournalFile {
 
 type Dev = Engine<Value, Journal<Value>>;
 
-/// A dev stoe: a work item is placed at the start, `queued`, and leased
+/// A dev stol: a work item is placed at the start, `queued`, and leased
 /// from there; a lease that runs out, after thirty minutes, puts it back in
 /// the queue.
 fn leasing() -> Weave {
@@ -82,15 +82,15 @@ fn leasing() -> Weave {
         .into()
 }
 
-/// The dev stoe over the journal at `path`, as it is when a process starts.
+/// The dev stol over the journal at `path`, as it is when a process starts.
 fn dev(path: &Path) -> Result<Dev, Failure> {
-    let mut parts: StoeParts<Value> = leasing()
+    let mut parts: StolParts<Value> = leasing()
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::journal-test".to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();
-    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    Ok(Engine::new(stoe, Journal::open(path)?))
+    let stol = Stol::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    Ok(Engine::new(stol, Journal::open(path)?))
 }
 
 /// A work item as its author sends it.
@@ -108,12 +108,12 @@ fn stands(dev: &Dev, id: &str) -> Option<(String, u64)> {
     Some((held.state.clone(), held.since))
 }
 
-/// **`STOE-host`.** A stoe stepped over a journal and opened again holds
+/// **`STOL-host`.** A stol stepped over a journal and opened again holds
 /// what it held: each record in its state with the time it entered it, and
 /// the next wake time. The steps after the restart carry on from there, and
-/// an ID handed out before it is not handed out again (`STOE-arrival`).
+/// an ID handed out before it is not handed out again (`STOL-arrival`).
 #[test]
-fn stoe_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult {
+fn stol_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let file = JournalFile::new("holds");
 
@@ -124,7 +124,7 @@ fn stoe_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult {
     assert!(arrived.wake.is_some());
     drop(before);
 
-    // Stopped with the item leased: it is leased when the stoe is back.
+    // Stopped with the item leased: it is leased when the stol is back.
     let mut after = dev(file.path())?;
     assert_eq!(stands(&after, "1"), Some(("leased".to_string(), T)));
     assert_eq!(after.store().next_wake()?, arrived.wake);
@@ -148,11 +148,11 @@ fn stoe_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-host`.** A process killed after a record was saved as it was
+/// **`STOL-host`.** A process killed after a record was saved as it was
 /// placed, and before its move was saved, finds the record as it was
 /// placed, due at once: the next step moves it, and nothing is lost.
 #[test]
-fn stoe_host_journal_killed_before_a_move_is_saved_steps_the_record_again() -> TestResult {
+fn stol_host_journal_killed_before_a_move_is_saved_steps_the_record_again() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let file = JournalFile::new("between");
 
@@ -177,11 +177,11 @@ fn stoe_host_journal_killed_before_a_move_is_saved_steps_the_record_again() -> T
     Ok(())
 }
 
-/// **`STOE-host`.** A tail with no newline is a write a kill cut short, in a
+/// **`STOL-host`.** A tail with no newline is a write a kill cut short, in a
 /// step that was never replied to: the journal opens without it, cuts it from
 /// the file, and carries on.
 #[test]
-fn stoe_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
+fn stol_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let file = JournalFile::new("torn");
 
@@ -204,12 +204,12 @@ fn stoe_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-arrival`** / **`STOE-host`.** A step's writes held and written
+/// **`STOL-arrival`** / **`STOL-host`.** A step's writes held and written
 /// with the key of the post its record arrived in are one line: a file cut at any
 /// byte of that line holds the record and the key, or neither,
 /// and what was before it. A cut line is dropped on opening.
 #[test]
-fn stoe_arrival_journal_cut_anywhere_holds_the_record_and_its_envelope_or_neither() -> TestResult {
+fn stol_arrival_journal_cut_anywhere_holds_the_record_and_its_envelope_or_neither() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let file = JournalFile::new("one-write");
 
@@ -242,13 +242,13 @@ fn stoe_arrival_journal_cut_anywhere_holds_the_record_and_its_envelope_or_neithe
     Ok(())
 }
 
-/// **`STOE-host`.** A whole line that is not one the journal wrote is
+/// **`STOL-host`.** A whole line that is not one the journal wrote is
 /// damage, not a crash: the journal does not open, and says which line. A
-/// path that is not a file does not open either. **`STOE-no-produce`.** A
+/// path that is not a file does not open either. **`STOL-no-produce`.** A
 /// line of what a step produced is a store saved before (R12): it is not
 /// read either, nor is a record saved with the envelope it arrived in.
 #[test]
-fn stoe_host_journal_does_not_guess_past_a_damaged_line() -> TestResult {
+fn stol_host_journal_does_not_guess_past_a_damaged_line() -> TestResult {
     let file = JournalFile::new("damaged");
     fs::write(file.path(), "\"Numbered\"\nnot a line\n")?;
 
@@ -275,12 +275,12 @@ fn stoe_host_journal_does_not_guess_past_a_damaged_line() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-host`.** A journal saved before `since` was kept beside the
+/// **`STOL-host`.** A journal saved before `since` was kept beside the
 /// record, when a record's time of entry was written as `entered_at`, is
 /// not read: it does not open, and says which line (decision 0025, point
 /// 8; as 22.24). One saved with `since` opens, and holds the time.
 #[test]
-fn stoe_host_journal_saved_before_since_is_not_read() -> TestResult {
+fn stol_host_journal_saved_before_since_is_not_read() -> TestResult {
     let file = JournalFile::new("before-since");
     let before = r#"{"Saved":[{"id":"1","record":{"state":"queued"},"entered_at":5},null]}"#;
     fs::write(file.path(), format!("\"Identified\"\n{before}\n"))?;
@@ -297,13 +297,13 @@ fn stoe_host_journal_saved_before_since_is_not_read() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-host`.** A journal saved before a record's state was kept beside
+/// **`STOL-host`.** A journal saved before a record's state was kept beside
 /// it, when the state was a field of the record, is not read: it does not
 /// open, and says which line (decision 0025, point 8; as 22.24). One saved
 /// with `state` beside the record opens, and holds it there, a `state` in
 /// the record a field like any other.
 #[test]
-fn stoe_host_journal_saved_before_state_is_not_read() -> TestResult {
+fn stol_host_journal_saved_before_state_is_not_read() -> TestResult {
     let file = JournalFile::new("before-state");
     let before = r#"{"Saved":[{"id":"1","since":5,"record":{"state":"queued"}},null]}"#;
     fs::write(file.path(), format!("\"Identified\"\n{before}\n"))?;
@@ -324,12 +324,12 @@ fn stoe_host_journal_saved_before_state_is_not_read() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-host`.** A journal saved before a record's log was kept beside
+/// **`STOL-host`.** A journal saved before a record's log was kept beside
 /// it is not read: it does not open, and says which line (decisions 0024
 /// and 0025, point 8; as 22.24). One saved with `log` opens, and holds each
 /// entry.
 #[test]
-fn stoe_host_journal_saved_before_log_is_not_read() -> TestResult {
+fn stol_host_journal_saved_before_log_is_not_read() -> TestResult {
     let file = JournalFile::new("before-log");
     let before = r#"{"Saved":[{"id":"1","state":"queued","since":5,"record":{}},null]}"#;
     fs::write(file.path(), format!("\"Identified\"\n{before}\n"))?;
@@ -351,7 +351,7 @@ fn stoe_host_journal_saved_before_log_is_not_read() -> TestResult {
     Ok(())
 }
 
-/// The records the stoe at the address holds, as they stand: what
+/// The records the stol at the address holds, as they stand: what
 /// `GET /held` serves.
 async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, reqwest::Error> {
     client
@@ -362,7 +362,7 @@ async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, 
         .await
 }
 
-/// Poll until the one work item the stoe at `base` holds is `leased`.
+/// Poll until the one work item the stol at `base` holds is `leased`.
 async fn leased(client: &reqwest::Client, base: &str) -> Result<AsItStands, Failure> {
     for _ in 0..1_000 {
         let held = holds(client, base).await?;
@@ -376,18 +376,18 @@ async fn leased(client: &reqwest::Client, base: &str) -> Result<AsItStands, Fail
     Err("the work item was never leased".into())
 }
 
-/// **`STOE-host`** / **`STOE-http-submit`.** A stoe started with a journal,
+/// **`STOL-host`** / **`STOL-http-submit`.** A stol started with a journal,
 /// stopped and started again from the same file loses nothing it replied
 /// 201 for: the work item is served as it stood, under the ID the reply
-/// gave, and the same post again changes nothing (**`STOE-arrival`**: the
-/// journal keeps the post's key). A stoe that starts with a record
+/// gave, and the same post again changes nothing (**`STOL-arrival`**: the
+/// journal keeps the post's key). A stol that starts with a record
 /// already due steps it without being asked.
 #[tokio::test]
-async fn stoe_host_restarted_stoe_loses_nothing_it_replied_201_for() -> TestResult {
+async fn stol_host_restarted_stol_loses_nothing_it_replied_201_for() -> TestResult {
     let file = JournalFile::new("restart");
     let client = reqwest::Client::new();
-    // The stoe is named after its weave's file.
-    let weave = JournalFile::called(&format!("stoe-journal-{}-dev.json", std::process::id()));
+    // The stol is named after its weave's file.
+    let weave = JournalFile::called(&format!("stol-journal-{}-dev.json", std::process::id()));
     fs::write(weave.path(), leasing().to_json())?;
     let dev = weave.path().to_path_buf();
     let start = || {
@@ -411,7 +411,7 @@ async fn stoe_host_restarted_stoe_loses_nothing_it_replied_201_for() -> TestResu
     assert_eq!(reply, json!({ "id": "1" }));
     // Stopped the moment the post is replied to: the work item is claimed.
     first.shutdown().await;
-    // `STOE-arrival`: the record and its post's key are one line.
+    // `STOL-arrival`: the record and its post's key are one line.
     let journal = fs::read_to_string(file.path())?;
     let line = journal.lines().next().ok_or("the journal is empty")?;
     assert!(line.starts_with(r#"{"Step":["#), "{line}");

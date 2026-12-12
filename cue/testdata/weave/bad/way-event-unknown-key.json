@@ -1,1 +1,1 @@
-{"weavecode":0.1,"start":"a","state":{"a":{"move":[{"go":"b","event":{"name":"n","type":"stoelzl.record.moved"}}]}}}
+{"weavecode":0.1,"start":"a","state":{"a":{"move":[{"go":"b","event":{"name":"n","type":"stol.record.moved"}}]}}}

@@ -22,7 +22,7 @@ day: 2026-12-11
 | 52 | `crates/host/src/keep.rs:80-88` | `crates/server/src/journal.rs:342-352` |
 | 52 | `crates/host/src/serve.rs:318-323` | `crates/host/src/serve.rs:565-570` |
 | 49 | `crates/engine/src/step.rs:605-614` | `crates/host/src/event.rs:340-349` |
-| 49 | `crates/server/src/dash.rs:727-737` | `crates/server/src/stoe.rs:192-200` |
+| 49 | `crates/server/src/dash.rs:727-737` | `crates/server/src/stol.rs:192-200` |
 | 48 | `crates/server/src/dash.rs:648-654` | `crates/server/src/dash.rs:819-825` |
 | 46 | `crates/engine/src/construct.rs:258-264` | `crates/engine/src/define.rs:499-506` |
 | 45 | `crates/engine/src/record.rs:493-500` | `crates/engine/src/record.rs:531-538` |
@@ -35,6 +35,6 @@ day: 2026-12-11
 | 36 | `crates/host/src/serve.rs:430-437` | `crates/host/src/serve.rs:452-459` |
 | 34 | `crates/server/src/dash.rs:208-214` | `crates/server/src/main.rs:249-255` |
 | 33 | `crates/engine/src/define.rs:583-590` | `crates/engine/src/define.rs:611-615` |
-| 32 | `crates/server/src/stoe.rs:94-106` | `crates/server/src/threading.rs:206-217` |
+| 32 | `crates/server/src/stol.rs:94-106` | `crates/server/src/threading.rs:206-217` |
 | 32 | `crates/tools/src/check.rs:505-510` | `crates/tools/src/check.rs:534-539` |
 | 30 | `crates/engine/src/construct.rs:370-376` | `crates/engine/src/construct.rs:433-439` |

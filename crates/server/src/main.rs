@@ -1,29 +1,29 @@
-//! The `stoe` binary: read what the host is told, start one stoe, and serve
+//! The `stol` binary: read what the host is told, start one stol, and serve
 //! it.
 //!
 //! The binary holds no domain knowledge. What it is told is a threading
-//! ([`stoe_server::threading`]): `--host <file>` reads one, and every other flag
+//! ([`stol_server::threading`]): `--host <file>` reads one, and every other flag
 //! says one thing a document says, so the flags build a document too, and a
 //! flag given beside a file stands over the file. Nothing is polled, so
 //! `--upstream` and `--poll-ms` are gone.
 //!
-//! A weave alone is enough to start a stoe: `stoe <weave.json>`.
+//! A weave alone is enough to start a stol: `stol <weave.json>`.
 //! Each effect's command is then the `sh` its run carries or the file
 //! `leaves/<effect>` beside the weave, and a posted record is placed
-//! at the weave's start (`STOE-start`).
+//! at the weave's start (`STOL-start`).
 //!
-//! From there [`stoe_server::threading`] reads the weave from the file the
-//! document names, and the host in [`stoe_server::stoe`] owns the listener, the router, the
-//! manifest this process serves at `/.well-known/stoe.json`, and every call
-//! to the stoe's `step`.
+//! From there [`stol_server::threading`] reads the weave from the file the
+//! document names, and the host in [`stol_server::stol`] owns the listener, the router, the
+//! manifest this process serves at `/.well-known/stol.json`, and every call
+//! to the stol's `step`.
 //!
-//! `stoe check <weave>` serves nothing: it prints every fault the host
+//! `stol check <weave>` serves nothing: it prints every fault the host
 //! would refuse the weave for (decision 0026, point 2), then each warning:
-//! what the host starts but is likely a slip. `stoe check --host
+//! what the host starts but is likely a slip. `stol check --host
 //! <threading>` checks the weave a threading names, and each command the
-//! host would not find: that is [`stoe_server::check`]. `stoe graph <weave>`
+//! host would not find: that is [`stol_server::check`]. `stol graph <weave>`
 //! serves nothing either: it prints the weave as Mermaid, to be read by a
-//! person (item 24.17): that is [`stoe_server::graph`].
+//! person (item 24.17): that is [`stol_server::graph`].
 
 use std::error::Error;
 use std::future::Future;
@@ -31,11 +31,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use stoe_engine::define::write_duration;
+use stol_engine::define::write_duration;
 // `svg` is here for `dash`, which reaches it as `super::svg`.
-use stoe_server::graph::{Format, svg};
-use stoe_server::threading::{self, Threading, WrittenLeaf};
-use stoe_server::{check, command, graph, test};
+use stol_server::graph::{Format, svg};
+use stol_server::threading::{self, Threading, WrittenLeaf};
+use stol_server::{check, command, graph, test};
 use tokio::signal::unix::{SignalKind, signal};
 
 mod dash;
@@ -44,12 +44,12 @@ mod lsp;
 /// The command line.
 #[derive(Debug, Parser)]
 #[command(
-    name = "stoe",
-    about = "Serve one stoe's HTTP surface, or check or draw a weave",
+    name = "stol",
+    about = "Serve one stol's HTTP surface, or check or draw a weave",
     args_conflicts_with_subcommands = true
 )]
 struct Cli {
-    /// What to do in place of serving a stoe.
+    /// What to do in place of serving a stol.
     #[command(subcommand)]
     tool: Option<Tool>,
 
@@ -68,18 +68,18 @@ struct Cli {
     #[arg(long = "listen", value_name = "ADDRESS")]
     listen: Option<String>,
 
-    /// The stoe's name, which its manifest carries, e.g. dev-stoe. The
-    /// weave's file name without `.stoe.json` or `.json` when it is not
+    /// The stol's name, which its manifest carries, e.g. dev-stol. The
+    /// weave's file name without `.stol.json` or `.json` when it is not
     /// given.
     #[arg(long = "name", value_name = "NAME")]
     name: Option<String>,
 
     /// The weave to serve: the path of a weave's JSON document, as
-    /// `examples/weaves/dev.stoe.json`.
+    /// `examples/weaves/dev.stol.json`.
     #[arg(long = "weave", value_name = "WEAVE")]
     weave: Option<String>,
 
-    /// The weave to serve, as `--weave` gives it: `stoe weaves/club.json`.
+    /// The weave to serve, as `--weave` gives it: `stol weaves/club.json`.
     #[arg(value_name = "WEAVE", conflicts_with = "weave")]
     weave_alone: Option<String>,
 
@@ -88,12 +88,12 @@ struct Cli {
     #[arg(long = "draft", value_name = "WEAVE", hide = true, value_parser = no_draft)]
     _old_draft: Option<String>,
 
-    /// File to keep the stoe's records in, so a restart loses none. Without
+    /// File to keep the stol's records in, so a restart loses none. Without
     /// it they are kept in memory.
     #[arg(long = "data", value_name = "FILE")]
     data: Option<PathBuf>,
 
-    /// A command that carries out one of the stoe's effects, as
+    /// A command that carries out one of the stol's effects, as
     /// `<effect>=<command>`. The command is run with `sh -c`, is handed the
     /// effect's envelope as JSON on stdin, and prints one JSON object.
     /// Repeatable. Its time limit, and the entry states of what it gives,
@@ -140,7 +140,7 @@ impl Cli {
     }
 }
 
-/// What `stoe` does in place of serving a stoe: each reads a file and
+/// What `stol` does in place of serving a stol: each reads a file and
 /// prints, and touches no clock and no network (decision 0026, point 4).
 #[derive(Debug, Subcommand)]
 enum Tool {
@@ -213,22 +213,22 @@ enum Tool {
     /// opened or changed in an editor gets every fault `check` finds, as
     /// diagnostics.
     Lsp,
-    /// Serve one page on 127.0.0.1 that shows each stoe the threadings
+    /// Serve one page on 127.0.0.1 that shows each stol the threadings
     /// name: its health, whether it runs the weave here, and its drawing
     /// with the records held in each state, asked again every few seconds.
-    /// It asks each stoe, with its token, and changes nothing on any.
-    /// What happened it reads from where each stoe's adapters wrote it:
+    /// It asks each stol, with its token, and changes nothing on any.
+    /// What happened it reads from where each stol's adapters wrote it:
     /// ClickHouse as the reader `CLICKHOUSE_READER_USER` and
     /// `CLICKHOUSE_READER_KEY` hold.
     Dash {
-        /// Each stoe's threading: where it listens, its token's variable,
+        /// Each stol's threading: where it listens, its token's variable,
         /// its weave.
         #[arg(value_name = "THREADING", required = true)]
         threadings: Vec<PathBuf>,
         /// The port to serve the page on.
         #[arg(short = 'p', long = "port", default_value_t = dash::DASH_PORT)]
         port: u16,
-        /// The file each stoe's events are read from, over the one its
+        /// The file each stol's events are read from, over the one its
         /// file adapter writes.
         #[arg(long = "events", value_name = "FILE")]
         events: Option<PathBuf>,
@@ -273,7 +273,7 @@ fn main() -> ExitCode {
         None => match run(cli, |_| told_to_stop()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
-                eprintln!("stoe: {error}");
+                eprintln!("stol: {error}");
                 ExitCode::FAILURE
             }
         },
@@ -302,16 +302,16 @@ async fn told_to_stop() {
     }
 }
 
-/// Start the stoe the threading names, as the document says: the
+/// Start the stol the threading names, as the document says: the
 /// document is the file `--host` gives, with what the other flags say laid
 /// over it, or the flags alone. Then serve until the future `until` makes
-/// resolves, stop the stoe, and return what the future resolved to.
+/// resolves, stop the stol, and return what the future resolved to.
 ///
-/// The stoe starts its own listener and router, so `run` binds nothing: it
-/// starts the stoe, prints where it serves, hands `until` the stoe's base
+/// The stol starts its own listener and router, so `run` binds nothing: it
+/// starts the stol, prints where it serves, hands `until` the stol's base
 /// URL, and waits. `main` passes a future that resolves when the process is
 /// told to stop. A test passes one that is ready, or one that talks to the
-/// stoe at the URL it was handed: `run` starts the stoe and returns without
+/// stol at the URL it was handed: `run` starts the stol and returns without
 /// starting a process or guessing a port.
 #[tokio::main]
 async fn run<F: Future>(
@@ -325,13 +325,13 @@ async fn run<F: Future>(
     };
     let mut host = threading::settle(document)?;
     host.name.clone_from(&cli.name);
-    println!("stoe: {}", host.weave);
+    println!("stol: {}", host.weave);
 
     // Port 0 lets the OS pick one; the manifest then carries the port actually
-    // bound, so the endpoint it advertises is true (`STOE-http-manifest`).
-    let stoe = host.start().await?;
+    // bound, so the endpoint it advertises is true (`STOL-http-manifest`).
+    let stol = host.start().await?;
 
-    let leaves = stoe.leaves();
+    let leaves = stol.leaves();
     for name in leaves.names() {
         if let Some(leaf) = leaves.of(name) {
             let limit = write_duration(leaf.limit);
@@ -340,12 +340,12 @@ async fn run<F: Future>(
         }
     }
 
-    let manifest = stoe.manifest();
-    println!("bound to {}", stoe.bound());
-    println!("{} listening on {}", manifest.name, stoe.base_url());
+    let manifest = stol.manifest();
+    println!("bound to {}", stol.bound());
+    println!("{} listening on {}", manifest.name, stol.base_url());
 
-    let outcome = until(stoe.base_url().to_string()).await;
-    stoe.shutdown().await;
+    let outcome = until(stol.base_url().to_string()).await;
+    stol.shutdown().await;
     Ok(outcome)
 }
 

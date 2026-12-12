@@ -1,8 +1,8 @@
 //! The host's commands, on a Worker: a state's command, run in a
 //! container.
 //!
-//! **`STOE-host`.** A leaf is what it is on the native host, written the
-//! same way (`stoe-server`'s `command`): a command line and a time limit.
+//! **`STOL-host`.** A leaf is what it is on the native host, written the
+//! same way (`stol-server`'s `command`): a command line and a time limit.
 //!
 //! ```json
 //! { "check": { "command": "scripts/check", "limit": "10m" } }
@@ -29,7 +29,7 @@
 //! has lost that start, as a native host that stops has lost its command:
 //! the state's `after` is the record's way out.
 //!
-//! **A state's command** (`STOE-verb`, `STOE-command`). A step also returns
+//! **A state's command** (`STOL-verb`, `STOL-command`). A step also returns
 //! a command for each record that entered a state with one, with its
 //! number. Each is a [`CommandStart`], run in a container, behind a
 //! container object of its own named by the number
@@ -44,7 +44,7 @@
 //! Its container object says how it ended at [`RESULTS_PATH`] (R10), as a
 //! [`Finished`]: the number it was told, and one [`Ended`], never a
 //! record. The host calls `step` with no arrival and how command N
-//! ended ([`Ended::ran`], `STOE-exit`), and writes the end of its
+//! ended ([`Ended::ran`], `STOL-exit`), and writes the end of its
 //! standard error to the Worker's log with its number ([`Ended::ran`],
 //! R11). Said twice, the second changes nothing: the number is no longer
 //! the record's. The container of a command whose record has left its
@@ -56,9 +56,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use stoe_engine::{Line, Started};
-use stoe_host::host::{End, Ran};
-use stoe_host::serve::command_not_started;
+use stol_engine::{Line, Started};
+use stol_host::host::{End, Ran};
+use stol_host::serve::command_not_started;
 
 /// Where a container object says how its command ended: a path of the
 /// host's own Durable Object. The Worker's fetch handler replies to it with 404
@@ -69,9 +69,9 @@ pub const RESULTS_PATH: &str = "/results";
 /// Which image those containers are is the deployment's to say.
 pub const CONTAINERS: &str = "COMMAND_OBJECT";
 
-pub use stoe_host::threading::{DEFAULT_LIMIT, Leaf, Leaves};
+pub use stol_host::threading::{DEFAULT_LIMIT, Leaf, Leaves};
 
-/// **`STOE-verb`.** A state's command to run in a container: one for each
+/// **`STOL-verb`.** A state's command to run in a container: one for each
 /// [`Started`] a step returns.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommandStart {
@@ -93,7 +93,7 @@ pub struct CommandStart {
 }
 
 impl CommandStart {
-    /// **`STOE-command`.** The command `started` names, as `leaves` find it
+    /// **`STOL-command`.** The command `started` names, as `leaves` find it
     /// (R8, [`Leaves::found`]), and as the native host runs it:
     ///
     /// - A string is looked up as a name: the command the threading's
@@ -180,7 +180,7 @@ pub enum Ended {
 }
 
 impl Ended {
-    /// **`STOE-exit`** / **`STOE-host`.** How the command ended, as the host
+    /// **`STOL-exit`** / **`STOL-host`.** How the command ended, as the host
     /// is handed it: its exit status and what it printed when it ran to its
     /// end; else why it has no exit status, in the native leaf's words, and
     /// whether its limit passed. The host reads it as a way out does
@@ -234,7 +234,7 @@ fn lost_or_not_started(ended: &Ended) -> Option<String> {
     }
 }
 
-/// **`STOE-exit`.** What a container object says to the host at
+/// **`STOL-exit`.** What a container object says to the host at
 /// [`RESULTS_PATH`] for a state's command (R10): `{"number": 7, "ended":
 /// …}`. It carries the number and how the command ended, never a record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

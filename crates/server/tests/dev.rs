@@ -1,7 +1,7 @@
-//! The dev example: `examples/weaves/dev.stoe.json`, under its
+//! The dev example: `examples/weaves/dev.stol.json`, under its
 //! threading, `examples/dev.json`.
 //!
-//! **`STOE-take`** / **`STOE-exit`** / **`STOE-stdin`.** `dev` is one stoe.
+//! **`STOL-take`** / **`STOL-exit`** / **`STOL-stdin`.** `dev` is one stol.
 //! A piece of work is posted to its start, `queued`, whose `take` is
 //! `work`: the command is handed the record and prints the whole record
 //! back, which takes the record's place. Then `checking` runs `check`,
@@ -17,13 +17,13 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use stoe_engine::MemoryStore;
-use stoe_engine::define::Weave;
-use stoe_host::AsItStands;
-use stoe_server::command::Leaves;
-use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::stoe::{self, HostConfig, RunningStoe};
-use stoe_server::threading;
+use stol_engine::MemoryStore;
+use stol_engine::define::Weave;
+use stol_host::AsItStands;
+use stol_server::command::Leaves;
+use stol_server::http::{HELD_PATH, RECORDS_PATH};
+use stol_server::stol::{self, HostConfig, RunningStol};
+use stol_server::threading;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -49,7 +49,7 @@ fn threading() -> PathBuf {
 /// The dev example, as `weave` writes it, served on a random
 /// localhost port under the example threading, with `work` and
 /// `check` as the commands for its two states.
-async fn serve(weave: Weave, work: &str, check: &str) -> Result<RunningStoe, Failure> {
+async fn serve(weave: Weave, work: &str, check: &str) -> Result<RunningStol, Failure> {
     // The example threading still reads, and says nothing of where a
     // record is placed.
     threading::settle(threading::read(&threading())?)?;
@@ -58,7 +58,7 @@ async fn serve(weave: Weave, work: &str, check: &str) -> Result<RunningStoe, Fai
         leaves: Leaves::none().with("work", work).with("check", check),
         ..HostConfig::default()
     };
-    Ok(stoe::start_at(("127.0.0.1", 0), parts, MemoryStore::<Value>::new(), config).await?)
+    Ok(stol::start_at(("127.0.0.1", 0), parts, MemoryStore::<Value>::new(), config).await?)
 }
 
 /// A piece of work of ID `id`, posted: its one red test is `login`, and
@@ -71,7 +71,7 @@ fn work_item(id: &str) -> Value {
     record
 }
 
-/// The records the stoe at `base` holds, each with its state beside it.
+/// The records the stol at `base` holds, each with its state beside it.
 async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, Failure> {
     Ok(client
         .get(format!("{base}{HELD_PATH}"))
@@ -104,9 +104,9 @@ where
 /// rest in a state with no command: the state it is in then, and the
 /// record as it stands.
 async fn ended(weave: Weave, work: &str, check: &str) -> Result<(String, Value), Failure> {
-    let stoe = serve(weave, work, check).await?;
+    let stol = serve(weave, work, check).await?;
     let client = reqwest::Client::new();
-    let base = stoe.base_url().to_string();
+    let base = stol.base_url().to_string();
     let posted = client
         .post(format!("{base}{RECORDS_PATH}"))
         .json(&work_item("w-1"))
@@ -119,7 +119,7 @@ async fn ended(weave: Weave, work: &str, check: &str) -> Result<(String, Value),
         |held| held.len() == 1 && !matches!(held[0].state.as_str(), "queued" | "checking"),
     )
     .await?;
-    stoe.shutdown().await;
+    stol.shutdown().await;
     let first = held.into_iter().next().ok_or("nothing held")?;
     Ok((first.state, first.record))
 }
@@ -129,13 +129,13 @@ async fn ended_in_dev(work: &str, check: &str) -> Result<(String, Value), Failur
     ended(example::weave("dev")?, work, check).await
 }
 
-/// **`STOE-take`** / **`STOE-stdin`** / **`STOE-exit`.** A `work` that
+/// **`STOL-take`** / **`STOL-stdin`** / **`STOL-exit`.** A `work` that
 /// prints a green record and a `check` that exits 0 take the piece of work
 /// to `done`. `work` was handed the record, and what it printed is the
 /// record now: the fields that came in and the ones the work added. `check`
 /// was handed the record `work` printed.
 #[tokio::test]
-async fn stoe_take_dev_green_work_that_checks_out_is_done() -> TestResult {
+async fn stol_take_dev_green_work_that_checks_out_is_done() -> TestResult {
     let (state, record) = ended_in_dev(GREEN_WORK, CHECK_SEES_THE_WORK).await?;
     assert_eq!(state, "done");
     assert_eq!(record["id"], "w-1");
@@ -145,11 +145,11 @@ async fn stoe_take_dev_green_work_that_checks_out_is_done() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-exit`** / **`STOE-take`.** A `work` that exits 1 takes the
+/// **`STOL-exit`** / **`STOL-take`.** A `work` that exits 1 takes the
 /// piece of work to `failed`, as it was: nothing it printed is read, and
 /// `check` is never run.
 #[tokio::test]
-async fn stoe_exit_dev_work_that_exits_1_has_failed() -> TestResult {
+async fn stol_exit_dev_work_that_exits_1_has_failed() -> TestResult {
     let work = r#"cat >/dev/null; echo '{"branch":"work/w-1"}'; echo still red >&2; exit 1"#;
     let (state, record) = ended_in_dev(work, "exit 0").await?;
     assert_eq!(state, "failed");
@@ -158,10 +158,10 @@ async fn stoe_exit_dev_work_that_exits_1_has_failed() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-exit`.** Green work that `check` exits 1 for is `rejected`, as
+/// **`STOL-exit`.** Green work that `check` exits 1 for is `rejected`, as
 /// `work` left it.
 #[tokio::test]
-async fn stoe_exit_dev_work_that_does_not_check_out_is_rejected() -> TestResult {
+async fn stol_exit_dev_work_that_does_not_check_out_is_rejected() -> TestResult {
     let check = "cat >/dev/null; echo changed files outside allowed paths >&2; exit 1";
     let (state, record) = ended_in_dev(GREEN_WORK, check).await?;
     assert_eq!(state, "rejected");
@@ -169,11 +169,11 @@ async fn stoe_exit_dev_work_that_does_not_check_out_is_rejected() -> TestResult 
     Ok(())
 }
 
-/// **`STOE-take`.** A `work` that exits 0 having printed nothing that
+/// **`STOL-take`.** A `work` that exits 0 having printed nothing that
 /// reads as one JSON object did not do what `take` says: the piece of
 /// work is `failed`, as it was.
 #[tokio::test]
-async fn stoe_take_dev_work_that_prints_nothing_readable_has_failed() -> TestResult {
+async fn stol_take_dev_work_that_prints_nothing_readable_has_failed() -> TestResult {
     for printed in ["", "not a record", "[1, 2]", r#"{"a": 1} {"b": 2}"#] {
         let work = format!("cat >/dev/null; printf '%s' '{printed}'");
         let (state, record) = ended_in_dev(&work, "exit 0").await?;
@@ -183,11 +183,11 @@ async fn stoe_take_dev_work_that_prints_nothing_readable_has_failed() -> TestRes
     Ok(())
 }
 
-/// **`STOE-timeout`** / **`STOE-exit`.** Work still running when the time
+/// **`STOL-timeout`** / **`STOL-exit`.** Work still running when the time
 /// `queued` writes passes is `abandoned`, and its ending, had it come, is
 /// shown to nothing.
 #[tokio::test]
-async fn stoe_timeout_dev_work_that_runs_too_long_is_abandoned() -> TestResult {
+async fn stol_timeout_dev_work_that_runs_too_long_is_abandoned() -> TestResult {
     let weave = example::weave_with("dev", Duration::from_millis(50))?;
     let (state, _) = ended(weave, "cat >/dev/null; sleep 600", "exit 0").await?;
     assert_eq!(state, "abandoned");

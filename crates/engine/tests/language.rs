@@ -3,9 +3,9 @@
 //! decision 0020, point 10, written as decision 0021 says, and the three of
 //! decision 0039, which says what a weave's events carry: a fifth part.
 //!
-//! **`STOE-words`** / **`STOE-guard`** / **`STOE-construct`.** Weavecode is
+//! **`STOL-words`** / **`STOL-guard`** / **`STOL-construct`.** Weavecode is
 //! written as JSON, the only form a host reads; the Rust calls in
-//! `stoe_engine::define` mirror it, for tests. A weave that uses every
+//! `stol_engine::define` mirror it, for tests. A weave that uses every
 //! word, written with the Rust calls, is the same weave read from
 //! JSON, is written back the same, and builds. The keys the JSON form reads
 //! are exactly the words, and so are the Rust calls, listed here by hand:
@@ -15,9 +15,9 @@ use std::collections::BTreeSet;
 use std::error::Error;
 
 use serde_json::Value;
-use stoe_core::{Expr, Op};
-use stoe_engine::construct::{Stoe, StoeParts};
-use stoe_engine::define::{Weave, minutes};
+use stol_core::{Expr, Op};
+use stol_engine::construct::{Stol, StolParts};
+use stol_engine::define::{Weave, minutes};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -239,11 +239,11 @@ fn read(json: &str) -> bool {
     Weave::from_json(json).is_ok()
 }
 
-/// **`STOE-words`** / **`STOE-construct`.** A weave that uses every
+/// **`STOL-words`** / **`STOL-construct`.** A weave that uses every
 /// word, written with the Rust calls, is equal to the same weave read
 /// from JSON, is written back the same, and builds.
 #[test]
-fn stoe_words_every_word_written_in_rust_is_the_json_form() -> TestResult {
+fn stol_words_every_word_written_in_rust_is_the_json_form() -> TestResult {
     let built = every_word();
     let read = Weave::from_json(EVERY_WORD)?;
     assert_eq!(read, built);
@@ -253,20 +253,20 @@ fn stoe_words_every_word_written_in_rust_is_the_json_form() -> TestResult {
     );
     assert_eq!(Weave::from_json(&built.to_json())?, built);
 
-    let mut parts: StoeParts<Value> = built
+    let mut parts: StolParts<Value> = built
         .parts("language")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://language.test".to_string();
-    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    assert_eq!(stoe.start(), "received");
+    let stol = Stol::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    assert_eq!(stol.start(), "received");
     Ok(())
 }
 
-/// **`STOE-words`** / **`STOE-guard`.** The weave that uses every word
+/// **`STOL-words`** / **`STOL-guard`.** The weave that uses every word
 /// writes exactly the words, and `weavecode` at the top: no key of its JSON
 /// is anything else, and every word is one of its keys.
 #[test]
-fn stoe_words_the_json_form_writes_exactly_the_words() -> TestResult {
+fn stol_words_the_json_form_writes_exactly_the_words() -> TestResult {
     let mut found = BTreeSet::new();
     keys(&every_word_json()?, &mut found);
     // The version line at the top is written, and is not a word of the
@@ -278,13 +278,13 @@ fn stoe_words_the_json_form_writes_exactly_the_words() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-words`** / **`STOE-guard`.** The keys the reader reads, at each
+/// **`STOL-words`** / **`STOL-guard`.** The keys the reader reads, at each
 /// place a key is written, are exactly the words, and `weavecode` and
 /// `$schema` at the top, which say the version and the schema and are no
 /// words. A key it knows only to refuse, as written before decision 0018,
 /// 0020 or 0023, is not read.
 #[test]
-fn stoe_words_the_reader_reads_exactly_the_words() -> TestResult {
+fn stol_words_the_reader_reads_exactly_the_words() -> TestResult {
     let places = [
         r#"{ "weavecode": 0.1, "start": "a", "x": 1 }"#,
         r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "x": 1 } } }"#,
@@ -346,19 +346,19 @@ fn stoe_words_the_reader_reads_exactly_the_words() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-words`.** The Rust calls are the same words: each word has a
+/// **`STOL-words`.** The Rust calls are the same words: each word has a
 /// call, and each call listed is for a word.
 #[test]
-fn stoe_words_the_rust_calls_are_the_words() {
+fn stol_words_the_rust_calls_are_the_words() {
     let called: BTreeSet<&str> = CALLS.iter().map(|(word, _)| *word).collect();
     assert_eq!(called, words());
     assert!(CALLS.iter().all(|(_, calls)| !calls.is_empty()));
 }
 
-/// **`STOE-words`** / **`STOE-guard`.** A word the language no longer has
+/// **`STOL-words`** / **`STOL-guard`.** A word the language no longer has
 /// is not read, wherever it would be written.
 #[test]
-fn stoe_words_a_word_set_aside_is_not_read() {
+fn stol_words_a_word_set_aside_is_not_read() {
     for word in NOT_WORDS {
         let places = [
             format!(r#"{{ "weavecode": 0.1, "start": "a", "{word}": "x" }}"#),

@@ -1,10 +1,10 @@
-# A worked example: the image the dev stoe on a Worker runs its commands in.
+# A worked example: the image the dev stol on a Worker runs its commands in.
 #
 # It starts from the base image, which holds the entry that runs a leaf's
 # command (containers/command/Dockerfile; build it first, with
-# scripts/build-command-image). Everything below is the dev stoe's own:
+# scripts/build-command-image). Everything below is the dev stol's own:
 # what its commands, `scripts/work` and `scripts/check`, need to do a piece
-# of work and check it. Nothing below is stoe's.
+# of work and check it. Nothing below is stol's.
 #
 # The threading binds `work` to the command `scripts/work` and `check`
 # to `scripts/check`. A command runs in the working directory, /work, so
@@ -22,7 +22,7 @@
 ARG NODE_VERSION=24.24.0
 FROM node:${NODE_VERSION}-bookworm-slim AS node
 
-FROM stoe-command:local
+FROM stol-command:local
 
 # What scripts/work and scripts/work-inside need: git and jq. What the tests
 # of a typical repository need: a C toolchain. ripgrep is for the agent.
@@ -68,10 +68,10 @@ COPY --chown=agent:agent containers/agent/models.json /home/agent/.pi/agent/mode
 COPY scripts/work scripts/work-inside scripts/check /work/scripts/
 
 # With no docker in here, scripts/work does the whole of the work itself.
-# The agent it runs, unless the deployment sets STOE_AGENT, is pi with a
+# The agent it runs, unless the deployment sets STOL_AGENT, is pi with a
 # small model, given the brief as its prompt.
-ENV STOE_WORK_IN=host \
-    STOE_AGENT='pi -p --no-session --no-approve --model openrouter/deepseek/deepseek-v4.1-flash-1017 "$(cat)"'
+ENV STOL_WORK_IN=host \
+    STOL_AGENT='pi -p --no-session --no-approve --model openrouter/deepseek/deepseek-v4.1-flash-1017 "$(cat)"'
 
 USER agent
 WORKDIR /work

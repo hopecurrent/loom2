@@ -1,6 +1,6 @@
 //! Expressions — the blocks a guard or a condition is built from.
 //!
-//! Decision 0003: a guard is a tree of blocks the engine ships, so a stoe's
+//! Decision 0003: a guard is a tree of blocks the engine ships, so a stol's
 //! weave is data. An expression reads the record as JSON, so it needs no
 //! Rust type for the record, and it reads no time (decision 0019): `after`
 //! covers time.
@@ -67,7 +67,7 @@ impl Op {
     }
 }
 
-/// **`STOE-guard`.** An expression over a record and what a `query` brought
+/// **`STOL-guard`.** An expression over a record and what a `query` brought
 /// back if it did. It reads no other record and no time (decision 0019).
 ///
 /// Three blocks give a value: [`Expr::Field`], [`Expr::Query`] and
@@ -105,7 +105,7 @@ impl Op {
 pub enum Expr {
     /// The record's field of this name.
     Field(String),
-    /// **`STOE-query`.** The field of this name of what a `query` brought
+    /// **`STOL-query`.** The field of this name of what a `query` brought
     /// back: the JSON object it printed, handed in for the one try after it
     /// ended. With nothing come back there is nothing to read, which is an
     /// error message, so a condition that reads it does not hold.
@@ -123,12 +123,12 @@ pub enum Expr {
         /// The right side: a value.
         right: Box<Expr>,
     },
-    /// **`STOE-guard-all`.** Passes only when every expression passes; the
+    /// **`STOL-guard-all`.** Passes only when every expression passes; the
     /// error is the first one's.
     All(Vec<Expr>),
-    /// **`STOE-guard-any`.** Passes when at least one expression passes.
+    /// **`STOL-guard-any`.** Passes when at least one expression passes.
     Any(Vec<Expr>),
-    /// **`STOE-guard-not`.** Pass becomes an error, an error becomes pass.
+    /// **`STOL-guard-not`.** Pass becomes an error, an error becomes pass.
     /// An expression that cannot be evaluated stays an error.
     Not(Box<Expr>),
 }
@@ -182,7 +182,7 @@ impl Expr {
         Self::Not(Box::new(inner))
     }
 
-    /// **`STOE-guard`.** Evaluate against a record read as JSON. `None` is
+    /// **`STOL-guard`.** Evaluate against a record read as JSON. `None` is
     /// pass; `Some(message)` is the error.
     ///
     /// Nothing came back. [`Expr::check_with`] is handed what did.
@@ -191,7 +191,7 @@ impl Expr {
         self.check_with(record, None)
     }
 
-    /// **`STOE-query`.** Evaluate as [`Expr::check`] does, with `came_back`
+    /// **`STOL-query`.** Evaluate as [`Expr::check`] does, with `came_back`
     /// what a `query` brought back, when it did.
     #[must_use]
     pub fn check_with(&self, record: &Value, came_back: Option<&Value>) -> Option<String> {
@@ -208,7 +208,7 @@ impl Expr {
         }
     }
 
-    /// **`STOE-guard`.** This expression as the guard of a transition whose
+    /// **`STOL-guard`.** This expression as the guard of a transition whose
     /// record is `R`. The guard is handed what came back, so [`Expr::Query`]
     /// reads it; the times it is handed are not read.
     pub fn into_guard<R: Serialize + 'static, P: 'static>(self) -> Guard<R, P> {

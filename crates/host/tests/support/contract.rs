@@ -1,6 +1,6 @@
 //! One contract every place passes (decision 0035, point 5).
 //!
-//! **`STOE-host`.** A stoe is the same stoe wherever it runs. This file is the
+//! **`STOL-host`.** A stol is the same stol wherever it runs. This file is the
 //! list of what a host does, case by case, and the one way each is checked;
 //! each place runs every case against itself:
 //!
@@ -9,7 +9,7 @@
 //! - the Worker's adapter, natively (`crates/worker/tests/contract.rs`).
 //!
 //! Each of those test files includes this one by its path. It is a test's
-//! file, not a module of `stoe-host`: no build but a test's holds it, so the
+//! file, not a module of `stol-host`: no build but a test's holds it, so the
 //! release build, the WebAssembly build and the coverage of the code are
 //! what they were.
 //!
@@ -35,7 +35,7 @@
 //!   moves only when a case lets time pass; the laptop's is real. A wait
 //!   ([`WAIT`]) is short, and the time let pass after it is long.
 //! - **The store failing.** A write that fails is a step's one write
-//!   ([`Keep::one_write`](stoe_host::keep::Keep::one_write)) that keeps
+//!   ([`Keep::one_write`](stol_host::keep::Keep::one_write)) that keeps
 //!   nothing: a [`Flaky`] store in memory on the host alone and on the
 //!   laptop, a transaction rolled back on the Worker.
 //!
@@ -60,15 +60,15 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
-use stoe_engine::{Engine, Held, MemoryStore, Stepped, Store};
-use stoe_host::Served;
-use stoe_host::keep::{self, Keep, Work};
+use stol_engine::{Engine, Held, MemoryStore, Stepped, Store};
+use stol_host::Served;
+use stol_host::keep::{self, Keep, Work};
 
-/// The stoe's name, which each event's `source` says.
+/// The stol's name, which each event's `source` says.
 pub const NAME: &str = "contract";
 
 /// Where a place is reached when it is not reached at all: the Worker's
-/// endpoint, which names its stoe ([`NAME`]).
+/// endpoint, which names its stol ([`NAME`]).
 pub const ENDPOINT: &str = "https://contract.example";
 
 /// The time a place's clock starts at when a case hands it the time, in
@@ -307,7 +307,7 @@ impl Reply {
         } else {
             match serde_json::from_slice::<Value>(&sent.body) {
                 Ok(mut value) => {
-                    if target == "/.well-known/stoe.json"
+                    if target == "/.well-known/stol.json"
                         && let Some(manifest) = value.as_object_mut()
                     {
                         manifest.remove("id");
@@ -479,7 +479,7 @@ pub trait Place {
 /// An event as the contract compares it: its `type`, `subject` and `data`,
 /// without `duration_ms`, and an ending's `message` up to its first colon.
 /// Its ID must be the time of the place's first event and `n`, the event's
-/// place among those said, its `source` the stoe's name, its
+/// place among those said, its `source` the stol's name, its
 /// `specversion` 1.0 and its `time` RFC 3339.
 ///
 /// # Errors
@@ -499,7 +499,7 @@ pub fn said(body: &str, n: usize) -> Result<Value, String> {
     let mut data = event["data"].clone();
     if let Some(data) = data.as_object_mut() {
         data.remove("duration_ms");
-        if event["type"] == "stoelzl.command.ended"
+        if event["type"] == "stol.command.ended"
             && let Some(Value::String(message)) = data.get_mut("message")
         {
             *message = first_words(message);
@@ -511,7 +511,7 @@ pub fn said(body: &str, n: usize) -> Result<Value, String> {
 /// An event as [`said`] reads it.
 #[must_use]
 pub fn event(kind: &str, subject: &str, data: Value) -> Value {
-    json!({ "type": format!("stoelzl.{kind}"), "subject": subject, "data": data })
+    json!({ "type": format!("stol.{kind}"), "subject": subject, "data": data })
 }
 
 /// A record as `GET /held` shows it, as [`Reply::read`] reads it.
@@ -679,14 +679,14 @@ fn refused(subject: &str, message: &str) -> Value {
     )
 }
 
-/// The refusal of a post to `nowhere`, a state the stoe has not.
-const NOWHERE: &str = "\"nowhere\" is not a state the stoe has";
+/// The refusal of a post to `nowhere`, a state the stol has not.
+const NOWHERE: &str = "\"nowhere\" is not a state the stol has";
 
-/// **`STOE-arrival`** / **`STOE-start`.** A post is held at the start,
+/// **`STOL-arrival`** / **`STOL-start`.** A post is held at the start,
 /// under the ID the store hands out, and is served with its log.
 fn a_post_is_held() -> Case {
     plain(
-        "stoe_arrival_a_post_is_held",
+        "stol_arrival_a_post_is_held",
         vec![
             Step::Send(Asked::post("r1", None), Reply::json(201, id("1"))),
             Step::Send(
@@ -707,8 +707,8 @@ fn a_post_is_held() -> Case {
     )
 }
 
-/// **`STOE-side-channel`** / **`STOE-arrival`.** A post sent to a state the
-/// stoe has not is refused, nothing is held for it, and it is said
+/// **`STOL-side-channel`** / **`STOL-arrival`.** A post sent to a state the
+/// stol has not is refused, nothing is held for it, and it is said
 /// `refused`, by the key its sender gave it; one with no key, by nothing.
 /// A key that is not a Structured Field String is refused before any of
 /// it is read, and nothing is said.
@@ -718,7 +718,7 @@ fn a_post_refused() -> Case {
     let mut misshapen = Asked::post("r3", None);
     misshapen.key = Some("r3".to_string());
     plain(
-        "stoe_side_channel_a_post_refused",
+        "stol_side_channel_a_post_refused",
         vec![
             Step::Send(
                 Asked::post("r1", Some("nowhere")),
@@ -738,15 +738,15 @@ fn a_post_refused() -> Case {
     )
 }
 
-/// **`STOE-http-submit`** / decision 0035, point 4. A post's body past two
+/// **`STOL-http-submit`** / decision 0035, point 4. A post's body past two
 /// mebibytes is refused 413 in every place, before any of it is read as
 /// JSON: nothing is stepped, held or said (finding 129). The limit and the
-/// reply are the host's (`stoe_host::request::BODY_LIMIT`).
+/// reply are the host's (`stol_host::request::BODY_LIMIT`).
 fn a_post_past_two_mebibytes() -> Case {
     let pad = "x".repeat(2 * 1024 * 1024 + 1024);
     let body = json!({ "id": "big", "pad": pad }).to_string();
     plain(
-        "stoe_http_submit_a_post_past_two_mebibytes",
+        "stol_http_submit_a_post_past_two_mebibytes",
         vec![Step::Send(
             Asked::post("big", Some("nowhere")).body(&body),
             Reply::text(413, "Failed to buffer the request body"),
@@ -756,11 +756,11 @@ fn a_post_past_two_mebibytes() -> Case {
     )
 }
 
-/// **`STOE-arrival`** (R16). The same `Idempotency-Key` posted twice is one
+/// **`STOL-arrival`** (R16). The same `Idempotency-Key` posted twice is one
 /// record, said once; another key is another record.
 fn the_same_key_posted_twice() -> Case {
     plain(
-        "stoe_arrival_the_same_key_posted_twice",
+        "stol_arrival_the_same_key_posted_twice",
         vec![
             Step::Send(Asked::post("r1", None), Reply::json(201, id("1"))),
             Step::Send(Asked::post("r1", None), Reply::json(201, id("1"))),
@@ -802,21 +802,21 @@ fn a_post_with_no_token() -> Case {
     }
 }
 
-/// What `GET /health` says of the stoe [`WEAVE`] makes: that it runs,
-/// what build of stoe runs it, and the weave's name and SHA-256.
+/// What `GET /health` says of the stol [`WEAVE`] makes: that it runs,
+/// what build of stol runs it, and the weave's name and SHA-256.
 fn health() -> Value {
-    let weave = stoe_host::serve::WeaveId::of(NAME, WEAVE.as_bytes());
-    stoe_host::serve::Reply::health(&weave).body
+    let weave = stol_host::serve::WeaveId::of(NAME, WEAVE.as_bytes());
+    stol_host::serve::Reply::health(&weave).body
 }
 
-/// **`STOE-http-submit`** / **`STOE-no-produce`** / decision 0035, point
+/// **`STOL-http-submit`** / **`STOL-no-produce`** / decision 0035, point
 /// 4. Each refusal `route` gives, the same in every place: 404 for a path
 /// not served, 405 with what is allowed, 415 for a body that is not said to
 /// be JSON, 400 for one that is not JSON and for a record ID that is not
 /// UTF-8; and 404 for a record not held. Nothing is held and nothing said.
 fn each_refusal_route_gives() -> Case {
     plain(
-        "stoe_http_each_refusal_route_gives",
+        "stol_http_each_refusal_route_gives",
         vec![
             Step::Send(Asked::get("/nowhere"), Reply::empty(404)),
             Step::Send(
@@ -880,11 +880,11 @@ fn commanded(
     }
 }
 
-/// **`STOE-exit`** / **`STOE-verb`.** A command that exits 0 takes its
+/// **`STOL-exit`** / **`STOL-verb`.** A command that exits 0 takes its
 /// completed way out; it is said started, ended with its exit, and moved.
 fn a_command_that_completes() -> Case {
     commanded(
-        "stoe_exit_a_command_that_completes",
+        "stol_exit_a_command_that_completes",
         "completes",
         "completes",
         Some("completes"),
@@ -894,11 +894,11 @@ fn a_command_that_completes() -> Case {
     )
 }
 
-/// **`STOE-exit`.** A command that exits 3 takes its failed way out, and
+/// **`STOL-exit`.** A command that exits 3 takes its failed way out, and
 /// the end of its stderr is said.
 fn a_command_that_fails() -> Case {
     commanded(
-        "stoe_exit_a_command_that_fails",
+        "stol_exit_a_command_that_fails",
         "fails",
         "fails",
         Some("fails"),
@@ -908,11 +908,11 @@ fn a_command_that_fails() -> Case {
     )
 }
 
-/// **`STOE-exit`** / **`STOE-timeout`.** A command still running at its
+/// **`STOL-exit`** / **`STOL-timeout`.** A command still running at its
 /// limit has no exit: it takes its failed way out, said `TimedOut`.
 fn a_command_past_its_limit() -> Case {
     commanded(
-        "stoe_exit_a_command_past_its_limit",
+        "stol_exit_a_command_past_its_limit",
         "outlives",
         "outlives",
         Some("outlives"),
@@ -927,11 +927,11 @@ fn a_command_past_its_limit() -> Case {
     )
 }
 
-/// **`STOE-exit`** / **`STOE-command`.** A command whose program is not
+/// **`STOL-exit`** / **`STOL-command`.** A command whose program is not
 /// there is never started: it has no exit, and takes its failed way out.
 fn a_command_that_never_starts() -> Case {
     commanded(
-        "stoe_exit_a_command_that_never_starts",
+        "stol_exit_a_command_that_never_starts",
         "absent",
         ABSENT,
         None,
@@ -945,13 +945,13 @@ fn a_command_that_never_starts() -> Case {
     )
 }
 
-/// **`STOE-gone`** / **`STOE-arrival`.** A command that failed in a state
+/// **`STOL-gone`** / **`STOL-arrival`.** A command that failed in a state
 /// with only a completed way out leaves its record nowhere to go: it is
 /// said gone, is served no longer, and its key still names the ID it was
 /// held under.
 fn a_record_gone() -> Case {
     let mut case = commanded(
-        "stoe_gone_a_record_with_nowhere_to_go",
+        "stol_gone_a_record_with_nowhere_to_go",
         "doomed",
         "fails",
         Some("fails"),
@@ -973,12 +973,12 @@ fn a_record_gone() -> Case {
     case
 }
 
-/// **`STOE-timeout`** / **`STOE-host`.** A record in a state with an
+/// **`STOL-timeout`** / **`STOL-host`.** A record in a state with an
 /// `after` stays until its time comes, and then moves, with nothing
 /// arriving: the place is woken.
 fn a_wait_that_ends() -> Case {
     plain(
-        "stoe_timeout_a_wait_that_ends",
+        "stol_timeout_a_wait_that_ends",
         vec![
             Step::Send(
                 Asked::post("w1", Some("waiting")),
@@ -998,18 +998,18 @@ fn a_wait_that_ends() -> Case {
     )
 }
 
-/// **`STOE-timeout`** / **`STOE-host`.** A wake whose step the store could
+/// **`STOL-timeout`** / **`STOL-host`.** A wake whose step the store could
 /// not keep keeps nothing, and the place is woken again a second later:
 /// the record moves then.
 fn a_wake_the_store_could_not_keep() -> Case {
     let mut case = a_wait_that_ends();
-    case.name = "stoe_timeout_a_wake_the_store_could_not_keep";
+    case.name = "stol_timeout_a_wake_the_store_could_not_keep";
     case.steps.insert(2, Step::StoreFails { after: 0 });
     case.steps.push(Step::Pass(2_000));
     case
 }
 
-/// **`STOE-exit`** / decision 0035, "Where the two hosts differ". An
+/// **`STOL-exit`** / decision 0035, "Where the two hosts differ". An
 /// ending the store could not keep is not lost: the place says it again a
 /// second later, the record moves by it, and it is said ended once.
 fn an_ending_the_store_could_not_keep() -> Case {
@@ -1027,7 +1027,7 @@ fn an_ending_the_store_could_not_keep() -> Case {
     case
 }
 
-/// **`STOE-exit`** / decision 0035, "Where the two hosts differ". The
+/// **`STOL-exit`** / decision 0035, "Where the two hosts differ". The
 /// ending of a command that was never started is an ending like any other:
 /// when the store could not keep it, the place says it again a second
 /// later, and the record moves by it.
@@ -1249,9 +1249,9 @@ impl<T> Clock<T> {
     }
 
     /// `ending` was not kept: it is said again a second from now, as each
-    /// place does ([`RETRY_MS`](stoe_host::threading::RETRY_MS)).
+    /// place does ([`RETRY_MS`](stol_host::threading::RETRY_MS)).
     pub fn again(&mut self, ending: T) {
-        let at = self.now + stoe_host::threading::RETRY_MS;
+        let at = self.now + stol_host::threading::RETRY_MS;
         self.again.push((at, ending));
     }
 

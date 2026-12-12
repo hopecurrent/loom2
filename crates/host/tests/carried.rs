@@ -10,13 +10,13 @@
 use std::error::Error;
 
 use serde_json::{Value, json};
-use stoe_engine::MemoryStore;
-use stoe_engine::define::Weave;
-use stoe_host::event::{LOG_KEEP, RECORD_KEEP};
-use stoe_host::host::{End, Host, Ran, Told, placed, reasons};
-use stoe_host::request::Request;
-use stoe_host::serve::WeaveId;
-use stoe_host::threading::Threading;
+use stol_engine::MemoryStore;
+use stol_engine::define::Weave;
+use stol_host::event::{LOG_KEEP, RECORD_KEEP};
+use stol_host::host::{End, Host, Ran, Told, placed, reasons};
+use stol_host::request::Request;
+use stol_host::serve::WeaveId;
+use stol_host::threading::Threading;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -65,7 +65,7 @@ fn host(weave: &str) -> Result<Hosted, Box<dyn Error>> {
         .parts::<Value, ()>("asking")
         .map_err(reasons)?;
     Ok(Host::new(
-        placed(parts, "https://stoe.test")?,
+        placed(parts, "https://stol.test")?,
         MemoryStore::new(),
         told,
     ))
@@ -133,15 +133,15 @@ fn decision_0039_a_weave_with_no_event_says_what_it_said() -> TestResult {
     let mut host = host(&asking(None, None))?;
     let bodies = said(&mut host);
     let expected = [
-        r#"{"specversion":"1.0","id":"1000-0","source":"asking","type":"stoelzl.record.posted","time":"1970-01-01T00:00:01.000Z","subject":"1","data":{"to":"asking","reason":"Posted"}}"#,
-        r#"{"specversion":"1.0","id":"1000-1","source":"asking","type":"stoelzl.command.started","time":"1970-01-01T00:00:01.000Z","subject":"1","data":{"from":"asking","command":"./ask"}}"#,
-        r#"{"specversion":"1.0","id":"1000-2","source":"asking","type":"stoelzl.command.ended","time":"1970-01-01T00:00:02.000Z","subject":"1","data":{"from":"asking","command":"./ask","exit":0,"stderr":"","duration_ms":1000}}"#,
-        r#"{"specversion":"1.0","id":"1000-3","source":"asking","type":"stoelzl.record.moved","time":"1970-01-01T00:00:02.000Z","subject":"1","data":{"from":"asking","to":"answered","reason":"Completed"}}"#,
-        r#"{"specversion":"1.0","id":"1000-4","source":"asking","type":"stoelzl.record.refused","time":"1970-01-01T00:00:03.000Z","subject":"r","data":{"reason":"Refused","message":"\"nowhere\" is not a state the stoe has"}}"#,
-        r#"{"specversion":"1.0","id":"1000-5","source":"asking","type":"stoelzl.record.posted","time":"1970-01-01T00:00:04.000Z","subject":"2","data":{"to":"once","reason":"Posted"}}"#,
-        r#"{"specversion":"1.0","id":"1000-6","source":"asking","type":"stoelzl.command.started","time":"1970-01-01T00:00:04.000Z","subject":"2","data":{"from":"once","command":"./once"}}"#,
-        r#"{"specversion":"1.0","id":"1000-7","source":"asking","type":"stoelzl.command.ended","time":"1970-01-01T00:00:05.000Z","subject":"2","data":{"from":"once","command":"./once","exit":1,"stderr":"","duration_ms":1000}}"#,
-        r#"{"specversion":"1.0","id":"1000-8","source":"asking","type":"stoelzl.record.gone","time":"1970-01-01T00:00:05.000Z","subject":"2","data":{"from":"once","reason":"Gone"}}"#,
+        r#"{"specversion":"1.0","id":"1000-0","source":"asking","type":"stol.record.posted","time":"1970-01-01T00:00:01.000Z","subject":"1","data":{"to":"asking","reason":"Posted"}}"#,
+        r#"{"specversion":"1.0","id":"1000-1","source":"asking","type":"stol.command.started","time":"1970-01-01T00:00:01.000Z","subject":"1","data":{"from":"asking","command":"./ask"}}"#,
+        r#"{"specversion":"1.0","id":"1000-2","source":"asking","type":"stol.command.ended","time":"1970-01-01T00:00:02.000Z","subject":"1","data":{"from":"asking","command":"./ask","exit":0,"stderr":"","duration_ms":1000}}"#,
+        r#"{"specversion":"1.0","id":"1000-3","source":"asking","type":"stol.record.moved","time":"1970-01-01T00:00:02.000Z","subject":"1","data":{"from":"asking","to":"answered","reason":"Completed"}}"#,
+        r#"{"specversion":"1.0","id":"1000-4","source":"asking","type":"stol.record.refused","time":"1970-01-01T00:00:03.000Z","subject":"r","data":{"reason":"Refused","message":"\"nowhere\" is not a state the stol has"}}"#,
+        r#"{"specversion":"1.0","id":"1000-5","source":"asking","type":"stol.record.posted","time":"1970-01-01T00:00:04.000Z","subject":"2","data":{"to":"once","reason":"Posted"}}"#,
+        r#"{"specversion":"1.0","id":"1000-6","source":"asking","type":"stol.command.started","time":"1970-01-01T00:00:04.000Z","subject":"2","data":{"from":"once","command":"./once"}}"#,
+        r#"{"specversion":"1.0","id":"1000-7","source":"asking","type":"stol.command.ended","time":"1970-01-01T00:00:05.000Z","subject":"2","data":{"from":"once","command":"./once","exit":1,"stderr":"","duration_ms":1000}}"#,
+        r#"{"specversion":"1.0","id":"1000-8","source":"asking","type":"stol.record.gone","time":"1970-01-01T00:00:05.000Z","subject":"2","data":{"from":"once","reason":"Gone"}}"#,
     ];
     assert_eq!(bodies, expected);
     Ok(())
@@ -173,15 +173,15 @@ fn decision_0039_every_event_carries_the_named_fields() -> TestResult {
     assert_eq!(
         types,
         [
-            "stoelzl.record.posted",
-            "stoelzl.command.started",
-            "stoelzl.command.ended",
-            "stoelzl.record.moved",
-            "stoelzl.record.refused",
-            "stoelzl.record.posted",
-            "stoelzl.command.started",
-            "stoelzl.command.ended",
-            "stoelzl.record.gone",
+            "stol.record.posted",
+            "stol.command.started",
+            "stol.command.ended",
+            "stol.record.moved",
+            "stol.record.refused",
+            "stol.record.posted",
+            "stol.command.started",
+            "stol.command.ended",
+            "stol.record.gone",
         ]
     );
     for (index, event) in events.iter().enumerate() {

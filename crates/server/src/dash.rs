@@ -1,35 +1,35 @@
-//! `stoe dash <threading>…`: one page, on `127.0.0.1`, that shows each stoe
+//! `stol dash <threading>…`: one page, on `127.0.0.1`, that shows each stol
 //! its threadings name (decision 0026, point 5; item 24.12).
 //!
-//! From each threading the dashboard learns the stoe's address (`listen`
+//! From each threading the dashboard learns the stol's address (`listen`
 //! and `port`, as a host settles them), the variable its token is read
 //! from, and its weave's file. It serves two things:
 //!
 //! - `GET /` — the page, built into the binary. It loads nothing from the
-//!   network: it asks `GET /stoes` of the dashboard every
+//!   network: it asks `GET /stols` of the dashboard every
 //!   [`EVERY_SECONDS`] seconds and draws what comes back.
-//! - `GET /stoes` — what each stoe says now, one object a stoe, in the
+//! - `GET /stols` — what each stol says now, one object a stol, in the
 //!   order the threadings were given ([`Seen`]), the records that have
 //!   waited longest in their state among it (item 24.13).
-//! - `GET /stoes/{n}/records/{id}` — the record held under `id` by the
-//!   `n`th stoe, counted from 0, with its log, as that stoe's
+//! - `GET /stols/{n}/records/{id}` — the record held under `id` by the
+//!   `n`th stol, counted from 0, with its log, as that stol's
 //!   `GET /records/{id}` serves it (decision 0025, point 7; item 24.13).
 //!
-//! For each stoe the dashboard asks `GET /health` and `GET /held`, with
-//! the stoe's token, and, when a record's log is asked for,
-//! `GET /records/{id}`; nothing else: it changes nothing on any stoe, and
-//! no token reaches the page. A stoe that does not answer is shown as
+//! For each stol the dashboard asks `GET /health` and `GET /held`, with
+//! the stol's token, and, when a record's log is asked for,
+//! `GET /records/{id}`; nothing else: it changes nothing on any stol, and
+//! no token reaches the page. A stol that does not answer is shown as
 //! down, and the others are shown as ever. The drawing is the engine's
 //! ([`Drawing`]), of the weave's file on this machine, with the number of
 //! records held in each state as a line of its own under the state's
-//! command (decision 0028); every state is drawn, as `stoe graph` draws it
+//! command (decision 0028); every state is drawn, as `stol graph` draws it
 //! (item 24.18), and laid out as SVG inside the binary, as
-//! `stoe graph --format svg` lays it out.
+//! `stol graph --format svg` lays it out.
 //!
-//! What happened is read from where the stoe's adapters wrote it, never
-//! from the stoe (decision 0023, point 3; decision 0026, point 6; item
+//! What happened is read from where the stol's adapters wrote it, never
+//! from the stol (decision 0023, point 3; decision 0026, point 6; item
 //! 24.14): the file `adapters/append-to-file` appends to, and ClickHouse's
-//! `stoe_events` (`adapters/clickhouse/migrations`), at the adapter's
+//! `stol_events` (`adapters/clickhouse/migrations`), at the adapter's
 //! address and asked as a reader, its user in [`READER_USER`] and its key
 //! in [`READER_KEY`] (decision 0037; finding 134). The adapter's own
 //! headers are a writer's, which may not read, and are not sent. Neither
@@ -50,24 +50,24 @@ use axum::response::{Html, IntoResponse, Json, Response};
 use axum::routing::get;
 use serde::Serialize;
 use serde_json::Value;
-use stoe_engine::define::Weave;
-use stoe_host::event::rfc3339;
-use stoe_host::serve::sha256;
-use stoe_host::threading::{Adapter, AdapterTo};
-use stoe_server::threading::{self, DEFAULT_LISTEN, DEFAULT_PORT};
-use stoe_tools::graph::Drawing;
+use stol_engine::define::Weave;
+use stol_host::event::rfc3339;
+use stol_host::serve::sha256;
+use stol_host::threading::{Adapter, AdapterTo};
+use stol_server::threading::{self, DEFAULT_LISTEN, DEFAULT_PORT};
+use stol_tools::graph::Drawing;
 
 /// The port the dashboard serves on when it is told none: the one after a
-/// stoe's own, so the two can run side by side as each is told nothing.
+/// stol's own, so the two can run side by side as each is told nothing.
 pub(crate) const DASH_PORT: u16 = 3001;
 
 /// How often the page asks again, in seconds.
 pub(crate) const EVERY_SECONDS: u64 = 3;
 
-/// How many of a stoe's records, those waiting longest, are shown.
+/// How many of a stol's records, those waiting longest, are shown.
 pub(crate) const LONGEST: usize = 5;
 
-/// How many of a stoe's events, the newest, are shown from each adapter.
+/// How many of a stol's events, the newest, are shown from each adapter.
 pub(crate) const RECENT: usize = 20;
 
 /// How much of the end of an events file is read, in bytes: more than
@@ -79,9 +79,9 @@ const TAIL: u64 = 1 << 20;
 /// milliseconds, one JSON object a line. `{source:String}` is a query
 /// parameter, sent apart from the query, never written into it.
 const NEWEST: &str = "SELECT id, type, toUnixTimestamp64Milli(time) AS ms, subject, data \
-FROM stoe_events WHERE source = {source:String} ORDER BY time DESC LIMIT 20 FORMAT JSONEachRow";
+FROM stol_events WHERE source = {source:String} ORDER BY time DESC LIMIT 20 FORMAT JSONEachRow";
 
-/// The variable that holds the user `stoe dash` reads ClickHouse as: a
+/// The variable that holds the user `stol dash` reads ClickHouse as: a
 /// reader, the first line `adapters/clickhouse/setup credentials reader`
 /// writes.
 pub(crate) const READER_USER: &str = "CLICKHOUSE_READER_USER";
@@ -89,23 +89,23 @@ pub(crate) const READER_USER: &str = "CLICKHOUSE_READER_USER";
 /// The variable that holds that reader's key, the second line.
 pub(crate) const READER_KEY: &str = "CLICKHOUSE_READER_KEY";
 
-/// How long a stoe is waited for before it is shown as down.
+/// How long a stol is waited for before it is shown as down.
 const PATIENCE: Duration = Duration::from_secs(2);
 
 /// The page, built into the binary. `{{EVERY}}` is how often it asks
 /// again, in milliseconds.
 const PAGE: &str = include_str!("dash/page.html");
 
-/// One stoe the dashboard watches, as its threading says.
+/// One stol the dashboard watches, as its threading says.
 #[derive(Debug, Clone)]
 struct Watched {
     /// The threading's path, as it was given.
     threading: String,
-    /// The stoe's address: `http://`, its host and its port.
+    /// The stol's address: `http://`, its host and its port.
     base: String,
     /// The token's variable, when the threading names one.
     named: Option<String>,
-    /// The token: `None` for a stoe with none, the reason when the variable
+    /// The token: `None` for a stol with none, the reason when the variable
     /// the threading names is not set.
     token: Result<Option<String>, String>,
     /// The weave's file on this machine, found beside the threading as a
@@ -116,7 +116,7 @@ struct Watched {
     kept: Vec<Kept>,
 }
 
-/// Where an adapter keeps a stoe's events, as the dashboard reads them.
+/// Where an adapter keeps a stol's events, as the dashboard reads them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Kept {
     /// The file `adapters/append-to-file` appends to.
@@ -150,16 +150,16 @@ impl std::fmt::Debug for Reader {
 /// What the dashboard and every request it serves share.
 #[derive(Debug)]
 struct Dash {
-    stoes: Vec<Watched>,
+    stols: Vec<Watched>,
     client: reqwest::Client,
 }
 
-/// What `GET /stoes` says of one stoe.
+/// What `GET /stols` says of one stol.
 #[derive(Debug, Serialize)]
 struct Seen {
     /// The threading's path.
     threading: String,
-    /// The stoe's address.
+    /// The stol's address.
     address: String,
     /// The variable its token is read from, if any. Never the token.
     token: Option<String>,
@@ -167,7 +167,7 @@ struct Seen {
     /// and why.
     health: Value,
     /// The weave's file on this machine: its `path`, its `sha256`, and
-    /// `same`, whether the stoe says it runs those bytes; or `error`.
+    /// `same`, whether the stol says it runs those bytes; or `error`.
     weave: Value,
     /// What `GET /held` says, counted: `states`, each state's count,
     /// `total`; or `error`.
@@ -183,7 +183,7 @@ struct Seen {
     history: Vec<History>,
 }
 
-/// What one adapter says happened to a stoe, as `GET /stoes` says it.
+/// What one adapter says happened to a stol, as `GET /stols` says it.
 #[derive(Debug, Serialize, PartialEq)]
 struct History {
     /// `file` or `clickhouse`.
@@ -191,23 +191,23 @@ struct History {
     /// The file's path; `ClickHouse` for ClickHouse, whose address is not
     /// said.
     at: String,
-    /// The [`RECENT`] newest events of the stoe, the newest first: each
+    /// The [`RECENT`] newest events of the stol, the newest first: each
     /// `id`, `type`, `time`, `subject`, `data`, and `held`, whether the
-    /// stoe holds the record now.
+    /// stol holds the record now.
     events: Vec<Value>,
     /// Why the events could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
 }
 
-/// One record of those waiting longest, as `GET /stoes` says it.
+/// One record of those waiting longest, as `GET /stols` says it.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 struct Waiting {
     /// The ID the record is held under.
     id: String,
     /// The state it is in.
     state: String,
-    /// Since when, as the stoe says it.
+    /// Since when, as the stol says it.
     since: String,
     /// How long it has been in the state, in milliseconds, by this
     /// machine's clock; none when `since` cannot be read.
@@ -220,44 +220,44 @@ struct Waiting {
     due: Option<String>,
 }
 
-/// `stoe dash <threading>… [--port N] [--events FILE]`: learn each stoe
+/// `stol dash <threading>… [--port N] [--events FILE]`: learn each stol
 /// from its threading, serve the page on `127.0.0.1:<port>`, and stop when
-/// the process is told to. `events`, when given, is the file each stoe's
+/// the process is told to. `events`, when given, is the file each stol's
 /// events are read from, over what its threading says. A threading that
 /// cannot be read, or names no weave, refuses the start, with the reason
 /// on stderr, and exits 1.
 pub(crate) fn serve(threadings: &[PathBuf], port: u16, events: Option<&Path>) -> ExitCode {
     let lookup = |name: &str| std::env::var(name).ok();
-    let stoes: Result<Vec<Watched>, String> = threadings
+    let stols: Result<Vec<Watched>, String> = threadings
         .iter()
         .map(|threading| watched(threading, lookup, events))
         .collect();
-    match stoes.and_then(|stoes| listen(stoes, port)) {
+    match stols.and_then(|stols| listen(stols, port)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("stoe: {error}");
+            eprintln!("stol: {error}");
             ExitCode::FAILURE
         }
     }
 }
 
-/// Serve the dashboard for `stoes` on `127.0.0.1:<port>` until the process
+/// Serve the dashboard for `stols` on `127.0.0.1:<port>` until the process
 /// is told to stop.
 #[tokio::main]
-async fn listen(stoes: Vec<Watched>, port: u16) -> Result<(), String> {
+async fn listen(stols: Vec<Watched>, port: u16) -> Result<(), String> {
     let client = reqwest::Client::builder()
         .timeout(PATIENCE)
         .build()
         // Uncovered: a client with a time limit and rustls is always built.
         .map_err(|error| error.to_string())?;
-    for stoe in &stoes {
-        println!("dash: {} is at {}", stoe.threading, stoe.base);
+    for stol in &stols {
+        println!("dash: {} is at {}", stol.threading, stol.base);
     }
-    let dash = Arc::new(Dash { stoes, client });
+    let dash = Arc::new(Dash { stols, client });
     let app = Router::new()
         .route("/", get(page))
-        .route("/stoes", get(stoes_now))
-        .route("/stoes/{n}/records/{id}", get(record_log))
+        .route("/stols", get(stols_now))
+        .route("/stols/{n}/records/{id}", get(record_log))
         .route("/looms", get(old_path))
         .route("/looms/{*rest}", get(old_path))
         .with_state(dash);
@@ -276,7 +276,7 @@ async fn listen(stoes: Vec<Watched>, port: u16) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// The stoe the threading at `path` says, its token, its adapters'
+/// The stol the threading at `path` says, its token, its adapters'
 /// addresses and ClickHouse's reader read by `lookup`; its events read from `events` when given.
 fn watched(
     path: &Path,
@@ -365,7 +365,7 @@ fn reader(lookup: impl Fn(&str) -> Option<String>) -> Result<Reader, String> {
     match (user, key) {
         (Some(user), Some(key)) => Ok(Reader { user, key }),
         _ => Err(format!(
-            "{} not set: stoe dash reads ClickHouse as a reader, its user in \
+            "{} not set: stol dash reads ClickHouse as a reader, its user in \
              {READER_USER} and its key in {READER_KEY}, the two lines \
              `adapters/clickhouse/setup credentials reader` writes",
             match unset.as_slice() {
@@ -377,7 +377,7 @@ fn reader(lookup: impl Fn(&str) -> Option<String>) -> Result<Reader, String> {
 }
 
 /// The file the command line `line` appends events to, when it runs
-/// `adapters/append-to-file`: `STOE_EVENTS_FILE` as the line sets it before
+/// `adapters/append-to-file`: `STOL_EVENTS_FILE` as the line sets it before
 /// the command, else `events.jsonl`. None for any other command. The line
 /// is read as words split at spaces, an assignment's value unquoted.
 fn file_of(line: &str) -> Option<String> {
@@ -387,7 +387,7 @@ fn file_of(line: &str) -> Option<String> {
         let word = words.next()?;
         match word.split_once('=') {
             Some((name, value)) if !name.is_empty() && !name.contains('/') => {
-                if name == "STOE_EVENTS_FILE" {
+                if name == "STOL_EVENTS_FILE" {
                     file = unquoted(value).to_string();
                 }
             }
@@ -408,12 +408,12 @@ fn unquoted(word: &str) -> &str {
 }
 
 /// The address ClickHouse is asked at, when `url` is where events are
-/// inserted into `stoe_events`: its scheme, host and port, nothing else.
+/// inserted into `stol_events`: its scheme, host and port, nothing else.
 fn clickhouse_of(url: &str) -> Option<reqwest::Url> {
     let mut base = reqwest::Url::parse(url).ok()?;
     let inserts = base
         .query_pairs()
-        .any(|(name, value)| name == "query" && value.to_ascii_lowercase().contains("stoe_events"));
+        .any(|(name, value)| name == "query" && value.to_ascii_lowercase().contains("stol_events"));
     if !inserts {
         return None;
     }
@@ -425,7 +425,7 @@ fn clickhouse_of(url: &str) -> Option<reqwest::Url> {
     Some(base)
 }
 
-/// The address a stoe listening on `listen` and `port` is asked at: one
+/// The address a stol listening on `listen` and `port` is asked at: one
 /// that listens on every interface is asked on loopback.
 fn base_url(listen: &str, port: u16) -> String {
     let host = match listen {
@@ -442,15 +442,15 @@ async fn page() -> Html<String> {
     Html(PAGE.replace("{{EVERY}}", &(EVERY_SECONDS * 1000).to_string()))
 }
 
-/// `GET /stoes`: each stoe as it is now, all asked at once, in the order
+/// `GET /stols`: each stol as it is now, all asked at once, in the order
 /// the threadings were given.
-async fn stoes_now(State(dash): State<Arc<Dash>>) -> Json<Vec<Seen>> {
+async fn stols_now(State(dash): State<Arc<Dash>>) -> Json<Vec<Seen>> {
     let asking: Vec<_> = dash
-        .stoes
+        .stols
         .iter()
-        .map(|stoe| {
-            let (client, stoe) = (dash.client.clone(), stoe.clone());
-            tokio::spawn(async move { see(&client, &stoe).await })
+        .map(|stol| {
+            let (client, stol) = (dash.client.clone(), stol.clone());
+            tokio::spawn(async move { see(&client, &stol).await })
         })
         .collect();
     let mut seen = Vec::with_capacity(asking.len());
@@ -464,11 +464,11 @@ async fn stoes_now(State(dash): State<Arc<Dash>>) -> Json<Vec<Seen>> {
     Json(seen)
 }
 
-/// One stoe as it is now: its health, its weave here, what it holds, and
+/// One stol as it is now: its health, its weave here, what it holds, and
 /// the drawing with the counts in it.
-async fn see(client: &reqwest::Client, stoe: &Watched) -> Seen {
-    let (health, records) = tokio::join!(health(client, stoe), held(client, stoe));
-    let text = std::fs::read(&stoe.weave);
+async fn see(client: &reqwest::Client, stol: &Watched) -> Seen {
+    let (health, records) = tokio::join!(health(client, stol), held(client, stol));
+    let text = std::fs::read(&stol.weave);
     let held = match &records {
         Ok(records) => counted(records),
         Err(error) => serde_json::json!({ "error": error }),
@@ -486,13 +486,13 @@ async fn see(client: &reqwest::Client, stoe: &Watched) -> Seen {
                 .and_then(Value::as_str)
                 .map(|there| there == here);
             serde_json::json!({
-                "path": stoe.weave.display().to_string(),
+                "path": stol.weave.display().to_string(),
                 "sha256": here,
                 "same": same,
             })
         }
         Err(error) => serde_json::json!({
-            "path": stoe.weave.display().to_string(),
+            "path": stol.weave.display().to_string(),
             "error": error.to_string(),
         }),
     };
@@ -503,20 +503,20 @@ async fn see(client: &reqwest::Client, stoe: &Watched) -> Seen {
     let source = health
         .get("name")
         .and_then(Value::as_str)
-        .map_or_else(|| threading::name_of(&stoe.weave), str::to_string);
+        .map_or_else(|| threading::name_of(&stol.weave), str::to_string);
     let holds: BTreeSet<&str> = records
         .iter()
         .flatten()
         .filter_map(|record| record.get("id").and_then(Value::as_str))
         .collect();
-    let mut history = Vec::with_capacity(stoe.kept.len());
-    for kept in &stoe.kept {
+    let mut history = Vec::with_capacity(stol.kept.len());
+    for kept in &stol.kept {
         history.push(happened(client, kept, &source, &holds).await);
     }
     Seen {
-        threading: stoe.threading.clone(),
-        address: stoe.base.clone(),
-        token: stoe.named.clone(),
+        threading: stol.threading.clone(),
+        address: stol.base.clone(),
+        token: stol.named.clone(),
         health,
         weave,
         held,
@@ -526,7 +526,7 @@ async fn see(client: &reqwest::Client, stoe: &Watched) -> Seen {
     }
 }
 
-/// What `kept` says happened to the stoe whose events' `source` is
+/// What `kept` says happened to the stol whose events' `source` is
 /// `source`: its [`RECENT`] newest events, the newest first, each marked
 /// `held` when its record's ID is among `holds`.
 async fn happened(
@@ -665,11 +665,11 @@ fn shaped(event: &Value, time: Value) -> Value {
     })
 }
 
-/// What the stoe's `GET /health` says: `up` and what it runs, or `up`
+/// What the stol's `GET /health` says: `up` and what it runs, or `up`
 /// false and why. Asked without the token, as a host serves it.
-async fn health(client: &reqwest::Client, stoe: &Watched) -> Value {
+async fn health(client: &reqwest::Client, stol: &Watched) -> Value {
     let down = |reason: String| serde_json::json!({ "up": false, "reason": reason });
-    let reply = match client.get(format!("{}/health", stoe.base)).send().await {
+    let reply = match client.get(format!("{}/health", stol.base)).send().await {
         Ok(reply) => reply,
         Err(error) => return down(said(&error)),
     };
@@ -693,11 +693,11 @@ async fn health(client: &reqwest::Client, stoe: &Watched) -> Value {
     })
 }
 
-/// What the stoe's `GET /held` says: each record held, or why not.
-/// Asked with the token, when the stoe has one.
-async fn held(client: &reqwest::Client, stoe: &Watched) -> Result<Vec<Value>, String> {
-    let token = stoe.token.as_ref().map_err(Clone::clone)?;
-    let mut request = client.get(format!("{}/held", stoe.base));
+/// What the stol's `GET /held` says: each record held, or why not.
+/// Asked with the token, when the stol has one.
+async fn held(client: &reqwest::Client, stol: &Watched) -> Result<Vec<Value>, String> {
+    let token = stol.token.as_ref().map_err(Clone::clone)?;
+    let mut request = client.get(format!("{}/held", stol.base));
     if let Some(token) = token {
         request = request.bearer_auth(token);
     }
@@ -784,7 +784,7 @@ fn now_ms() -> u64 {
         })
 }
 
-/// The time `since` says, as a stoe writes it (`2026-12-10T23:22:32.868Z`),
+/// The time `since` says, as a stol writes it (`2026-12-10T23:22:32.868Z`),
 /// in milliseconds since 1970 began; none for any other form.
 fn millis_of(since: &str) -> Option<u64> {
     let bytes = since.as_bytes();
@@ -821,10 +821,10 @@ fn millis_of(since: &str) -> Option<u64> {
     Some(days * 86_400_000 + of_day)
 }
 
-/// `GET /looms` and what is under it, the paths `/stoes` had before
+/// `GET /looms` and what is under it, the paths `/stols` had before
 /// decision 0033: 404, in words that say the path to ask.
 async fn old_path() -> Response {
-    let error = "/looms is not served: ask /stoes";
+    let error = "/looms is not served: ask /stols";
     (
         StatusCode::NOT_FOUND,
         Json(serde_json::json!({ "error": error })),
@@ -832,10 +832,10 @@ async fn old_path() -> Response {
         .into_response()
 }
 
-/// `GET /stoes/{n}/records/{id}`: what the `n`th stoe's
+/// `GET /stols/{n}/records/{id}`: what the `n`th stol's
 /// `GET /records/{id}` answers, with its token, its status kept: the
-/// record with its log, or why not. 404 for a stoe the dashboard does not
-/// watch; 502, with `error`, when the stoe does not answer, or answers
+/// record with its log, or why not. 404 for a stol the dashboard does not
+/// watch; 502, with `error`, when the stol does not answer, or answers
 /// what is not JSON, or its token's variable is not set.
 async fn record_log(
     State(dash): State<Arc<Dash>>,
@@ -844,25 +844,25 @@ async fn record_log(
     let failed = |status: StatusCode, error: String| {
         (status, Json(serde_json::json!({ "error": error }))).into_response()
     };
-    let Some(stoe) = dash.stoes.get(n) else {
-        return failed(StatusCode::NOT_FOUND, format!("dash watches no stoe {n}"));
+    let Some(stol) = dash.stols.get(n) else {
+        return failed(StatusCode::NOT_FOUND, format!("dash watches no stol {n}"));
     };
-    let token = match &stoe.token {
+    let token = match &stol.token {
         Ok(token) => token,
         Err(reason) => return failed(StatusCode::BAD_GATEWAY, reason.clone()),
     };
-    // The ID is one segment of the stoe's path, never a way out of it.
+    // The ID is one segment of the stol's path, never a way out of it.
     if id == "." || id == ".." {
         return failed(
             StatusCode::NOT_FOUND,
             format!("no record is held under {id}"),
         );
     }
-    let Ok(mut url) = reqwest::Url::parse(&stoe.base) else {
+    let Ok(mut url) = reqwest::Url::parse(&stol.base) else {
         // Uncovered: `base_url` writes only addresses that parse.
         return failed(
             StatusCode::BAD_GATEWAY,
-            format!("{} is no address", stoe.base),
+            format!("{} is no address", stol.base),
         );
     };
     if let Ok(mut path) = url.path_segments_mut() {

@@ -1,12 +1,12 @@
 //! The Worker's side of the host: what its variables say, and the shared
 //! host's results turned into a Worker's.
 //!
-//! The host itself is `stoe-host`'s ([`stoe_host::host`]), written once
+//! The host itself is `stol-host`'s ([`stol_host::host`]), written once
 //! for every place (decision 0035). [`Host`] here runs it over a store in
 //! SQLite and carries nothing out itself: it says what a Durable Object
 //! does with what the host says.
 //!
-//! - **A state's command** (`STOE-verb`, `STOE-exit`). Each command the
+//! - **A state's command** (`STOL-verb`, `STOL-exit`). Each command the
 //!   host says to start is found in the threading's leaves (R8) and said as
 //!   a container object is told it ([`CommandStart`], [`Host::commands`]).
 //!   How command N ended comes back from its container object as a
@@ -29,12 +29,12 @@ use std::ops::{Deref, DerefMut};
 use std::time::Duration;
 
 use serde_json::Value;
-use stoe_engine::define::Weave;
-use stoe_host::event::{self, CONTENT_TYPE, LOG_KEEP};
-use stoe_host::host::{self as shared, Told};
-use stoe_host::request::Response;
-use stoe_host::serve::WeaveId;
-use stoe_host::threading::{Adapter, AdapterTo, Settled, Threading, Token};
+use stol_engine::define::Weave;
+use stol_host::event::{self, CONTENT_TYPE, LOG_KEEP};
+use stol_host::host::{self as shared, Told};
+use stol_host::request::Response;
+use stol_host::serve::WeaveId;
+use stol_host::threading::{Adapter, AdapterTo, Settled, Threading, Token};
 
 use crate::leaf::{CommandStart, Finished, Leaves};
 use crate::sql::Sql;
@@ -43,19 +43,19 @@ use crate::store::SqlStore;
 /// What a host is told when it starts. All of it is data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
-    /// The stoe's weave, as its JSON document.
+    /// The stol's weave, as its JSON document.
     pub weave: String,
-    /// The stoe's name, which its manifest carries. A weave has no
-    /// name (decision 0020): [`Config::read`] names the stoe after its
+    /// The stol's name, which its manifest carries. A weave has no
+    /// name (decision 0020): [`Config::read`] names the stol after its
     /// endpoint ([`name_of`]).
     pub name: String,
-    /// The address the stoe is reached at, with no trailing slash.
+    /// The address the stol is reached at, with no trailing slash.
     pub endpoint: String,
     /// The leaf for each name a state's command line may be: the command
     /// it names, and its limit.
     pub leaves: Leaves,
     /// The token every request but `GET /health` must carry: the Worker's
-    /// secret `STOE_TOKEN`. None serves every request.
+    /// secret `STOL_TOKEN`. None serves every request.
     pub token: Option<Token>,
     /// The addresses each event is posted to: the threading's `adapters`,
     /// each header's value read.
@@ -87,11 +87,11 @@ impl Config {
 
     /// What a Worker's variables say.
     ///
-    /// `weave` is the stoe's weave, as its JSON document: the
+    /// `weave` is the stol's weave, as its JSON document: the
     /// Worker knows no weave by name, and is handed the one it serves
     /// as data. It is read when the host starts ([`Host::start`]).
     /// `endpoint` is the address the Worker is reached at. A posted record
-    /// is placed at the start, or in the state its sender names. The stoe
+    /// is placed at the start, or in the state its sender names. The stol
     /// is named after `endpoint` ([`name_of`]).
     #[must_use]
     pub fn read(weave: &str, endpoint: &str) -> Self {
@@ -107,7 +107,7 @@ impl Config {
     }
 
     /// What a threading says, for a Worker reached at `endpoint` that
-    /// serves `weave`, the stoe's weave as its JSON document: the
+    /// serves `weave`, the stol's weave as its JSON document: the
     /// same threading a native host is started with (`--host`), and
     /// every key of it.
     ///
@@ -120,7 +120,7 @@ impl Config {
     /// ```
     ///
     /// `weave`, `port`, `listen`, `data` and `token` are read and not used:
-    /// a Worker's token is its secret `STOE_TOKEN`, and a Worker
+    /// a Worker's token is its secret `STOL_TOKEN`, and a Worker
     /// is handed its weave as data, is reached at its own address, and
     /// keeps its records in its object's storage. A state's command is run in a container
     /// ([`crate::leaf`]). A key the document does not know is an error, as
@@ -167,11 +167,11 @@ impl Config {
     }
 }
 
-/// The name of the stoe a Worker reached at `endpoint` serves: the first
+/// The name of the stol a Worker reached at `endpoint` serves: the first
 /// label of the endpoint's host. A Worker reached at workers.dev is reached
 /// at the name its configuration gives it, so the Worker configured as
-/// `stoe-dev` and reached at `https://stoe-dev.example.workers.dev` serves
-/// the stoe `stoe-dev`.
+/// `stol-dev` and reached at `https://stol-dev.example.workers.dev` serves
+/// the stol `stol-dev`.
 #[must_use]
 pub fn name_of(endpoint: &str) -> String {
     let endpoint = endpoint.trim();
@@ -189,11 +189,11 @@ pub fn name_of(endpoint: &str) -> String {
 pub enum Alarm {
     /// Set it to this time, in Unix milliseconds.
     At(u64),
-    /// Leave none set: the stoe is idle.
+    /// Leave none set: the stol is idle.
     None,
 }
 
-/// A stoe, hosted on a Worker: the shared host over a store in SQLite, and
+/// A stol, hosted on a Worker: the shared host over a store in SQLite, and
 /// what the Worker makes of what it says.
 ///
 /// What the Worker takes from the host as the host says it, it reaches
@@ -213,10 +213,10 @@ pub struct Host<Q: Sql> {
 }
 
 impl<Q: Sql> Host<Q> {
-    /// The host for the stoe `config` describes, keeping its records in
+    /// The host for the stol `config` describes, keeping its records in
     /// `sql`.
     ///
-    /// The manifest's `id` is the stoe's name and the address, and its
+    /// The manifest's `id` is the stol's name and the address, and its
     /// `endpoint` the address.
     ///
     /// A database that already holds records is carried on with.
@@ -224,13 +224,13 @@ impl<Q: Sql> Host<Q> {
     /// # Errors
     ///
     /// Every reason the host cannot start: the weave is not one, it
-    /// does not make a stoe, or the store's tables could not be made.
+    /// does not make a stol, or the store's tables could not be made.
     pub fn start(config: &Config, sql: Q) -> Result<Self, String> {
         let weave = Weave::from_json(&config.weave).map_err(|error| format!("weave: {error}"))?;
         let parts = weave
             .parts::<Value, ()>(&config.name)
             .map_err(shared::reasons)?;
-        let stoe = shared::placed(parts, &config.endpoint)?;
+        let stol = shared::placed(parts, &config.endpoint)?;
         let store = SqlStore::open(sql).map_err(|error| format!("record store: {error}"))?;
         let told = Told {
             weave: WeaveId::of(&config.name, config.weave.as_bytes()),
@@ -243,7 +243,7 @@ impl<Q: Sql> Host<Q> {
             log_keep: config.log_keep,
         };
         Ok(Self {
-            host: shared::Host::new(stoe, store, told),
+            host: shared::Host::new(stol, store, told),
             lines: config.leaves.clone(),
             addresses: config.adapters.clone(),
         })
@@ -295,7 +295,7 @@ impl<Q: Sql> Host<Q> {
         self.host.alarm(now).map_or(Alarm::None, Alarm::At)
     }
 
-    /// **`STOE-verb`.** The state's commands to start now, each found in the
+    /// **`STOL-verb`.** The state's commands to start now, each found in the
     /// threading's leaves (R8): one for each a step has started since this
     /// was last asked. The Worker tells a container object for each, named
     /// by its number.
@@ -395,7 +395,7 @@ impl Post {
             None => why.to_string(),
         };
         format!(
-            "stoe: adapter {}: an event was not posted: {why}",
+            "stol: adapter {}: an event was not posted: {why}",
             self.label()
         )
     }

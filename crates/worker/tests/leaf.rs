@@ -1,6 +1,6 @@
 //! The Worker host's leaf, with a stand-in for the container.
 //!
-//! **`STOE-command`** / **`STOE-host`.** A leaf is a command, written as
+//! **`STOL-command`** / **`STOL-host`.** A leaf is a command, written as
 //! the native host writes one. The host says which state's commands to
 //! start, something that has containers is told, and how each command
 //! ended comes back by its number. Here the thing that has containers is a
@@ -14,11 +14,11 @@ use std::error::Error;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use stoe_engine::{Line, Started, Verb};
-use stoe_server::threading::{self, Threading};
-use stoe_worker::host::{Config, Host};
-use stoe_worker::http::Request;
-use stoe_worker::leaf::{
+use stol_engine::{Line, Started, Verb};
+use stol_server::threading::{self, Threading};
+use stol_worker::host::{Config, Host};
+use stol_worker::http::Request;
+use stol_worker::leaf::{
     self, CommandStart, Containers, DEFAULT_LIMIT, Ended, Finished, Leaf, RESULTS_PATH,
 };
 
@@ -31,7 +31,7 @@ const ENDPOINT: &str = "https://runner.test";
 /// The threading the dev example is started with, as it is checked
 /// in, and its weave.
 const DEV: &str = include_str!("../../../examples/dev.json");
-const DEV_WEAVE: &str = include_str!("../../../examples/weaves/dev.stoe.json");
+const DEV_WEAVE: &str = include_str!("../../../examples/weaves/dev.stol.json");
 
 /// The state of each record the host holds: what `GET /held` serves.
 fn states(host: &mut Host<Sqlite>) -> Result<Vec<String>, Box<dyn Error>> {
@@ -66,7 +66,7 @@ impl Containers for StandIn {
 /// A threading with every key a threading has, and a leaf with
 /// every key a leaf has.
 const EVERY_KEY: &str = r#"{
-    "weave": "../../examples/weaves/dev.stoe.json",
+    "weave": "../../examples/weaves/dev.stol.json",
     "port": 3002,
     "listen": "0.0.0.0",
     "data": "dev.journal",
@@ -75,14 +75,14 @@ const EVERY_KEY: &str = r#"{
     }
 }"#;
 
-/// **`STOE-host`.** One threading is read by both hosts. A document
-/// with every key starts a Worker host unchanged: the same stoe and the
+/// **`STOL-host`.** One threading is read by both hosts. A document
+/// with every key starts a Worker host unchanged: the same stol and the
 /// same leaf, a command with its limit. `port`, `listen` and `data` are
 /// read and say nothing to a Worker. So does the dev example's, as it is
 /// checked in for the native host: the same command for each of `work` and
 /// `check`, with its limit.
 #[test]
-fn stoe_host_one_threading_is_read_by_both_hosts() -> TestResult {
+fn stol_host_one_threading_is_read_by_both_hosts() -> TestResult {
     let dev = threading::settle(Threading::from_json(DEV)?)?;
     let config = Config::document(DEV, DEV_WEAVE, ENDPOINT)?;
     for name in ["work", "check"] {
@@ -96,7 +96,7 @@ fn stoe_host_one_threading_is_read_by_both_hosts() -> TestResult {
     let native = threading::settle(Threading::from_json(EVERY_KEY)?)?;
     let config = Config::document(EVERY_KEY, DEV_WEAVE, ENDPOINT)?;
 
-    assert!(native.weave.ends_with("dev.stoe.json"));
+    assert!(native.weave.ends_with("dev.stol.json"));
     assert_eq!(
         config.leaves.names().collect::<Vec<_>>(),
         native.leaves.names().collect::<Vec<_>>()
@@ -127,12 +127,12 @@ fn stoe_host_one_threading_is_read_by_both_hosts() -> TestResult {
 /// The Worker's own configuration, as it is checked in.
 const WRANGLER: &str = include_str!("../wrangler.jsonc");
 
-/// **`STOE-host`.** The threading the Worker is configured with, the
+/// **`STOL-host`.** The threading the Worker is configured with, the
 /// variable `HOST` in `wrangler.jsonc`, reads as a threading, and says
 /// for `work` and `check` what the dev example's says. The file is JSON
 /// with comments; a comment there is a line of its own.
 #[test]
-fn stoe_host_worker_configuration_holds_a_threading() -> TestResult {
+fn stol_host_worker_configuration_holds_a_threading() -> TestResult {
     let json: String = WRANGLER
         .lines()
         .filter(|line| !line.trim_start().starts_with("//"))
@@ -154,12 +154,12 @@ fn stoe_host_worker_configuration_holds_a_threading() -> TestResult {
 /// A key added to the threading is added here.
 const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `variables`, `loom`, `draft`, `$schema`";
 
-/// **`STOE-host`** (decision 0025, item 23.9). A Worker reads a threading
+/// **`STOL-host`** (decision 0025, item 23.9). A Worker reads a threading
 /// with a word it does not have as an error, as the laptop host does: the
 /// error names its `HOST` variable, the word, and every key that is read,
 /// the same keys on both hosts.
 #[test]
-fn stoe_host_threading_with_an_unknown_word_is_refused_on_both_hosts() {
+fn stol_host_threading_with_an_unknown_word_is_refused_on_both_hosts() {
     let threading = r#"{ "leaves": {}, "adapter": [] }"#;
     let says = format!("unknown field `adapter`, expected one of {KEYS} at line 1");
     let worker = Config::document(threading, DEV_WEAVE, ENDPOINT)
@@ -173,15 +173,15 @@ fn stoe_host_threading_with_an_unknown_word_is_refused_on_both_hosts() {
     assert!(native.starts_with(&says), "{native}");
 }
 
-/// **`STOE-host`.** What is wrong with a threading is wrong on both
+/// **`STOL-host`.** What is wrong with a threading is wrong on both
 /// hosts: a key the document or a leaf does not know, `posted`, which
-/// bound a record type to a state and is gone (**`STOE-entry`**), a leaf's
+/// bound a record type to a state and is gone (**`STOL-entry`**), a leaf's
 /// `done`, `failed` or `results`, which are gone, a length of time that is
 /// not one. A Worker's
 /// error names its `HOST` variable. A Worker does not read the document's
 /// `weave`: a weave handed to it that is not one has nothing to serve.
 #[test]
-fn stoe_threading_that_is_wrong_says_why() -> TestResult {
+fn stol_threading_that_is_wrong_says_why() -> TestResult {
     for (wrong, says_this) in [
         (
             json!({ "weave": "dev", "container": "agent" }),
@@ -228,7 +228,7 @@ fn stoe_threading_that_is_wrong_says_why() -> TestResult {
         "{error}"
     );
     // Decision 0029: `image` is read, and a Worker does nothing with it.
-    let image = json!({ "weave": "dev", "image": "stoe-issues:local" }).to_string();
+    let image = json!({ "weave": "dev", "image": "stol-issues:local" }).to_string();
     assert!(Config::document(&image, DEV_WEAVE, ENDPOINT).is_ok());
     // The document's `weave` is not read on a Worker: it is handed its
     // weave as data, and one that is not a weave has nothing to
@@ -265,9 +265,9 @@ fn stoe_threading_that_is_wrong_says_why() -> TestResult {
 /// How a command ended, as its container's object writes it and as the
 /// host reads it: one JSON form for each ending, and the same ending read
 /// back. What the object says at [`RESULTS_PATH`] is the number and the
-/// ending (`STOE-exit`).
+/// ending (`STOL-exit`).
 #[test]
-fn stoe_exit_ending_is_written_one_way() -> TestResult {
+fn stol_exit_ending_is_written_one_way() -> TestResult {
     let ran = Ended::Ran {
         status: 2,
         stdout: "{}".to_string(),
@@ -319,7 +319,7 @@ fn list(words: &[&str]) -> Line {
     Line::List(words.iter().map(|word| (*word).to_string()).collect())
 }
 
-/// **`STOE-command`** / **`STOE-verb`.** A state's command is found as the
+/// **`STOL-command`** / **`STOL-verb`.** A state's command is found as the
 /// native host finds it (R8), all but the file, which the container looks
 /// for: the threading's leaf for the line, or for a list's first item,
 /// with its limit; else the file `leaves/<name>` when the line or the item
@@ -328,7 +328,7 @@ fn list(words: &[&str]) -> Line {
 /// `"$@"`, the rest its arguments, as the native host runs it. The record
 /// and the number are passed on as they are.
 #[test]
-fn stoe_command_is_found_on_a_worker_as_on_the_native_host() {
+fn stol_command_is_found_on_a_worker_as_on_the_native_host() {
     let leaves: leaf::Leaves = [(
         "check".to_string(),
         Leaf::command("scripts/check --all").limited(Duration::from_secs(60)),
@@ -380,7 +380,7 @@ fn stoe_command_is_found_on_a_worker_as_on_the_native_host() {
     assert_eq!(as_is.file, None);
 }
 
-/// A stoe whose start, `checking`, runs `./check`: `landing` when it
+/// A stol whose start, `checking`, runs `./check`: `landing` when it
 /// passed, `queued` when it failed.
 const CHECKS: &str = r#"{
     "weavecode": 0.1,
@@ -391,12 +391,12 @@ const CHECKS: &str = r#"{
     }
 }"#;
 
-/// **`STOE-verb`** / **`STOE-exit`.** A state's command is told to the
+/// **`STOL-verb`** / **`STOL-exit`.** A state's command is told to the
 /// container object named by its number, with what [`CommandStart::body`]
 /// says. One that could not be told was never started: the host takes
 /// that as how command N ended, and the record goes by `failed`.
 #[tokio::test]
-async fn stoe_verb_command_that_cannot_be_started_has_failed_on_a_worker() -> TestResult {
+async fn stol_verb_command_that_cannot_be_started_has_failed_on_a_worker() -> TestResult {
     let config = Config::document("{}", CHECKS, ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let change = carrying(Post::new("c1"), json!({ "id": "c1" }));
@@ -428,7 +428,7 @@ async fn stoe_verb_command_that_cannot_be_started_has_failed_on_a_worker() -> Te
     assert_eq!(
         host.log(),
         [format!(
-            "stoe: command {number}: the command could not be started: status 500"
+            "stol: command {number}: the command could not be started: status 500"
         )]
     );
     Ok(())

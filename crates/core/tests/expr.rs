@@ -1,10 +1,10 @@
-//! **`STOE-guard`.** Expressions: the blocks a guard or a condition is built
+//! **`STOL-guard`.** Expressions: the blocks a guard or a condition is built
 //! from, evaluated against a record read as JSON, and what a `query` brought
 //! back. An expression reads no time (decision 0019).
 
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
-use stoe_core::{Expr, Guard, Op, Times};
+use stol_core::{Expr, Guard, Op, Times};
 
 fn record() -> Value {
     json!({
@@ -35,10 +35,10 @@ impl Serialize for Unreadable {
     }
 }
 
-/// **`STOE-guard`.** An expression naming a field the record does not have is
+/// **`STOL-guard`.** An expression naming a field the record does not have is
 /// an error message, not a panic.
 #[test]
-fn stoe_guard_expr_missing_field_is_an_error() {
+fn stol_guard_expr_missing_field_is_an_error() {
     let expr = Expr::compare(Op::Eq, Expr::field("absent"), Expr::literal(1));
 
     assert_eq!(
@@ -51,9 +51,9 @@ fn stoe_guard_expr_missing_field_is_an_error() {
     );
 }
 
-/// **`STOE-guard`.** A value of the wrong type is an error message.
+/// **`STOL-guard`.** A value of the wrong type is an error message.
 #[test]
-fn stoe_guard_expr_wrong_type_is_an_error() {
+fn stol_guard_expr_wrong_type_is_an_error() {
     let ordered = compare(Op::Lt, Expr::field("state"), Expr::field("fence"));
     assert_eq!(
         ordered,
@@ -66,10 +66,10 @@ fn stoe_guard_expr_wrong_type_is_an_error() {
     );
 }
 
-/// **`STOE-guard`.** A field or a literal that is true passes; one that is
+/// **`STOL-guard`.** A field or a literal that is true passes; one that is
 /// false is an error.
 #[test]
-fn stoe_guard_expr_true_passes_and_false_errors() {
+fn stol_guard_expr_true_passes_and_false_errors() {
     assert_eq!(Expr::field("ready").check(&record()), None);
     assert_eq!(Expr::literal(true).check(&record()), None);
     assert_eq!(
@@ -82,9 +82,9 @@ fn stoe_guard_expr_true_passes_and_false_errors() {
     );
 }
 
-/// **`STOE-guard`.** Equality takes any two values.
+/// **`STOL-guard`.** Equality takes any two values.
 #[test]
-fn stoe_guard_expr_compares_for_equality() {
+fn stol_guard_expr_compares_for_equality() {
     assert_eq!(
         compare(Op::Eq, Expr::field("state"), Expr::literal("running")),
         None
@@ -115,9 +115,9 @@ fn stoe_guard_expr_compares_for_equality() {
     );
 }
 
-/// **`STOE-guard`.** The ordering operators take two numbers or two strings.
+/// **`STOL-guard`.** The ordering operators take two numbers or two strings.
 #[test]
-fn stoe_guard_expr_compares_for_order() {
+fn stol_guard_expr_compares_for_order() {
     let fence = || Expr::field("fence");
 
     assert_eq!(compare(Op::Lt, fence(), Expr::literal(101)), None);
@@ -149,10 +149,10 @@ fn stoe_guard_expr_compares_for_order() {
     );
 }
 
-/// **`STOE-guard-all`.** `All` passes only when every expression passes, and
+/// **`STOL-guard-all`.** `All` passes only when every expression passes, and
 /// its error is the first one's.
 #[test]
-fn stoe_guard_all_expr_errors_on_the_first_failure() {
+fn stol_guard_all_expr_errors_on_the_first_failure() {
     let pass = || Expr::literal(true);
 
     assert_eq!(Expr::All(vec![]).check(&record()), None);
@@ -163,9 +163,9 @@ fn stoe_guard_all_expr_errors_on_the_first_failure() {
     );
 }
 
-/// **`STOE-guard-any`.** `Any` passes when at least one expression passes.
+/// **`STOL-guard-any`.** `Any` passes when at least one expression passes.
 #[test]
-fn stoe_guard_any_expr_passes_when_one_passes() {
+fn stol_guard_any_expr_passes_when_one_passes() {
     let any = Expr::Any(vec![Expr::field("stale"), Expr::field("ready")]);
     assert_eq!(any.check(&record()), None);
 
@@ -178,10 +178,10 @@ fn stoe_guard_any_expr_passes_when_one_passes() {
     );
 }
 
-/// **`STOE-guard-not`.** `Not` turns pass into an error and an error into
+/// **`STOL-guard-not`.** `Not` turns pass into an error and an error into
 /// pass.
 #[test]
-fn stoe_guard_not_expr_inverts() {
+fn stol_guard_not_expr_inverts() {
     assert_eq!(
         Expr::negate(Expr::field("ready")).check(&record()),
         Some("a condition holds that must not".to_string())
@@ -189,10 +189,10 @@ fn stoe_guard_not_expr_inverts() {
     assert_eq!(Expr::negate(Expr::field("stale")).check(&record()), None);
 }
 
-/// **`STOE-guard-not`.** An expression that cannot be evaluated stays an
+/// **`STOL-guard-not`.** An expression that cannot be evaluated stays an
 /// error under `Not` and under `Any`: a missing field never passes.
 #[test]
-fn stoe_guard_not_expr_keeps_an_evaluation_error() {
+fn stol_guard_not_expr_keeps_an_evaluation_error() {
     let missing = "the record has no field `absent`".to_string();
 
     assert_eq!(
@@ -205,9 +205,9 @@ fn stoe_guard_not_expr_keeps_an_evaluation_error() {
     );
 }
 
-/// **`STOE-guard`.** A condition used where a value is needed is an error.
+/// **`STOL-guard`.** A condition used where a value is needed is an error.
 #[test]
-fn stoe_guard_expr_condition_is_not_a_value() {
+fn stol_guard_expr_condition_is_not_a_value() {
     let nested = Expr::compare(Op::Eq, Expr::All(vec![]), Expr::literal(true));
 
     assert_eq!(
@@ -216,10 +216,10 @@ fn stoe_guard_expr_condition_is_not_a_value() {
     );
 }
 
-/// **`STOE-guard`.** An expression becomes the guard of a transition for any
+/// **`STOL-guard`.** An expression becomes the guard of a transition for any
 /// record that serialises, and replies as `check` does.
 #[test]
-fn stoe_guard_expr_becomes_a_guard() {
+fn stol_guard_expr_becomes_a_guard() {
     let guard: Guard<Value> =
         Expr::compare(Op::Lt, Expr::field("fence"), Expr::literal(100)).into_guard();
 
@@ -234,10 +234,10 @@ fn stoe_guard_expr_becomes_a_guard() {
     );
 }
 
-/// **`STOE-guard`.** An expression reads no time (decision 0019): a guard
+/// **`STOL-guard`.** An expression reads no time (decision 0019): a guard
 /// made from one gives the same result whatever times it is handed.
 #[test]
-fn stoe_guard_expr_guard_reads_no_time() {
+fn stol_guard_expr_guard_reads_no_time() {
     let guard: Guard<Value> = Expr::field("ready").into_guard();
 
     for at in [Times::at(0), Times::at(u64::MAX).entered(0)] {
@@ -246,9 +246,9 @@ fn stoe_guard_expr_guard_reads_no_time() {
     }
 }
 
-/// **`STOE-guard`.** A record that has no JSON form is an error.
+/// **`STOL-guard`.** A record that has no JSON form is an error.
 #[test]
-fn stoe_guard_expr_guard_needs_json() {
+fn stol_guard_expr_guard_needs_json() {
     let unreadable: Guard<Unreadable> = Expr::literal(true).into_guard();
     assert_eq!(
         unreadable(&Unreadable, None, &(), Times::at(0)),
@@ -256,10 +256,10 @@ fn stoe_guard_expr_guard_needs_json() {
     );
 }
 
-/// **`STOE-guard`.** As a condition an expression holds or does not; one that
+/// **`STOL-guard`.** As a condition an expression holds or does not; one that
 /// cannot be evaluated does not hold.
 #[test]
-fn stoe_guard_expr_holds_as_a_condition() {
+fn stol_guard_expr_holds_as_a_condition() {
     let fenced = Expr::compare(Op::Gt, Expr::field("fence"), Expr::literal(100));
 
     assert!(!fenced.holds(&record()));
@@ -268,10 +268,10 @@ fn stoe_guard_expr_holds_as_a_condition() {
     assert!(!Expr::literal(true).holds(&Unreadable));
 }
 
-/// **`STOE-guard`.** An expression is data: it survives a trip through JSON
+/// **`STOL-guard`.** An expression is data: it survives a trip through JSON
 /// unchanged.
 #[test]
-fn stoe_guard_expr_round_trips_through_json() -> Result<(), serde_json::Error> {
+fn stol_guard_expr_round_trips_through_json() -> Result<(), serde_json::Error> {
     let expr = Expr::All(vec![
         Expr::Any(vec![
             Expr::negate(Expr::compare(
@@ -290,11 +290,11 @@ fn stoe_guard_expr_round_trips_through_json() -> Result<(), serde_json::Error> {
     Ok(())
 }
 
-/// **`STOE-guard`.** An expression is written in JSON to be read by a
+/// **`STOL-guard`.** An expression is written in JSON to be read by a
 /// person: each block under its own word, and the keys of a block in the
 /// order they read.
 #[test]
-fn stoe_guard_expr_is_written_in_json_by_its_words() -> Result<(), serde_json::Error> {
+fn stol_guard_expr_is_written_in_json_by_its_words() -> Result<(), serde_json::Error> {
     let every_block = Expr::All(vec![
         Expr::Any(vec![
             Expr::negate(Expr::compare(
@@ -325,10 +325,10 @@ fn stoe_guard_expr_is_written_in_json_by_its_words() -> Result<(), serde_json::E
     Ok(())
 }
 
-/// **`STOE-guard`.** JSON that is not an expression is not read, and the
+/// **`STOL-guard`.** JSON that is not an expression is not read, and the
 /// error says what was expected.
 #[test]
-fn stoe_guard_expr_json_that_is_not_one_is_refused_in_words() {
+fn stol_guard_expr_json_that_is_not_one_is_refused_in_words() {
     let cases = [
         (json!("soon"), "an expression is an object"),
         (json!("now"), "an expression is an object"),
@@ -386,11 +386,11 @@ fn stoe_guard_expr_json_that_is_not_one_is_refused_in_words() {
     }
 }
 
-/// **`STOE-guard-all`.** `and` joins two conditions into one
+/// **`STOL-guard-all`.** `and` joins two conditions into one
 /// [`Expr::All`], and a chain of them stays one list in the order written.
 /// A field that is true is a condition by itself.
 #[test]
-fn stoe_guard_and_is_all_of_both_in_the_order_written() {
+fn stol_guard_and_is_all_of_both_in_the_order_written() {
     let both = Expr::field("ready").and(Expr::field("stale"));
     assert_eq!(
         both,
@@ -414,11 +414,11 @@ fn stoe_guard_and_is_all_of_both_in_the_order_written() {
     assert_eq!(both.check(&record()), Some("`stale` is false".to_string()));
 }
 
-/// **`STOE-guard`** / **`STOE-words`.** Each comparison is written with a
+/// **`STOL-guard`** / **`STOL-words`.** Each comparison is written with a
 /// field's name, then a value written as itself (decision 0020), and it is
 /// read back as it was written.
 #[test]
-fn stoe_words_each_comparison_is_written_name_then_value() -> Result<(), serde_json::Error> {
+fn stol_words_each_comparison_is_written_name_then_value() -> Result<(), serde_json::Error> {
     for (op, word) in [
         (Op::Eq, "eq"),
         (Op::Ne, "ne"),
@@ -444,11 +444,11 @@ fn stoe_words_each_comparison_is_written_name_then_value() -> Result<(), serde_j
     Ok(())
 }
 
-/// **`STOE-guard`** / **`STOE-words`.** On the right, a string is a value,
+/// **`STOL-guard`** / **`STOL-words`.** On the right, a string is a value,
 /// and `{"field": …}` is the record's field: the two sides of
 /// `{"ge": ["size", {"field": "limit"}]}` are both fields of the record.
 #[test]
-fn stoe_words_a_field_on_the_right_reads_the_records_field() -> Result<(), serde_json::Error> {
+fn stol_words_a_field_on_the_right_reads_the_records_field() -> Result<(), serde_json::Error> {
     let two_fields: Expr = serde_json::from_value(json!({ "ge": ["size", { "field": "limit" }] }))?;
     assert_eq!(
         two_fields,
@@ -469,12 +469,12 @@ fn stoe_words_a_field_on_the_right_reads_the_records_field() -> Result<(), serde
     Ok(())
 }
 
-/// **`STOE-guard`** / **`STOE-words`.** `value` is not a word: `{"value": …}`
+/// **`STOL-guard`** / **`STOL-words`.** `value` is not a word: `{"value": …}`
 /// is a read error wherever it is written, and the error says a value is
 /// written as itself. A value that stands alone, or one that would be read
 /// back as a block, cannot be written.
 #[test]
-fn stoe_words_value_is_a_read_error() {
+fn stol_words_value_is_a_read_error() {
     for written in [
         json!({ "value": 3 }),
         json!({ "ge": ["size", { "value": 3 }] }),
@@ -504,12 +504,12 @@ fn stoe_words_value_is_a_read_error() {
     }
 }
 
-/// **`STOE-query`.** `{"query": "open"}` reads the field `open` of what a
+/// **`STOL-query`.** `{"query": "open"}` reads the field `open` of what a
 /// `query` brought back, and a bare name beside it still reads the record:
 /// `fence` is 100 on the record and 3 in what came back, and one condition
 /// reads both.
 #[test]
-fn stoe_query_reads_what_came_back_beside_the_records_own() {
+fn stol_query_reads_what_came_back_beside_the_records_own() {
     let came_back = json!({ "open": 0, "fence": 3 });
     let closed = Expr::compare(Op::Eq, Expr::query("open"), Expr::literal(0));
 
@@ -532,12 +532,12 @@ fn stoe_query_reads_what_came_back_beside_the_records_own() {
     );
 }
 
-/// **`STOE-query`.** With nothing come back there is nothing to read, so a
+/// **`STOL-query`.** With nothing come back there is nothing to read, so a
 /// condition that reads what came back does not hold, and nor does its
 /// opposite: it cannot be evaluated. A guard made from it is handed what
 /// came back.
 #[test]
-fn stoe_query_with_nothing_come_back_does_not_hold() {
+fn stol_query_with_nothing_come_back_does_not_hold() {
     let closed = Expr::compare(Op::Eq, Expr::query("open"), Expr::literal(0));
 
     assert_eq!(
@@ -553,11 +553,11 @@ fn stoe_query_with_nothing_come_back_does_not_hold() {
     assert!(guard(&record(), None, &(), Times::at(0)).is_some());
 }
 
-/// **`STOE-query`.** What came back is written `{"query": "<name>"}`, on
+/// **`STOL-query`.** What came back is written `{"query": "<name>"}`, on
 /// either side of a comparison, and is read back the same; a bare name is
 /// the record's field. `query` holds a field's name and nothing else.
 #[test]
-fn stoe_query_is_written_to_and_read_from_json() -> Result<(), serde_json::Error> {
+fn stol_query_is_written_to_and_read_from_json() -> Result<(), serde_json::Error> {
     let both = Expr::All(vec![
         Expr::compare(Op::Eq, Expr::query("open"), Expr::literal(0)),
         Expr::compare(Op::Ge, Expr::field("size"), Expr::query("limit")),

@@ -1,7 +1,7 @@
-// The dev stoe on a Worker. Each of its two commands, `work` and `check`,
+// The dev stol on a Worker. Each of its two commands, `work` and `check`,
 // runs in a container that exists only while the command runs.
 //
-// Two Durable Object classes. `StoeObject` is the stoe: the Rust host, one
+// Two Durable Object classes. `StolObject` is the stol: the Rust host, one
 // object. `CommandObject` is where the host runs a state's command, having
 // no shell of its own: one object for each command, each with a container
 // of its own (runner/index.js).
@@ -10,9 +10,9 @@
 // asks who is logged in, and the secrets are put with
 // `wrangler secret put`:
 //
-//   STOE_TOKEN  the one shared token: every request but GET /health must
-//               carry `Authorization: Bearer <STOE_TOKEN>`, or is answered
-//               401. With none put, the stoe is open to anyone, and says so
+//   STOL_TOKEN  the one shared token: every request but GET /health must
+//               carry `Authorization: Bearer <STOL_TOKEN>`, or is answered
+//               401. With none put, the stol is open to anyone, and says so
 //               in its log when it starts
 //   MODEL_KEY   the model API key, added to what a container asks of
 //               MODEL_ORIGIN
@@ -25,12 +25,12 @@
 // data, in the variable WEAVE, each time it is started or deployed,
 // from this directory, here the dev example:
 //
-//   npx wrangler deploy --var "WEAVE:$(cat ../../examples/weaves/dev.stoe.json)"
+//   npx wrangler deploy --var "WEAVE:$(cat ../../examples/weaves/dev.stol.json)"
 //
 // `wrangler dev` takes the same `--var`.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "stoe-dev",
+  "name": "stol-dev",
   "main": "runner/index.js",
   "compatibility_date": "2026-12-01",
 
@@ -44,7 +44,7 @@
     // The address this Worker is reached at, with no trailing slash. It is
     // the manifest's `endpoint`. Set it to the Worker's own address before
     // deploying.
-    "ENDPOINT": "https://stoe-dev.example.workers.dev",
+    "ENDPOINT": "https://stol-dev.example.workers.dev",
 
     // The threading: the one a native host is started with, key for
     // key (examples/dev.json). Its `weave` is not read here: the weave
@@ -53,7 +53,7 @@
     // container, in the image's working directory. Keep the limit of
     // `work` no longer than the 30 minutes `queued` waits for it.
     //
-    // Each event the stoe says is posted to each of `adapters` that takes
+    // Each event the stol says is posted to each of `adapters` that takes
     // its type, as on the laptop. A Worker has no shell: an adapter here
     // is a "url", and one that names a "command" stops the start. A
     // header's secret, and the address itself, is named, never written:
@@ -65,7 +65,7 @@
     //   "adapters": [
     //     { "url": { "env": "EVENTS_URL" },
     //       "headers": { "Authorization": { "env": "EVENTS_KEY" } },
-    //       "events": ["stoelzl.record.moved", "stoelzl.record.gone"] }
+    //       "events": ["stol.record.moved", "stol.record.gone"] }
     //   ]
     "HOST": {
       "leaves": {
@@ -74,13 +74,13 @@
       }
     },
 
-    // Everything below is the deployment's, not the stoe's: what a
+    // Everything below is the deployment's, not the stol's: what a
     // container is given and what it may reach.
 
     // The variables a command is run with, as JSON. The agent will not
     // start with no model key, so the variable it reads one from holds a
     // placeholder: the key itself is added outside the container.
-    // STOE_AGENT, when it is set here, is the command that does the work in
+    // STOL_AGENT, when it is set here, is the command that does the work in
     // place of the image's.
     "CONTAINER_ENV": "{ \"OPENROUTER_API_KEY\": \"added-on-the-way-out\" }",
     // The model API, as the agent reaches it. A request to it leaves with
@@ -104,8 +104,8 @@
     // Not set, or [], there are none. For clickhouse-loom, with both
     // variables set together:
     //
-    //   "WAYS_OUT": "[{ \"at\": \"http://memory.stoe.internal\", \"to\": \"CLICKHOUSE_LOOM_URL\", \"bearer\": \"CLICKHOUSE_LOOM_TOKEN\" }]",
-    //   "CONTAINER_ENV": "{ \"OPENROUTER_API_KEY\": \"added-on-the-way-out\", \"CLICKHOUSE_LOOM_URL\": \"http://memory.stoe.internal\", \"CLICKHOUSE_LOOM_TOKEN\": \"added-on-the-way-out\" }"
+    //   "WAYS_OUT": "[{ \"at\": \"http://memory.stol.internal\", \"to\": \"CLICKHOUSE_LOOM_URL\", \"bearer\": \"CLICKHOUSE_LOOM_TOKEN\" }]",
+    //   "CONTAINER_ENV": "{ \"OPENROUTER_API_KEY\": \"added-on-the-way-out\", \"CLICKHOUSE_LOOM_URL\": \"http://memory.stol.internal\", \"CLICKHOUSE_LOOM_TOKEN\": \"added-on-the-way-out\" }"
   },
 
   // Which image a command runs in is said here and nowhere else.
@@ -114,8 +114,8 @@
       // The class in runner/index.js that owns a container. Leave it.
       "class_name": "CommandObject",
       // The image, as a Dockerfile wrangler builds. It starts FROM
-      // stoe-command:local, so build that first, for linux/amd64, which
-      // wrangler builds for (STOE_PLATFORM=linux/amd64
+      // stol-command:local, so build that first, for linux/amd64, which
+      // wrangler builds for (STOL_PLATFORM=linux/amd64
       // scripts/build-command-image). Name your own Dockerfile here.
       "image": "../../containers/runner/Dockerfile",
       // What the Dockerfile's COPY lines are read from: the repository.
@@ -131,18 +131,19 @@
 
   "durable_objects": {
     "bindings": [
-      { "name": "STOE_OBJECT", "class_name": "StoeObject" },
+      { "name": "STOL_OBJECT", "class_name": "StolObject" },
       { "name": "COMMAND_OBJECT", "class_name": "CommandObject" }
     ]
   },
 
   // Both classes keep what they know in the object's SQLite storage.
   // v2 (decision 0033): the class `LoomObject` was `StoObject`; v3 (decision
-  // 0041): it is `StoeObject`. A Worker deployed before either keeps its
-  // object's storage under the new class.
+  // 0041): `StoeObject`; v4 (decision 0043): it is `StolObject`. A Worker
+  // deployed before any of them keeps its object's storage under the new class.
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["LoomObject", "CommandObject"] },
     { "tag": "v2", "renamed_classes": [{ "from": "LoomObject", "to": "StoObject" }] },
-    { "tag": "v3", "renamed_classes": [{ "from": "StoObject", "to": "StoeObject" }] }
+    { "tag": "v3", "renamed_classes": [{ "from": "StoObject", "to": "StoeObject" }] },
+    { "tag": "v4", "renamed_classes": [{ "from": "StoeObject", "to": "StolObject" }] }
   ]
 }

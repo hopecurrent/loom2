@@ -1,17 +1,17 @@
 //! The Durable Object: the Worker's types, handed to the host.
 //!
 //! Nothing is decided here. A request is read into a
-//! [`Request`](stoe_host::request::Request) and the host's result written back;
+//! [`Request`](stol_host::request::Request) and the host's result written back;
 //! the object's SQLite storage is the host's [`Sql`]; the alarm is set to
 //! the time the host says. This module is built for WebAssembly only, so no native test
 //! reaches it.
 //!
-//! One Worker serves one stoe. Its variables say which, and the Worker
+//! One Worker serves one stol. Its variables say which, and the Worker
 //! knows no weave by name: it is handed the one it serves as data.
 //!
 //! | variable | what it says | when it is left out |
 //! |---|---|---|
-//! | `WEAVE` | the stoe's weave, as JSON: an object in the Worker's configuration, or the text of one, as `wrangler deploy --var` hands it over | no request is replied to |
+//! | `WEAVE` | the stol's weave, as JSON: an object in the Worker's configuration, or the text of one, as `wrangler deploy --var` hands it over | no request is replied to |
 //! | `DEFINITION` | the name `WEAVE` had before item 23.23e: set with no `WEAVE`, it is refused, "DEFINITION is not read: the weave is the variable WEAVE" | nothing |
 //! | `ENDPOINT` | the address the Worker is reached at | no request is replied to |
 //! | `HOST` | a threading, as JSON: the one a native host is started with. It is the only way to say `leaves` and `adapters`. Its `weave` is not read: the weave is `WEAVE` | no leaf is given, and no event is posted |
@@ -28,7 +28,7 @@
 //! answered with anything but a success stops nothing, fails no request
 //! and moves no record: it is one line in the Worker's log.
 //!
-//! Every request goes to the one object, [`OBJECT`], so the stoe has one
+//! Every request goes to the one object, [`OBJECT`], so the stol has one
 //! writer (decision 0009).
 //!
 //! **A leaf.** For each state's command the host says to start, the object
@@ -55,9 +55,9 @@ use worker::{
     durable_object, event,
 };
 
-use stoe_host::request as http;
-use stoe_host::serve;
-use stoe_host::threading::Token;
+use stol_host::request as http;
+use stol_host::serve;
+use stol_host::threading::Token;
 
 use crate::git;
 use crate::host::{Alarm, Config, Host, POST_LIMIT, Post};
@@ -65,14 +65,14 @@ use crate::leaf::{self, CONTAINERS, RESULTS_PATH};
 use crate::sql::{Sql, SqlValue};
 
 /// The binding the Worker reaches its Durable Object by.
-const BINDING: &str = "STOE_OBJECT";
+const BINDING: &str = "STOL_OBJECT";
 
 /// The name [`BINDING`] had before decision 0033. A Worker that binds it
 /// and not [`BINDING`] is refused in words that say what to bind.
 const OLD_BINDING: &str = "LOOM_OBJECT";
 
 /// The name of the one object every request goes to.
-const OBJECT: &str = "stoe";
+const OBJECT: &str = "stol";
 
 #[wasm_bindgen]
 extern "C" {
@@ -244,12 +244,12 @@ fn read_config(env: &Env) -> std::result::Result<Config, String> {
     };
     // Decision 0025, point 9: the one shared token, a secret of the Worker's.
     config.token = env
-        .secret("STOE_TOKEN")
+        .secret("STOL_TOKEN")
         .ok()
         .and_then(|secret| Token::new(secret.to_string()));
     if config.token.is_none() {
         console_log!(
-            "stoe: no token is set: STOE_TOKEN is not a secret of this Worker, and this stoe is open"
+            "stol: no token is set: STOL_TOKEN is not a secret of this Worker, and this stol is open"
         );
     }
     Ok(config)
@@ -306,9 +306,9 @@ fn to_response(response: http::Response) -> Result<Response> {
     Ok(builder.fixed(response.body.into_bytes()))
 }
 
-/// One stoe: the Durable Object the Worker's requests go to.
+/// One stol: the Durable Object the Worker's requests go to.
 #[durable_object]
-pub struct StoeObject {
+pub struct StolObject {
     state: State,
     /// The Worker's bindings: a container object is reached by one.
     env: Env,
@@ -316,7 +316,7 @@ pub struct StoeObject {
     host: RefCell<std::result::Result<Host<ObjectSql>, String>>,
 }
 
-impl StoeObject {
+impl StolObject {
     /// Set the object's alarm to `at`, in Unix milliseconds. A time that
     /// has come is an alarm at once.
     async fn set_alarm(&self, at: u64) -> Result<()> {
@@ -354,7 +354,7 @@ impl StoeObject {
             Ok(host) => host.log(),
             Err(_) => Vec::new(),
         };
-        // R11 and `STOE-gone`: the end of a command's standard error, and a
+        // R11 and `STOL-gone`: the end of a command's standard error, and a
         // line for each record that is gone. Nothing of either is kept.
         for line in log {
             console_log!("{line}");
@@ -376,7 +376,7 @@ impl StoeObject {
     }
 }
 
-impl DurableObject for StoeObject {
+impl DurableObject for StolObject {
     fn new(state: State, env: Env) -> Self {
         let sql = ObjectSql::of(&state);
         let host = read_config(&env).and_then(|config| Host::start(&config, sql));
@@ -423,7 +423,7 @@ impl DurableObject for StoeObject {
                 self.start_commands().await?;
                 to_response(response)
             }
-            Err(reason) => Response::error(format!("this stoe did not start: {reason}"), 500),
+            Err(reason) => Response::error(format!("this stol did not start: {reason}"), 500),
         }
     }
 
@@ -443,7 +443,7 @@ impl DurableObject for StoeObject {
     }
 }
 
-/// The Worker's fetch handler: every request goes to the stoe's one object,
+/// The Worker's fetch handler: every request goes to the stol's one object,
 /// but one for [`RESULTS_PATH`], which is for a container object and is not
 /// served.
 #[event(fetch)]
@@ -453,7 +453,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     }
     if env.durable_object(BINDING).is_err() && env.durable_object(OLD_BINDING).is_ok() {
         return Response::error(
-            format!("{OLD_BINDING} is not read: bind the class StoeObject as {BINDING}"),
+            format!("{OLD_BINDING} is not read: bind the class StolObject as {BINDING}"),
             500,
         );
     }

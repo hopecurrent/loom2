@@ -6,7 +6,7 @@
 //! Worker's variable `WAYS_OUT`, JSON:
 //!
 //! ```json
-//! [{ "at": "http://memory.stoe.internal",
+//! [{ "at": "http://memory.stol.internal",
 //!    "to": "CLICKHOUSE_LOOM_URL", "bearer": "CLICKHOUSE_LOOM_TOKEN" }]
 //! ```
 //!
@@ -38,7 +38,7 @@ use serde_json::Value;
 /// secrets that say where it leads and with what key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WayOut {
-    /// The origin inside the container, as `http://memory.stoe.internal`,
+    /// The origin inside the container, as `http://memory.stol.internal`,
     /// with no trailing slash.
     pub at: String,
     /// The name of the secret that holds the address it leads to.

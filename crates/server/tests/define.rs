@@ -1,9 +1,9 @@
-//! A stoe written by state, as its diagram is drawn (decisions 0007, 0008).
+//! A stol written by state, as its diagram is drawn (decisions 0007, 0008).
 //!
-//! **`STOE-construct`.** A weave that cannot be a stoe is not built, and
-//! every reason is reported. **`STOE-ladder`.** The ways out of one state are a
+//! **`STOL-construct`.** A weave that cannot be a stol is not built, and
+//! every reason is reported. **`STOL-ladder`.** The ways out of one state are a
 //! ladder; the order the states are written in decides nothing.
-//! **`STOE-guard`.** `when` is a plain expression by the time a table holds
+//! **`STOL-guard`.** `when` is a plain expression by the time a table holds
 //! it, and `otherwise` is a way out with no condition. `after(duration)` is
 //! a timeout (decision 0011): one more way out, open once a record has been
 //! in the state that long, read from the time of entry and not from an
@@ -14,26 +14,26 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use stoe_core::{Expr, Guard, Opened, Times, Transition, WayOut, way_out};
-use stoe_engine::{
-    construct::{ConstructionError, Stoe, StoeParts, Timeout},
+use stol_core::{Expr, Guard, Opened, Times, Transition, WayOut, way_out};
+use stol_engine::{
+    construct::{ConstructionError, Stol, StolParts, Timeout},
     define::{Weave, days, minutes},
     failure::FailureKind,
 };
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
-/// How long a lease lasts in the dev stoe: thirty minutes.
+/// How long a lease lasts in the dev stol: thirty minutes.
 const LEASE: Duration = Duration::from_secs(30 * 60);
 
-/// A dev stoe, written here: a queued work item is leased, a lease that
+/// A dev stol, written here: a queued work item is leased, a lease that
 /// runs out puts it back in the queue, and a returned result that is green
 /// is the candidate, or else is refused.
 fn dev() -> std::io::Result<Weave> {
     Ok(dev_leased_for(LEASE))
 }
 
-/// The dev stoe, its lease `lease` long.
+/// The dev stol, its lease `lease` long.
 #[rustfmt::skip]
 fn dev_leased_for(lease: Duration) -> Weave {
     Weave::new()
@@ -51,7 +51,7 @@ fn dev_leased_for(lease: Duration) -> Weave {
         .into()
 }
 
-/// The finish condition of the dev stoe: the result is green.
+/// The finish condition of the dev stol: the result is green.
 fn finish_expr() -> Expr {
     Expr::field("green")
 }
@@ -81,8 +81,8 @@ fn ticket(state: &str, a: bool, b: bool) -> Ticket {
 }
 
 /// The parts of `weave`, or its faults as one message.
-fn parts<R: Serialize + 'static>(weave: impl Into<Weave>) -> Result<StoeParts<R>, String> {
-    weave.into().parts("stoe").map_err(|errors| {
+fn parts<R: Serialize + 'static>(weave: impl Into<Weave>) -> Result<StolParts<R>, String> {
+    weave.into().parts("stol").map_err(|errors| {
         errors
             .iter()
             .map(ToString::to_string)
@@ -93,7 +93,7 @@ fn parts<R: Serialize + 'static>(weave: impl Into<Weave>) -> Result<StoeParts<R>
 
 /// The faults of `weave`, or an error if it has none.
 fn faults(weave: impl Into<Weave>) -> Result<Vec<ConstructionError>, &'static str> {
-    match weave.into().parts::<Ticket, ()>("stoe") {
+    match weave.into().parts::<Ticket, ()>("stol") {
         Ok(_) => Err("the weave was built"),
         Err(errors) => Ok(errors),
     }
@@ -146,7 +146,7 @@ fn dev_table_by_hand() -> Vec<Transition<Value>> {
     ]
 }
 
-/// Records in every state of the dev stoe and one it does not have, with
+/// Records in every state of the dev stol and one it does not have, with
 /// the finish gate passing and not.
 fn dev_items() -> Vec<Value> {
     let states = [
@@ -186,12 +186,12 @@ fn names(row: &Transition<Value>) -> (&str, &str, &str) {
     (row.from.as_str(), row.event.as_str(), row.to.as_str())
 }
 
-/// **`STOE-construct`.** The dev stoe yields the table written out by
+/// **`STOL-construct`.** The dev stol yields the table written out by
 /// hand, row for row: the same states, each way out named `from->to`, in
 /// the same order. A row has a guard exactly where the hand-written row has
 /// one.
 #[test]
-fn stoe_construct_dev_weave_yields_the_table_it_replaces() -> TestResult {
+fn stol_construct_dev_weave_yields_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
     let built = parts::<Value>(dev()?)?.table;
 
@@ -203,11 +203,11 @@ fn stoe_construct_dev_weave_yields_the_table_it_replaces() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-ladder`.** The dev weave behaves exactly as the table it
+/// **`STOL-ladder`.** The dev weave behaves exactly as the table it
 /// replaces: for every state, before and after the lease runs out, with the
 /// finish gate passing and not, a step does the same thing.
 #[test]
-fn stoe_ladder_dev_weave_steps_as_the_table_it_replaces() -> TestResult {
+fn stol_ladder_dev_weave_steps_as_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
     let built = parts::<Value>(dev()?)?.table;
     let mut moved = 0;
@@ -230,10 +230,10 @@ fn stoe_ladder_dev_weave_steps_as_the_table_it_replaces() -> TestResult {
     Ok(())
 }
 
-/// One state of the dev stoe, written onto a weave with its ways out.
+/// One state of the dev stol, written onto a weave with its ways out.
 type WrittenState = fn(Weave) -> Weave;
 
-/// Every state of the dev stoe that has a way out, each with its ways out
+/// Every state of the dev stol that has a way out, each with its ways out
 /// in the order the dev weave writes them, so the states can be written
 /// in any order.
 fn dev_states() -> Vec<WrittenState> {
@@ -264,12 +264,12 @@ fn shuffled<T>(mut items: Vec<T>, seed: u64) -> Vec<T> {
     items
 }
 
-/// **`STOE-ladder`.** The order in which states are written MUST NOT matter.
-/// The dev stoe's states written in two hundred orders, each with its ways
-/// out in the order the weave gives them, make stoes that all do what
+/// **`STOL-ladder`.** The order in which states are written MUST NOT matter.
+/// The dev stol's states written in two hundred orders, each with its ways
+/// out in the order the weave gives them, make stols that all do what
 /// the dev table does, for every state and time.
 #[test]
-fn stoe_ladder_states_in_any_order_behave_the_same() -> TestResult {
+fn stol_ladder_states_in_any_order_behave_the_same() -> TestResult {
     let items = dev_items();
     let built = parts::<Value>(dev()?)?.table;
     let mut orders = Vec::new();
@@ -315,11 +315,11 @@ fn moved(event: &str, new_state: &str, reason: Opened) -> WayOut {
     }
 }
 
-/// **`STOE-ladder`.** A step MUST NOT fail because two guards pass for the
+/// **`STOL-ladder`.** A step MUST NOT fail because two guards pass for the
 /// same record: of two open ways out of one state the first written is
 /// taken, and the weave is built without complaint.
 #[test]
-fn stoe_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
+fn stol_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
     let overlapping = Weave::new()
         .start("s")
         .state("s")
@@ -332,10 +332,10 @@ fn stoe_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-ladder`.** Only the order of the transitions out of one state
+/// **`STOL-ladder`.** Only the order of the transitions out of one state
 /// matters: the same two overlapping ways out, swapped, take the other.
 #[test]
-fn stoe_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResult {
+fn stol_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResult {
     let swapped = Weave::new()
         .start("s")
         .state("s")
@@ -348,10 +348,10 @@ fn stoe_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResult
     Ok(())
 }
 
-/// **`STOE-guard`.** `otherwise` is the last rung: a way out with no guard,
+/// **`STOL-guard`.** `otherwise` is the last rung: a way out with no guard,
 /// taken exactly when no way out written before it is open.
 #[test]
-fn stoe_guard_otherwise_is_the_last_rung() -> TestResult {
+fn stol_guard_otherwise_is_the_last_rung() -> TestResult {
     let table = parts::<Ticket>(
         Weave::new()
             .start("s")
@@ -390,11 +390,11 @@ fn stoe_guard_otherwise_is_the_last_rung() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-guard`.** An `otherwise` with no way out before it is always
+/// **`STOL-guard`.** An `otherwise` with no way out before it is always
 /// taken. A way out whose condition cannot be evaluated is not open, so the
 /// ladder goes on to the `otherwise` under it.
 #[test]
-fn stoe_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult {
+fn stol_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult {
     let table = parts::<Ticket>(
         Weave::new()
             .start("alone")
@@ -422,10 +422,10 @@ fn stoe_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult 
     Ok(())
 }
 
-/// **`STOE-construct`.** A way out with no condition has no guard, and a
+/// **`STOL-construct`.** A way out with no condition has no guard, and a
 /// way out is named `from->to`: it has no name of its own (decision 0019).
 #[test]
-fn stoe_construct_weave_rows_are_named() -> TestResult {
+fn stol_construct_weave_rows_are_named() -> TestResult {
     let table = parts::<Ticket>(
         Weave::new()
             .start("queued")
@@ -458,10 +458,10 @@ fn stoe_construct_weave_rows_are_named() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`** / **`STOE-start`.** A weave that names no
+/// **`STOL-construct`** / **`STOL-start`.** A weave that names no
 /// start is refused.
 #[test]
-fn stoe_construct_no_start_is_refused() -> TestResult {
+fn stol_construct_no_start_is_refused() -> TestResult {
     let weave = Weave::new().state("queued").go("leased");
 
     assert_eq!(faults(weave)?, vec![ConstructionError::NoStart]);
@@ -478,14 +478,14 @@ fn dead(row: usize, state: &str, to: &str) -> ConstructionError {
     }
 }
 
-/// **`STOE-construct`.** A way out written after an unconditioned one of its
+/// **`STOL-construct`.** A way out written after an unconditioned one of its
 /// state can never be taken, and is refused when the weave is built,
 /// naming the state and where the dead way out goes: with a condition or
 /// without, and even when the state is opened twice. An unconditioned way
 /// out written last, under conditioned ones, is the ladder's last rung and
 /// no fault.
 #[test]
-fn stoe_construct_a_way_out_after_an_unconditioned_one_is_refused() -> TestResult {
+fn stol_construct_a_way_out_after_an_unconditioned_one_is_refused() -> TestResult {
     let together = Weave::new()
         .start("queued")
         .state("queued")
@@ -515,11 +515,11 @@ fn stoe_construct_a_way_out_after_an_unconditioned_one_is_refused() -> TestResul
     Ok(())
 }
 
-/// **`STOE-construct`.** `otherwise` must be the last way out of its state:
+/// **`STOL-construct`.** `otherwise` must be the last way out of its state:
 /// whatever is written after it there is refused, another `otherwise`
 /// included.
 #[test]
-fn stoe_construct_otherwise_must_be_the_last_way_out() -> TestResult {
+fn stol_construct_otherwise_must_be_the_last_way_out() -> TestResult {
     let first = Weave::new()
         .start("leased")
         .state("leased")
@@ -539,11 +539,11 @@ fn stoe_construct_otherwise_must_be_the_last_way_out() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`** / **`STOE-start`.** A start the weave never
+/// **`STOL-construct`** / **`STOL-start`.** A start the weave never
 /// mentions is refused, named. A state with no way out is mentioned by a
 /// way out going to it, or by being opened, and that is enough.
 #[test]
-fn stoe_construct_unknown_start_is_refused() -> TestResult {
+fn stol_construct_unknown_start_is_refused() -> TestResult {
     let unknown = Weave::new().start("inbox").state("queued").go("leased");
 
     assert_eq!(
@@ -566,11 +566,11 @@ fn stoe_construct_unknown_start_is_refused() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** Every fault is reported, not only the first: each
+/// **`STOL-construct`.** Every fault is reported, not only the first: each
 /// dead way out in the order written, then the start. A weave with
 /// the same dead ways out and no start says that first.
 #[test]
-fn stoe_construct_weave_faults_are_all_reported() -> TestResult {
+fn stol_construct_weave_faults_are_all_reported() -> TestResult {
     let weave = Weave::new()
         .state("b")
         .otherwise("x")
@@ -600,10 +600,10 @@ fn stoe_construct_weave_faults_are_all_reported() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** Each of a weave's faults is a construction
+/// **`STOL-construct`.** Each of a weave's faults is a construction
 /// failure and says what is wrong in words.
 #[test]
-fn stoe_construct_weave_faults_are_construction_failures() {
+fn stol_construct_weave_faults_are_construction_failures() {
     let state = || "leased".to_string();
     let cases = [
         (ConstructionError::NoStart, "the weave names no start"),
@@ -613,7 +613,7 @@ fn stoe_construct_weave_faults_are_construction_failures() {
         ),
         (
             ConstructionError::UnknownStart { state: state() },
-            "the start \"leased\" is not a state the stoe has",
+            "the start \"leased\" is not a state the stol has",
         ),
     ];
 
@@ -623,11 +623,11 @@ fn stoe_construct_weave_faults_are_construction_failures() {
     }
 }
 
-/// **`STOE-construct`.** The manifest is derived from the weave,
+/// **`STOL-construct`.** The manifest is derived from the weave,
 /// under the name the parts are handed: a weave has no name of its
 /// own.
 #[test]
-fn stoe_construct_manifest_is_derived_from_the_weave() -> TestResult {
+fn stol_construct_manifest_is_derived_from_the_weave() -> TestResult {
     let manifest = dev()?
         .parts::<Value, ()>("dev")
         .map_err(|errors| format!("{errors:?}"))?
@@ -638,17 +638,17 @@ fn stoe_construct_manifest_is_derived_from_the_weave() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`** / **`STOE-start`.** The parts carry the start the
+/// **`STOL-construct`** / **`STOL-start`.** The parts carry the start the
 /// weave names and every state it has, as plain data.
 #[test]
-fn stoe_construct_parts_carry_the_start_and_the_states() -> TestResult {
+fn stol_construct_parts_carry_the_start_and_the_states() -> TestResult {
     let parts = parts::<Value>(dev()?)?;
 
     assert_eq!(parts.start, "queued");
     for state in ["queued", "checking", "returned", "admitted", "rejected"] {
         assert!(parts.states.iter().any(|named| named == state), "{state}");
     }
-    // **`STOE-timeout`.** Each `after` is also said as data: the lease, on
+    // **`STOL-timeout`.** Each `after` is also said as data: the lease, on
     // `leased`.
     let lease = u64::try_from(LEASE.as_millis())?;
     let timeout = |state: &str| Timeout {
@@ -659,20 +659,20 @@ fn stoe_construct_parts_carry_the_start_and_the_states() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** A weave's parts are what `Stoe::new`
-/// validates: wired with an address, the dev weave makes a stoe, and
-/// the stoe hands back what the weave said. Unwired, it is refused for
+/// **`STOL-construct`.** A weave's parts are what `Stol::new`
+/// validates: wired with an address, the dev weave makes a stol, and
+/// the stol hands back what the weave said. Unwired, it is refused for
 /// the address alone.
 #[test]
-fn stoe_construct_dev_weave_makes_a_stoe() -> TestResult {
+fn stol_construct_dev_weave_makes_a_stol() -> TestResult {
     let mut dev_parts = parts::<Value>(dev()?)?;
     dev_parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
-    let Ok(dev_stoe) = Stoe::new(dev_parts) else {
+    let Ok(dev_stol) = Stol::new(dev_parts) else {
         return Err("the dev weave did not construct".into());
     };
-    assert_eq!(dev_stoe.start(), "queued");
+    assert_eq!(dev_stol.start(), "queued");
 
-    let Err(unwired) = Stoe::new(parts::<Value>(dev()?)?) else {
+    let Err(unwired) = Stol::new(parts::<Value>(dev()?)?) else {
         return Err("an unwired weave constructed".into());
     };
     assert_eq!(
@@ -684,10 +684,10 @@ fn stoe_construct_dev_weave_makes_a_stoe() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** A state that is open offers what the weave
+/// **`STOL-construct`.** A state that is open offers what the weave
 /// offers, and each closes the state: nothing written before is lost.
 #[test]
-fn stoe_construct_an_open_state_closes_into_the_weave() -> TestResult {
+fn stol_construct_an_open_state_closes_into_the_weave() -> TestResult {
     let parts = Weave::new()
         .state("queued")
         .start("queued")
@@ -701,7 +701,7 @@ fn stoe_construct_an_open_state_closes_into_the_weave() -> TestResult {
         .state("leased")
         .when(Expr::field("a"))
         .go("lost")
-        .parts::<Ticket, ()>("stoe")
+        .parts::<Ticket, ()>("stol")
         .map_err(|errors| format!("{errors:?}"))?;
 
     assert_eq!(parts.start, "queued");
@@ -726,14 +726,14 @@ fn after_waiting(table: &[Transition<Ticket>], a: bool, waited: u64) -> WayOut {
     )
 }
 
-/// **`STOE-construct`** / **`STOE-guard`.** `after(duration)` reads as a way
+/// **`STOL-construct`** / **`STOL-guard`.** `after(duration)` reads as a way
 /// out and is one: a row like any other, named `from->to`, whose guard is
 /// open once the time in this state is at least the duration, in
 /// milliseconds, as it reads the time of entry it is handed. A record that
 /// has been in the state one millisecond less stays; at the duration it
 /// goes, whatever the record's fields say.
 #[test]
-fn stoe_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> TestResult {
+fn stol_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> TestResult {
     let table = parts::<Ticket>(
         Weave::new()
             .start("waiting")
@@ -774,12 +774,12 @@ fn stoe_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> Test
     Ok(())
 }
 
-/// **`STOE-ladder`.** A timeout is a rung on the ladder like any other
+/// **`STOL-ladder`.** A timeout is a rung on the ladder like any other
 /// (decision 0011). A way out written above it is taken first, even once the
 /// time has passed; and one written below it is taken until the time has
 /// passed.
 #[test]
-fn stoe_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
+fn stol_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
     let table = parts::<Ticket>(
         Weave::new()
             .start("waiting")
@@ -810,11 +810,11 @@ fn stoe_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** A timeout is a condition, so it does not close its
+/// **`STOL-construct`.** A timeout is a condition, so it does not close its
 /// state: ways out may follow it. Written after an unconditioned way out it
 /// can never be taken, and is refused as any other would be.
 #[test]
-fn stoe_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
+fn stol_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
     let two_timeouts = Weave::new()
         .start("waiting")
         .state("waiting")
@@ -834,11 +834,11 @@ fn stoe_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** The helpers say a duration as a weave reads
+/// **`STOL-construct`.** The helpers say a duration as a weave reads
 /// it, and a duration too long to count is the longest wait there is: it is
 /// built, and its way out stays shut.
 #[test]
-fn stoe_construct_durations_read_as_they_are_written() -> TestResult {
+fn stol_construct_durations_read_as_they_are_written() -> TestResult {
     assert_eq!(minutes(1), Duration::from_secs(60));
     assert_eq!(minutes(90), Duration::from_secs(5_400));
     assert_eq!(days(7), Duration::from_secs(604_800));
@@ -855,11 +855,11 @@ fn stoe_construct_durations_read_as_they_are_written() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** In the dev weave the lease is a timeout,
+/// **`STOL-construct`.** In the dev weave the lease is a timeout,
 /// written `after(lease)` on `leased`, and nothing is stamped on a work
 /// item for it. That way out is the only one that waits for a time.
 #[test]
-fn stoe_construct_dev_weave_lease_is_its_only_timeout() -> TestResult {
+fn stol_construct_dev_weave_lease_is_its_only_timeout() -> TestResult {
     let short = Duration::from_millis(20);
     let parts = parts::<Value>(dev_leased_for(short))?;
 

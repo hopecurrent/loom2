@@ -1,5 +1,5 @@
 //! The one shared token, on the Worker: the host handed the secret
-//! `STOE_TOKEN` as its config's token, and asked with plain requests. What
+//! `STOL_TOKEN` as its config's token, and asked with plain requests. What
 //! the host does with a token is tested once, in `crates/host/tests/host.rs`.
 //!
 //! The spec has no requirement id for the token yet: these tests cite
@@ -10,12 +10,12 @@ mod support;
 use std::error::Error;
 
 use serde_json::json;
-use stoe_worker::host::{Config, Host};
-use stoe_worker::http::Request;
+use stol_worker::host::{Config, Host};
+use stol_worker::http::Request;
 
 use support::{Post, Sqlite, carrying, dev};
 
-const ENDPOINT: &str = "https://stoe.test";
+const ENDPOINT: &str = "https://stol.test";
 
 /// A work item to post.
 fn work_item(id: &str) -> Result<Vec<u8>, serde_json::Error> {

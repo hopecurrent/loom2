@@ -1,14 +1,14 @@
 //! The issues weave, `examples/issues`, on the laptop host.
 //!
-//! **`STOE-verb`** / **`STOE-exit`** / **`STOE-command`** /
-//! **`STOE-stdin`** / **`STOE-http-submit`** / **`STOE-http-held`.**
+//! **`STOL-verb`** / **`STOL-exit`** / **`STOL-command`** /
+//! **`STOL-stdin`** / **`STOL-http-submit`** / **`STOL-http-held`.**
 //! Decision 0025, point 10: the first weave deployed holds issues. An issue
 //! is posted to `posted`, whose command `validate` is run on it: it is
 //! `accepted` when the issue follows the format and `rejected` when it does
-//! not. The stoe is started from the example's own `threading.json` and
-//! `issues.stoe.json`, but on a random port; `validate` is the file in the
+//! not. The stol is started from the example's own `threading.json` and
+//! `issues.stol.json`, but on a random port; `validate` is the file in the
 //! example's `leaves/` folder, and it checks the issue with `jq`. The
-//! threading names the image `stoe-issues:local`, so `validate` runs in a
+//! threading names the image `stol-issues:local`, so `validate` runs in a
 //! container of it, with the image's `jq` (decision 0029). Each test here
 //! is skipped, and says so, when `docker` or that image is not on the
 //! machine.
@@ -21,10 +21,10 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use stoe_host::AsItStands;
-use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::stoe::RunningStoe;
-use stoe_server::threading;
+use stol_host::AsItStands;
+use stol_server::http::{HELD_PATH, RECORDS_PATH};
+use stol_server::stol::RunningStol;
+use stol_server::threading;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -34,12 +34,12 @@ type TestResult = Result<(), Failure>;
 const TRIES: usize = 24_000;
 const PAUSE: Duration = Duration::from_millis(5);
 
-/// Held while a test runs a stoe. A container is named for the host's
-/// process and the command's number, and every stoe here is in this one
+/// Held while a test runs a stol. A container is named for the host's
+/// process and the command's number, and every stol here is in this one
 /// process when the tests share it, so two at once would both name their
-/// first container `stoe-<pid>-1`, and the second `docker run` would be
-/// refused. A host is one stoe in its own process, and never meets this.
-static ONE_STOE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// first container `stol-<pid>-1`, and the second `docker run` would be
+/// refused. A host is one stol in its own process, and never meets this.
+static ONE_STOL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The example's folder.
 fn example() -> PathBuf {
@@ -48,7 +48,7 @@ fn example() -> PathBuf {
 
 /// The image the example's threading names, which holds `validate` and
 /// `jq`.
-const IMAGE: &str = "stoe-issues:local";
+const IMAGE: &str = "stol-issues:local";
 
 /// Whether `docker` can be run here and has the example's image. When it
 /// cannot, the test that asks says on stderr that it is skipped.
@@ -71,10 +71,10 @@ fn image_is_here(test: &str) -> bool {
 /// localhost port.
 fn threading() -> Result<threading::Host, Failure> {
     let mut settled = threading::settle(threading::read(&example().join("threading.json"))?)?;
-    // **`STOE-host`.** The weave is found beside the threading.
+    // **`STOL-host`.** The weave is found beside the threading.
     assert_eq!(
         settled.weave,
-        example().join("issues.stoe.json").display().to_string()
+        example().join("issues.stol.json").display().to_string()
     );
     assert_eq!(settled.image.as_deref(), Some(IMAGE));
     assert!(
@@ -85,8 +85,8 @@ fn threading() -> Result<threading::Host, Failure> {
     Ok(settled)
 }
 
-/// Post `record` to the stoe at `base`, with `key` as its
-/// `Idempotency-Key`: the ID the stoe gave it.
+/// Post `record` to the stol at `base`, with `key` as its
+/// `Idempotency-Key`: the ID the stol gave it.
 async fn post(
     client: &reqwest::Client,
     base: &str,
@@ -107,7 +107,7 @@ async fn post(
         .to_string())
 }
 
-/// The records the stoe at `base` holds, with their IDs.
+/// The records the stol at `base` holds, with their IDs.
 async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, Failure> {
     Ok(client
         .get(format!("{base}{HELD_PATH}"))
@@ -140,7 +140,7 @@ fn find<'a>(held: &'a [AsItStands], id: &str) -> Option<&'a AsItStands> {
     held.iter().find(|one| one.id == id)
 }
 
-/// Wait until the stoe at `base` holds each of `ids` in a state other than
+/// Wait until the stol at `base` holds each of `ids` in a state other than
 /// `posted`: what it holds then.
 async fn wait_until_checked(
     client: &reqwest::Client,
@@ -191,20 +191,20 @@ fn broken() -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// **`STOE-verb`** / **`STOE-exit`** / **`STOE-http-held`.** Decision
+/// **`STOL-verb`** / **`STOL-exit`** / **`STOL-http-held`.** Decision
 /// 0025, point 10. An issue that follows the format, labels and all, and
 /// one without labels with a title of exactly 120 characters, are held in
 /// `accepted`, each as it was posted: `validate` is a `run`, and a `run`
 /// leaves the record untouched.
 #[tokio::test]
-async fn stoe_verb_issues_an_issue_that_follows_the_format_is_accepted_as_posted() -> TestResult {
+async fn stol_verb_issues_an_issue_that_follows_the_format_is_accepted_as_posted() -> TestResult {
     if !image_is_here("an issue that follows the format is accepted") {
         return Ok(());
     }
-    let _one = ONE_STOE.lock().await;
-    let stoe: RunningStoe = threading()?.start().await?;
+    let _one = ONE_STOL.lock().await;
+    let stol: RunningStol = threading()?.start().await?;
     let client = reqwest::Client::new();
-    let base = stoe.base_url().to_string();
+    let base = stol.base_url().to_string();
 
     let slow = json!({
         "title": "The login page is slow",
@@ -217,7 +217,7 @@ async fn stoe_verb_issues_an_issue_that_follows_the_format_is_accepted_as_posted
         post(&client, &base, "issue-2", &longest).await?,
     ];
     let checked = wait_until_checked(&client, &base, &ids).await;
-    stoe.shutdown().await;
+    stol.shutdown().await;
     let checked = checked?;
 
     for (id, posted) in ids.iter().zip([slow, longest]) {
@@ -228,18 +228,18 @@ async fn stoe_verb_issues_an_issue_that_follows_the_format_is_accepted_as_posted
     Ok(())
 }
 
-/// **`STOE-exit`** / **`STOE-http-held`.** Decision 0025, point 10. An
+/// **`STOL-exit`** / **`STOL-http-held`.** Decision 0025, point 10. An
 /// issue that breaks any one rule of the format is held in `rejected`, as
 /// it was posted.
 #[tokio::test]
-async fn stoe_exit_issues_an_issue_that_breaks_a_rule_is_rejected() -> TestResult {
+async fn stol_exit_issues_an_issue_that_breaks_a_rule_is_rejected() -> TestResult {
     if !image_is_here("an issue that breaks a rule is rejected") {
         return Ok(());
     }
-    let _one = ONE_STOE.lock().await;
-    let stoe: RunningStoe = threading()?.start().await?;
+    let _one = ONE_STOL.lock().await;
+    let stol: RunningStol = threading()?.start().await?;
     let client = reqwest::Client::new();
-    let base = stoe.base_url().to_string();
+    let base = stol.base_url().to_string();
 
     let issues = broken();
     let mut ids = Vec::new();
@@ -247,7 +247,7 @@ async fn stoe_exit_issues_an_issue_that_breaks_a_rule_is_rejected() -> TestResul
         ids.push(post(&client, &base, &format!("broken-{n}"), issue).await?);
     }
     let checked = wait_until_checked(&client, &base, &ids).await;
-    stoe.shutdown().await;
+    stol.shutdown().await;
     let checked = checked?;
 
     for (id, (rule, posted)) in ids.iter().zip(issues) {
@@ -283,13 +283,13 @@ fn validate(stdin: &str) -> Result<(bool, String, String), Failure> {
     ))
 }
 
-/// **`STOE-command`** / **`STOE-stdin`.** Decision 0025, point 10. The
+/// **`STOL-command`** / **`STOL-stdin`.** Decision 0025, point 10. The
 /// command, handed an issue on its standard input, says on stderr every
 /// rule the issue breaks, one per line, and not only the first; it prints
 /// nothing on stdout, whether the issue passes or fails. Something that is
 /// not a JSON object fails, and says so.
 #[test]
-fn stoe_command_issues_validate_says_every_rule_an_issue_breaks() -> TestResult {
+fn stol_command_issues_validate_says_every_rule_an_issue_breaks() -> TestResult {
     if !image_is_here("validate says every rule an issue breaks") {
         return Ok(());
     }

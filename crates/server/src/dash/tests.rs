@@ -1,30 +1,30 @@
 //! The dashboard's own tests: how a threading is read, reached in-process.
-//! What `stoe dash` serves is tested through the binary, in
+//! What `stol dash` serves is tested through the binary, in
 //! `crates/server/tests/dash.rs`.
 
 use super::*;
 
-/// Decision 0026, point 5. A stoe is asked where its threading says it
+/// Decision 0026, point 5. A stol is asked where its threading says it
 /// listens; one that listens on every interface is asked on loopback, and
 /// an IPv6 address is written in brackets.
 #[test]
-fn a_stoe_is_asked_where_it_listens() {
+fn a_stol_is_asked_where_it_listens() {
     assert_eq!(base_url("127.0.0.1", 3000), "http://127.0.0.1:3000");
     assert_eq!(base_url("0.0.0.0", 3000), "http://127.0.0.1:3000");
     assert_eq!(base_url("::", 80), "http://[::1]:80");
     assert_eq!(base_url("[::]", 80), "http://[::1]:80");
     assert_eq!(base_url("::1", 80), "http://[::1]:80");
     assert_eq!(base_url("[fe80::1]", 80), "http://[fe80::1]:80");
-    assert_eq!(base_url("stoe.local", 9), "http://stoe.local:9");
+    assert_eq!(base_url("stol.local", 9), "http://stol.local:9");
 }
 
 /// Decision 0026, point 5. From a threading the dashboard learns the
-/// stoe's address, as a host settles it when the threading says none, the
+/// stol's address, as a host settles it when the threading says none, the
 /// variable its token is read from, and its weave, beside the threading. A variable that is not
 /// set is said, not read as no token.
 #[test]
-fn a_threading_says_where_the_stoe_is_and_its_token() -> Result<(), String> {
-    let file = std::env::temp_dir().join(format!("stoe-dash-unit-{}.json", std::process::id()));
+fn a_threading_says_where_the_stol_is_and_its_token() -> Result<(), String> {
+    let file = std::env::temp_dir().join(format!("stol-dash-unit-{}.json", std::process::id()));
     std::fs::write(
         &file,
         r#"{ "weave": "a/weave.json", "token": { "env": "DASH_UNIT_TOKEN" } }"#,
@@ -51,11 +51,11 @@ fn a_threading_says_where_the_stoe_is_and_its_token() -> Result<(), String> {
     Ok(())
 }
 
-/// Item 24.13. The time a stoe writes `since` in is read back to the
+/// Item 24.13. The time a stol writes `since` in is read back to the
 /// millisecond, the same time `rfc3339` writes; any other form is not
 /// read.
 #[test]
-fn since_is_read_as_a_stoe_writes_it() {
+fn since_is_read_as_a_stol_writes_it() {
     for ms in [0, 1_765_411_352_868, 951_782_400_000, 4_102_444_799_999] {
         assert_eq!(millis_of(&rfc3339(ms)), Some(ms), "{}", rfc3339(ms));
     }
@@ -143,7 +143,7 @@ fn the_longest_waiting_come_first() {
 
 /// Decision 0026, point 6, item 24.14. A command line runs the file
 /// adapter when its program is `append-to-file`; the file is
-/// `STOE_EVENTS_FILE` as the line sets it before the program, quoted or
+/// `STOL_EVENTS_FILE` as the line sets it before the program, quoted or
 /// not, else `events.jsonl`. Any other command keeps no file the
 /// dashboard reads.
 #[test]
@@ -153,30 +153,30 @@ fn the_file_adapter_is_known_by_its_command_line() {
         Some("events.jsonl")
     );
     assert_eq!(
-        file_of("STOE_EVENTS_FILE=/var/stoe/e.jsonl adapters/append-to-file").as_deref(),
-        Some("/var/stoe/e.jsonl")
+        file_of("STOL_EVENTS_FILE=/var/stol/e.jsonl adapters/append-to-file").as_deref(),
+        Some("/var/stol/e.jsonl")
     );
     assert_eq!(
-        file_of("env A=1 STOE_EVENTS_FILE='kept.jsonl' /opt/append-to-file").as_deref(),
+        file_of("env A=1 STOL_EVENTS_FILE='kept.jsonl' /opt/append-to-file").as_deref(),
         Some("kept.jsonl")
     );
     assert_eq!(
-        file_of(r#"STOE_EVENTS_FILE="x.jsonl" "adapters/append-to-file""#).as_deref(),
+        file_of(r#"STOL_EVENTS_FILE="x.jsonl" "adapters/append-to-file""#).as_deref(),
         Some("x.jsonl")
     );
     assert_eq!(file_of("adapters/send-to-slack"), None);
-    assert_eq!(file_of("STOE_EVENTS_FILE=x.jsonl"), None);
+    assert_eq!(file_of("STOL_EVENTS_FILE=x.jsonl"), None);
     assert_eq!(file_of(""), None);
 }
 
 /// Decision 0026, point 6, item 24.14. An address is ClickHouse's when it
-/// inserts into `stoe_events`; it is asked at its scheme, host and port,
+/// inserts into `stol_events`; it is asked at its scheme, host and port,
 /// with no path, query or user. Any other address keeps nothing the
 /// dashboard reads.
 #[test]
 fn clickhouse_is_known_by_the_table_it_inserts_into() {
     let base = clickhouse_of(
-        "https://u:p@abc.clickhouse.cloud:8443/x?query=INSERT%20INTO%20stoe_events%20FORMAT%20JSONEachRow&async_insert=1#f",
+        "https://u:p@abc.clickhouse.cloud:8443/x?query=INSERT%20INTO%20stol_events%20FORMAT%20JSONEachRow&async_insert=1#f",
     );
     assert_eq!(
         base.map(|base| base.to_string()).as_deref(),
@@ -198,23 +198,23 @@ fn clickhouse_is_known_by_the_table_it_inserts_into() {
 /// with the adapter's own headers (finding 134), a variable not set said.
 #[test]
 fn a_threading_says_where_its_events_are() -> Result<(), String> {
-    let document = stoe_host::threading::Threading::from_json(
+    let document = stol_host::threading::Threading::from_json(
         r#"{ "adapters": [
             { "command": "adapters/append-to-file" },
-            { "command": "STOE_EVENTS_FILE=events.jsonl adapters/append-to-file" },
-            { "command": "STOE_EVENTS_FILE=/abs/e.jsonl adapters/append-to-file" },
+            { "command": "STOL_EVENTS_FILE=events.jsonl adapters/append-to-file" },
+            { "command": "STOL_EVENTS_FILE=/abs/e.jsonl adapters/append-to-file" },
             { "command": "notify" },
             { "url": "https://hook.example/" },
-            { "url": "http://ch:8123/?query=INSERT%20INTO%20stoe_events", "headers": {
+            { "url": "http://ch:8123/?query=INSERT%20INTO%20stol_events", "headers": {
                 "X-ClickHouse-User": "reader", "X-ClickHouse-Key": { "env": "KEY" } } }
         ] }"#,
     )
     .map_err(|error| error.to_string())?;
     let folder = Path::new("here");
     let base =
-        clickhouse_of("http://ch:8123/?query=INSERT%20INTO%20stoe_events").ok_or("no base")?;
+        clickhouse_of("http://ch:8123/?query=INSERT%20INTO%20stol_events").ok_or("no base")?;
     let lookup = |name: &str| match name {
-        READER_USER => Some("stoe_reader_a".to_string()),
+        READER_USER => Some("stol_reader_a".to_string()),
         READER_KEY => Some("rk".to_string()),
         _ => Some("k".to_string()),
     };
@@ -226,7 +226,7 @@ fn a_threading_says_where_its_events_are() -> Result<(), String> {
             Kept::ClickHouse {
                 base: Ok(base.clone()),
                 reader: Ok(Reader {
-                    user: "stoe_reader_a".to_string(),
+                    user: "stol_reader_a".to_string(),
                     key: "rk".to_string(),
                 }),
             },
@@ -255,14 +255,14 @@ fn a_threading_says_where_its_events_are() -> Result<(), String> {
 #[tokio::test]
 async fn decision_0031_point_2_the_dashboard_reads_an_address_from_its_variable()
 -> Result<(), String> {
-    let document = stoe_host::threading::Threading::from_json(
+    let document = stol_host::threading::Threading::from_json(
         r#"{ "adapters": [
             { "url": { "env": "CH_URL" }, "headers": { "X-ClickHouse-Key": { "env": "KEY" } } },
             { "url": { "env": "HOOK_URL" } }
         ] }"#,
     )
     .map_err(|error| error.to_string())?;
-    let address = "https://ch.example.com:8443/?query=INSERT%20INTO%20stoe_events";
+    let address = "https://ch.example.com:8443/?query=INSERT%20INTO%20stol_events";
     let lookup = |name: &str| match name {
         "CH_URL" => Some(address.to_string()),
         "HOOK_URL" => Some("https://hook.example.com/".to_string()),
@@ -331,7 +331,7 @@ async fn decision_0037_clickhouse_is_read_as_the_reader_two_variables_hold() {
     );
     let debug = format!("{both:?}");
     assert!(!debug.contains("CLICKHOUSE_READER_KEY-value"), "{debug}");
-    let base = clickhouse_of("http://127.0.0.1:1/?query=INSERT%20INTO%20stoe_events");
+    let base = clickhouse_of("http://127.0.0.1:1/?query=INSERT%20INTO%20stol_events");
     let unset = from_clickhouse(
         &reqwest::Client::new(),
         &base.ok_or("no base".to_string()),
@@ -349,12 +349,12 @@ async fn decision_0037_clickhouse_is_read_as_the_reader_two_variables_hold() {
 }
 
 /// Decision 0026, point 6, item 24.14. From the file, the newest events
-/// of the stoe's source first, at most [`RECENT`]; a line that is not an
+/// of the stol's source first, at most [`RECENT`]; a line that is not an
 /// event is passed over; a file longer than [`TAIL`] is read from its
 /// end, the line cut there passed over; a file that is not there is said.
 #[test]
 fn the_newest_events_are_read_from_the_end_of_the_file() -> Result<(), String> {
-    let path = std::env::temp_dir().join(format!("stoe-dash-unit-events-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("stol-dash-unit-events-{}", std::process::id()));
     let event = |n: usize, source: &str| {
         serde_json::json!({ "id": n.to_string(), "source": source, "type": "t",
             "time": format!("{n}"), "subject": "s", "data": { "to": "x", "exit": null } })
@@ -402,7 +402,7 @@ fn an_event_is_shaped_for_the_page() {
     );
 }
 
-/// Item 24.18. The dashboard draws every state, as `stoe graph` does: a dead
+/// Item 24.18. The dashboard draws every state, as `stol graph` does: a dead
 /// end reached only by `failed` has its box and its arrow, and the number
 /// held in it on a line of its own, as every other state has.
 #[test]

@@ -1,12 +1,12 @@
 // The shape of a threading: the file that deploys one weave
-// (decision 0022), as the stoe reads it today. A mirror of the reader,
+// (decision 0022), as the stol reads it today. A mirror of the reader,
 // crates/engine/src/host.rs (`Threading`), not a second authority.
 //
 //   cue vet -d '#Threading' cue/ examples/dev.json
 //
 // The reader reads `null` under an optional key as no key at all; this
 // schema refuses it. Write the key, or leave it out.
-package stoe
+package stol
 
 import (
 	"list"
@@ -18,9 +18,9 @@ import (
 	"$schema"?: string
 	// The weave, as a path.
 	weave?: string
-	// The port the stoe serves on.
+	// The port the stol serves on.
 	port?: int & >=0 & <=65535
-	// The address the stoe listens on; left out, loopback.
+	// The address the stol listens on; left out, loopback.
 	listen?: string
 	// Where the records are kept across a restart.
 	data?: string
@@ -78,15 +78,15 @@ import (
 })
 
 // The six kinds of event (crates/engine/src/event.rs, `Kind::type_name`).
-#EventType: "stoelzl.record.posted" | "stoelzl.record.refused" |
-	"stoelzl.record.moved" | "stoelzl.record.gone" |
-	"stoelzl.command.started" | "stoelzl.command.ended"
+#EventType: "stol.record.posted" | "stol.record.refused" |
+	"stol.record.moved" | "stol.record.gone" |
+	"stol.command.started" | "stol.command.ended"
 
 // #WeaveAndThreading is a weave and the threading that deploys it, read
 // together: cue/check puts them under `weave` and `threading`. Beside what
 // each says of itself, it says no to a leaf that no state's command names,
-// which the stoe accepts and never runs: most likely a typo. Not a rule of
-// the stoe; ask for it.
+// which the stol accepts and never runs: most likely a typo. Not a rule of
+// the stol; ask for it.
 #WeaveAndThreading: {
 	weave:     #Weave
 	threading: #Threading

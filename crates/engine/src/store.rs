@@ -1,16 +1,16 @@
-//! The store a stoe's records live in, as the engine sees it.
+//! The store a stol's records live in, as the engine sees it.
 //!
-//! **`STOE-step-record`.** The engine asks a store for four things: an ID
+//! **`STOL-step-record`.** The engine asks a store for four things: an ID
 //! to hold an arriving record under; a number for a command; the record a
 //! command's ending is about, found by that number; and the records whose
 //! wake time has passed.
-//! It never asks for every record, so a stoe with a great many parked
+//! It never asks for every record, so a stol with a great many parked
 //! records costs nothing to step. It saves each record it stepped with the
 //! time the record next needs looking at, and asks for the earliest wake
 //! time saved, which is what `step` returns. Nothing produced is kept
-//! (**`STOE-no-produce`**).
+//! (**`STOL-no-produce`**).
 //!
-//! Everything a stoe knows is in its store (decision 0012): a host that
+//! Everything a stol knows is in its store (decision 0012): a host that
 //! stops at any moment starts again from the store alone.
 //!
 //! [`MemoryStore`] is the store kept in memory. A host that needs its
@@ -23,12 +23,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::record::Held;
 
-/// What the engine needs of the place a stoe's records are kept.
+/// What the engine needs of the place a stol's records are kept.
 pub trait Store<R> {
     /// Why the store could not do what it was asked.
     type Error: std::error::Error;
 
-    /// **`STOE-arrival`.** A new ID to hold an arriving record under: one
+    /// **`STOL-arrival`.** A new ID to hold an arriving record under: one
     /// this store has never handed out before, also across a reopen. The
     /// ID is the store's (decision 0019, point 3): the engine never looks
     /// inside it.
@@ -38,8 +38,8 @@ pub trait Store<R> {
     /// When the store could not keep that the ID was handed out.
     fn id(&mut self) -> Result<String, Self::Error>;
 
-    /// **`STOE-exit`.** A new number for a command: one this store has
-    /// never handed out before, also across a reopen. The stoe hands it
+    /// **`STOL-exit`.** A new number for a command: one this store has
+    /// never handed out before, also across a reopen. The stol hands it
     /// out and reads it back; the host only passes it on.
     ///
     /// # Errors
@@ -47,7 +47,7 @@ pub trait Store<R> {
     /// When the store could not keep that the number was handed out.
     fn number(&mut self) -> Result<u64, Self::Error>;
 
-    /// **`STOE-exit`.** The held record whose [`Held::command`] is
+    /// **`STOL-exit`.** The held record whose [`Held::command`] is
     /// `number`, when one is: the record whose present stay started the
     /// command a host says has ended. None is a command whose record has
     /// left that stay, or is not held.
@@ -74,7 +74,7 @@ pub trait Store<R> {
     /// not stepped: the store holds it as it was.
     fn save(&mut self, held: Held<R>, wake: Option<u64>) -> Result<(), Self::Error>;
 
-    /// **`STOE-gone`.** The record held under `id` is no longer held: it
+    /// **`STOL-gone`.** The record held under `id` is no longer held: it
     /// has no wake time and its command's number finds nothing. Nothing of
     /// it is kept, also
     /// across a reopen. An `id` that is not held is not an error.
@@ -99,7 +99,7 @@ struct Kept<R> {
     wake: Option<u64>,
 }
 
-/// A stoe's records, kept in memory.
+/// A stol's records, kept in memory.
 ///
 /// The whole store reads and writes as JSON, times of entry and wake times
 /// included, so a host that stores it gets back what it stored.
@@ -121,7 +121,7 @@ pub struct MemoryStore<R> {
     /// by the command's number.
     #[serde(default)]
     commands: HashMap<u64, String>,
-    /// **`STOE-arrival`.** What a host keeps beside the records: each
+    /// **`STOL-arrival`.** What a host keeps beside the records: each
     /// post's `Idempotency-Key` it handed to `step`, with the ID its record
     /// was held under (R16). The engine never reads it.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
@@ -150,7 +150,7 @@ impl<R> MemoryStore<R> {
     }
 
     /// Hold `record` as it is, in `state`, which it entered at `since`, in
-    /// Unix milliseconds: a record the stoe starts with,
+    /// Unix milliseconds: a record the stol starts with,
     /// which did not arrive and so was not placed. It is due at once, so the
     /// first step looks at it. Replies with the ID the store handed out for
     /// it, as [`Store::id`] does.
@@ -192,14 +192,14 @@ impl<R> MemoryStore<R> {
         self.kept.is_empty()
     }
 
-    /// **`STOE-arrival`.** The ID the record of the post whose
+    /// **`STOL-arrival`.** The ID the record of the post whose
     /// `Idempotency-Key` is `key` was held under, when that key was kept.
     #[must_use]
     pub fn sent(&self, key: &str) -> Option<&str> {
         self.sent.get(key).map(String::as_str)
     }
 
-    /// **`STOE-arrival`.** Keep that the post whose `Idempotency-Key` is
+    /// **`STOL-arrival`.** Keep that the post whose `Idempotency-Key` is
     /// `key` was handed to `step`, and its record held under `held`.
     pub fn keep_sent(&mut self, key: impl Into<String>, held: impl Into<String>) {
         self.sent.insert(key.into(), held.into());

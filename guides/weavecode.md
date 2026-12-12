@@ -3,7 +3,7 @@
 Weavecode is the language a weave is written in: JSON. A weave is one
 file of it, data and not code: the states a record may be in, the ways
 out of each, and the one command a state may run. A weave's file ends in
-`.stoe.json`.
+`.stol.json`.
 
 ## An example
 
@@ -54,7 +54,7 @@ takes an issue in and checks that it follows a format:
 | `start` | the state a posted record is placed in. A post may name another, `POST /records?state=<state>`, and a state the weave does not have is refused |
 | `state` | the states, by name. Each may have one command and its ways out |
 | `event` | `{ "fields": ["repo", "issue"] }` names fields of the record that every event about it carries, as `data.record` |
-| `$schema` | the address of the JSON Schema, for an editor; a stoe does not read it |
+| `$schema` | the address of the JSON Schema, for an editor; a stol does not read it |
 
 ## A state's command
 
@@ -68,7 +68,7 @@ handed the record on its standard input.
 | `query` | brings back JSON the ways out after it may read, as `{ "query": … }` |
 
 Where the command itself is found is the threading's business:
-[running a stoe](running-a-stoe.md#where-a-command-is-found).
+[running a stol](running-a-stol.md#where-a-command-is-found).
 
 ## The ways out
 
@@ -95,15 +95,15 @@ fields too.
 
 ## Checking and drawing a weave
 
-`stoe` says what a weave does, and touches no clock and no network doing
+`stol` says what a weave does, and touches no clock and no network doing
 it:
 
-- `stoe check <weave>` prints every fault, `file:line:column: message`,
+- `stol check <weave>` prints every fault, `file:line:column: message`,
   then each warning. `--json` prints them as data; `--host <threading>`
   also says each command the host would not find.
-- `stoe graph <weave>` draws every state and every way out, as Mermaid, or
+- `stol graph <weave>` draws every state and every way out, as Mermaid, or
   with `--format dot` or `--format svg`.
-- `stoe lsp` is a language server: an editor gets the faults as a weave is
+- `stol lsp` is a language server: an editor gets the faults as a weave is
   typed, goes to a state, renames one, and shows on hover what it does.
 
 [`schema/`](../schema) holds a JSON Schema for a weave and for a

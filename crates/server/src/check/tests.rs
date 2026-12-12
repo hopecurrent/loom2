@@ -1,10 +1,10 @@
-//! `stoe check` called in this process, handed its reader and writers.
+//! `stol check` called in this process, handed its reader and writers.
 
 use super::*;
 
 /// The dev example, by the path of its file from this crate's directory,
 /// where a test runs.
-const DEV: &str = "../../examples/weaves/dev.stoe.json";
+const DEV: &str = "../../examples/weaves/dev.stol.json";
 
 /// What `check` printed to stdout and stderr, and the status it returned.
 fn checked(weave: &str, stdin: &str) -> (u8, String, String) {
@@ -46,5 +46,5 @@ fn check_0026_a_weave_that_cannot_be_read_is_status_2() {
     let (status, out, err) = checked("no/such/weave.json", "");
 
     assert_eq!((status, out.as_str()), (2, ""));
-    assert!(err.starts_with("stoe: no/such/weave.json: "), "{err}");
+    assert!(err.starts_with("stol: no/such/weave.json: "), "{err}");
 }

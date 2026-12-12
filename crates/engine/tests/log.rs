@@ -1,14 +1,14 @@
 //! A record keeps its log (decisions 0024 and 0025, points 5 to 8): one
 //! entry for every move, in order, being placed the first, kept beside the
-//! record. How a host serves it is `stoe-host`'s (its `tests/log.rs`).
+//! record. How a host serves it is `stol-host`'s (its `tests/log.rs`).
 
 use serde_json::{Value, json};
-use stoe_core::{Exited, Transition};
-use stoe_engine::construct::{Stoe, StoeParts};
-use stoe_engine::define::Weave;
-use stoe_engine::record::Entry;
-use stoe_engine::step::{CUT, Ending, kept_end};
-use stoe_engine::{Arrival, Command, Ended, Engine, Line, MemoryStore, Reason, Verb};
+use stol_core::{Exited, Transition};
+use stol_engine::construct::{Stol, StolParts};
+use stol_engine::define::Weave;
+use stol_engine::record::Entry;
+use stol_engine::step::{CUT, Ending, kept_end};
+use stol_engine::{Arrival, Command, Ended, Engine, Line, MemoryStore, Reason, Verb};
 
 type MemoryEngine = Engine<Value, MemoryStore<Value>>;
 
@@ -24,7 +24,7 @@ fn checking(line: Line) -> Result<MemoryEngine, String> {
 /// As [`checking`], with only the ways out of `checking` in `ways`.
 #[rustfmt::skip]
 fn checking_by(line: Line, ways: &[(Exited, &str)]) -> Result<MemoryEngine, String> {
-    let mut parts: StoeParts<Value> = Weave::new()
+    let mut parts: StolParts<Value> = Weave::new()
         .start("queued")
         .state("queued")
             .go("checking")
@@ -41,8 +41,8 @@ fn checking_by(line: Line, ways: &[(Exited, &str)]) -> Result<MemoryEngine, Stri
     for (exited, to) in ways {
         parts.table.push(after(*exited, to));
     }
-    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    Ok(Engine::new(stoe, MemoryStore::new()))
+    let stol = Stol::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    Ok(Engine::new(stol, MemoryStore::new()))
 }
 
 /// A way out of `checking` to `to` after its command ended as `exited`.
@@ -199,7 +199,7 @@ fn a_command_killed_at_its_limit_is_timed_out_in_the_log() -> Result<(), String>
     let reason = |engine: &MemoryEngine| log(engine).get(2).map(|entry| entry.reason);
     assert_eq!(reason(&failed), Some(Reason::TimedOut));
     assert_eq!(reason(&passed), Some(Reason::Completed));
-    let said = |moved: &[stoe_engine::step::Moved]| moved.first().map(|moved| moved.reason);
+    let said = |moved: &[stol_engine::step::Moved]| moved.first().map(|moved| moved.reason);
     assert_eq!(said(&failed_moved), Some(Reason::TimedOut));
     assert_eq!(said(&passed_moved), Some(Reason::Completed));
     Ok(())

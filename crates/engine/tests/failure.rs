@@ -1,6 +1,6 @@
 //! A store that fails is a local failure.
 
-use stoe_engine::failure::{FailureKind, StoreError};
+use stol_engine::failure::{FailureKind, StoreError};
 
 /// A poisoned store is local: the pass aborts and
 /// the transition is not committed.

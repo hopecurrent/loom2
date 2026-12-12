@@ -1,9 +1,9 @@
 #!/bin/sh
-# stoe-command — run one command in a container.
+# stol-command — run one command in a container.
 #
 # A host on a Worker has no shell, so it runs each command in a container
 # that exists only while the command runs. This is what that container
-# runs, and all an image needs of stoe. It is the ENTRYPOINT of the base
+# runs, and all an image needs of stol. It is the ENTRYPOINT of the base
 # image (containers/command/Dockerfile), which your image starts from.
 #
 # The contract with the command is the native host's, unchanged. It is run
@@ -29,7 +29,7 @@
 # ended is sent back to it. The host is reached at an address that exists
 # only inside this container.
 #
-# env     STOE_COMMAND_AT  The address the host is reached at.
+# env     STOL_COMMAND_AT  The address the host is reached at.
 #
 # exit    0 when the host was told how the command ended, whatever its own
 #         status was. 1 when the host could not be asked or told.
@@ -37,8 +37,8 @@
 # needs   sh, curl
 set -u
 
-at=${STOE_COMMAND_AT:-}
-[ -n "$at" ] || { echo "STOE_COMMAND_AT is not set: there is no host to ask" >&2; exit 1; }
+at=${STOL_COMMAND_AT:-}
+[ -n "$at" ] || { echo "STOL_COMMAND_AT is not set: there is no host to ask" >&2; exit 1; }
 
 # What leaves the container over HTTPS is replied to by a certificate
 # authority made for this container, put here when the container starts.
@@ -49,7 +49,7 @@ if [ -f "$ca" ]; then
         NODE_EXTRA_CA_CERTS="$ca" REQUESTS_CA_BUNDLE="$ca"
 fi
 
-kept=$(mktemp -d "${TMPDIR:-/tmp}/stoe-command.XXXXXX") || exit 1
+kept=$(mktemp -d "${TMPDIR:-/tmp}/stol-command.XXXXXX") || exit 1
 # Ask the host for $1, and keep what it says in the file $2.
 ask() { curl --fail --silent --show-error --max-time 60 --retry 3 "$at$1" --output "$kept/$2"; }
 # What the file $1 holds, to the last byte: a trailing newline is kept.

@@ -7,7 +7,7 @@
 //! server and a dashboard all draw the same thing. A weave with a fault
 //! is not drawn, and its faults are the ones [`refused`] finds, as
 //! `check`'s are; one without is read from the [`Weave`] alone, and no
-//! stoe is built to draw it (decision 0034, point 4).
+//! stol is built to draw it (decision 0034, point 4).
 //!
 //! - The start has an edge from `[*]`, and each state with no way out an
 //!   edge to `[*]`.
@@ -42,10 +42,10 @@
 use std::fmt::Write as _;
 
 use serde_json::Value;
-use stoe_core::{Exited, Expr, Op};
+use stol_core::{Exited, Expr, Op};
 
-use stoe_engine::construct::{ConstructionError, Line, Verb};
-use stoe_engine::define::{Weave, write_duration};
+use stol_engine::construct::{ConstructionError, Line, Verb};
+use stol_engine::define::{Weave, write_duration};
 
 use crate::check::refused;
 

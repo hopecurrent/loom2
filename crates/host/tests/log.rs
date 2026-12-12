@@ -2,13 +2,13 @@
 //! and 8): with the record at `GET /records/{id}`, and not at `GET /held`.
 
 use serde_json::{Value, json};
-use stoe_core::{Exited, Transition};
-use stoe_engine::construct::{Stoe, StoeParts};
-use stoe_engine::define::Weave;
-use stoe_engine::record::Entry;
-use stoe_engine::step::Ending;
-use stoe_engine::{Arrival, Command, Ended, Engine, Line, MemoryStore, Verb};
-use stoe_host::serve::{self, Reply, WithLog};
+use stol_core::{Exited, Transition};
+use stol_engine::construct::{Stol, StolParts};
+use stol_engine::define::Weave;
+use stol_engine::record::Entry;
+use stol_engine::step::Ending;
+use stol_engine::{Arrival, Command, Ended, Engine, Line, MemoryStore, Verb};
+use stol_host::serve::{self, Reply, WithLog};
 
 type MemoryEngine = Engine<Value, MemoryStore<Value>>;
 
@@ -24,7 +24,7 @@ fn checking(line: Line) -> Result<MemoryEngine, String> {
 /// As [`checking`], with only the ways out of `checking` in `ways`.
 #[rustfmt::skip]
 fn checking_by(line: Line, ways: &[(Exited, &str)]) -> Result<MemoryEngine, String> {
-    let mut parts: StoeParts<Value> = Weave::new()
+    let mut parts: StolParts<Value> = Weave::new()
         .start("queued")
         .state("queued")
             .go("checking")
@@ -41,8 +41,8 @@ fn checking_by(line: Line, ways: &[(Exited, &str)]) -> Result<MemoryEngine, Stri
     for (exited, to) in ways {
         parts.table.push(after(*exited, to));
     }
-    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    Ok(Engine::new(stoe, MemoryStore::new()))
+    let stol = Stol::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    Ok(Engine::new(stol, MemoryStore::new()))
 }
 
 /// A way out of `checking` to `to` after its command ended as `exited`.

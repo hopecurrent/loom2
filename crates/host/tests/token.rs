@@ -5,7 +5,7 @@
 //! The spec has no requirement id for the token yet: these tests cite
 //! decision 0025, point 9.
 
-use stoe_host::threading::{CHALLENGE, FromEnv, OPEN_PATH, Threading, Token, allows};
+use stol_host::threading::{CHALLENGE, FromEnv, OPEN_PATH, Threading, Token, allows};
 
 /// The token `secret`, which is not empty.
 fn token(secret: &str) -> Result<Token, String> {
@@ -68,27 +68,27 @@ fn token_set_leaves_get_health_open() -> Result<(), String> {
 /// token is never written out.
 #[test]
 fn token_is_read_from_the_variable_the_threading_names() -> Result<(), String> {
-    let document = Threading::from_json(r#"{ "token": { "env": "STOE_TOKEN" } }"#)
+    let document = Threading::from_json(r#"{ "token": { "env": "STOL_TOKEN" } }"#)
         .map_err(|error| error.to_string())?;
     let named = document.token.clone().ok_or("no token named")?;
     assert_eq!(
         named,
         FromEnv {
-            env: "STOE_TOKEN".to_string()
+            env: "STOL_TOKEN".to_string()
         }
     );
 
-    let read = named.read(|name| (name == "STOE_TOKEN").then(|| "s3cret".to_string()))?;
+    let read = named.read(|name| (name == "STOL_TOKEN").then(|| "s3cret".to_string()))?;
     assert_eq!(read, token("s3cret")?);
     assert_eq!(format!("{read:?}"), "Token(..)");
 
     let unset = named.read(|_| None).err().unwrap_or_default();
-    assert!(unset.contains("STOE_TOKEN is not set"), "{unset}");
+    assert!(unset.contains("STOL_TOKEN is not set"), "{unset}");
     let empty = named
         .read(|_| Some(String::new()))
         .err()
         .unwrap_or_default();
-    assert!(empty.contains("STOE_TOKEN"), "{empty}");
+    assert!(empty.contains("STOL_TOKEN"), "{empty}");
     assert_eq!(Token::new(""), None);
 
     // A token written in the threading itself is not one.

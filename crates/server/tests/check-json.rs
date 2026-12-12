@@ -1,4 +1,4 @@
-//! `stoe check --json <weave>`, run as a process (decision 0026, point 2;
+//! `stol check --json <weave>`, run as a process (decision 0026, point 2;
 //! plan item 24.2).
 //!
 //! It prints one JSON object whatever it finds, `{"weave", "faults"}`,
@@ -16,11 +16,11 @@ use serde_json::{Value, json};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, by its path from this crate's directory.
-const DEV: &str = "../../examples/weaves/dev.stoe.json";
+const DEV: &str = "../../examples/weaves/dev.stol.json";
 
-/// `stoe check --json <weave>`, with `stdin` handed to it.
+/// `stol check --json <weave>`, with `stdin` handed to it.
 fn check(weave: &str, stdin: &str) -> std::io::Result<Output> {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_stoe"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_stol"))
         .args(["check", "--json", weave])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -192,7 +192,7 @@ fn check_0026_json_carries_the_warnings() -> TestResult {
                 "column": 62,
                 "path": "/state/a/move/0",
                 "code": "unwritten-state",
-                "message": "state \"a\": the way out to \"b\" goes to a state the weave does not write under \"state\"; the stoe makes it a state with no way out",
+                "message": "state \"a\": the way out to \"b\" goes to a state the weave does not write under \"state\"; the stol makes it a state with no way out",
             }],
         })
     );

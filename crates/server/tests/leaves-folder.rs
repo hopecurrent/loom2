@@ -1,11 +1,11 @@
-//! Where a state's command comes from (decision 0017), when the stoe is
+//! Where a state's command comes from (decision 0017), when the stol is
 //! started as a user starts it: from a weave's file.
 //!
-//! **`STOE-command`** / **`STOE-host`.** The host finds the command for a
+//! **`STOL-command`** / **`STOL-host`.** The host finds the command for a
 //! state's line in three places, the first that has one: the
 //! threading's leaf of that name, the file `leaves/<line>` beside the
 //! weave's file, never beside the threading, and the line itself.
-//! A weave alone is enough to start a stoe: a posted record is placed
+//! A weave alone is enough to start a stol: a posted record is placed
 //! at its start.
 
 use std::error::Error;
@@ -14,10 +14,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use stoe_host::AsItStands;
-use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::stoe::RunningStoe;
-use stoe_server::threading::{self, Threading};
+use stol_host::AsItStands;
+use stol_server::http::{HELD_PATH, RECORDS_PATH};
+use stol_server::stol::RunningStol;
+use stol_server::threading::{self, Threading};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -45,7 +45,7 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> std::io::Result<Self> {
-        let dir = format!("stoe-leaves-{}-{name}", std::process::id());
+        let dir = format!("stol-leaves-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(dir);
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(path.join("leaves"))?;
@@ -75,19 +75,19 @@ impl Drop for Folder {
 }
 
 /// Start what `document` says, on localhost, as a host told it from a
-/// file in `folder`; or, with no document, the weave `stoe` alone.
-async fn start(document: Option<&Value>, stoe: &Path) -> Result<RunningStoe, Failure> {
+/// file in `folder`; or, with no document, the weave `stol` alone.
+async fn start(document: Option<&Value>, stol: &Path) -> Result<RunningStol, Failure> {
     let document = match document {
         Some(document) => Threading::from_json(&document.to_string())?,
         None => Threading::default(),
     };
     let mut document = document;
-    document.weave = Some(stoe.to_string_lossy().into_owned());
+    document.weave = Some(stol.to_string_lossy().into_owned());
     document.port = Some(0);
     Ok(threading::settle(document)?.start().await?)
 }
 
-/// Post a question to the stoe at `url`, and wait until it has left
+/// Post a question to the stol at `url`, and wait until it has left
 /// `checking`: the state it is in then.
 async fn asked(url: &str) -> Result<String, Failure> {
     let client = reqwest::Client::new();
@@ -118,19 +118,19 @@ async fn asked(url: &str) -> Result<String, Failure> {
     Err("the question never left checking".into())
 }
 
-/// **`STOE-host`** / **`STOE-command`.** A weave alone starts a stoe,
+/// **`STOL-host`** / **`STOL-command`.** A weave alone starts a stol,
 /// with no threading: what is posted is placed at its start, and the
 /// command for its line is the file beside it, which exits with status 0:
-/// it passed, and the question is `green`. With no such file, the stoe
+/// it passed, and the question is `green`. With no such file, the stol
 /// does not start: the command is missing.
 #[tokio::test]
-async fn stoe_host_a_weave_alone_runs_with_its_leaves_folder() -> TestResult {
+async fn stol_host_a_weave_alone_runs_with_its_leaves_folder() -> TestResult {
     let folder = Folder::new("alone")?;
     folder.leaf("check", "cat > /dev/null; exit 0")?;
     let bare = folder.holding("bare.json", &checker().to_string())?;
-    let stoe = start(None, &bare).await?;
-    assert_eq!(asked(stoe.base_url()).await?, "green");
-    stoe.shutdown().await;
+    let stol = start(None, &bare).await?;
+    assert_eq!(asked(stol.base_url()).await?, "green");
+    stol.shutdown().await;
 
     let empty = Folder::new("empty")?;
     let bare = empty.holding("bare.json", &checker().to_string())?;
@@ -138,24 +138,24 @@ async fn stoe_host_a_weave_alone_runs_with_its_leaves_folder() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-command`.** A leaf in the threading that writes only a
-/// `limit` for a line names no command: the stoe starts, and the command is
+/// **`STOL-command`.** A leaf in the threading that writes only a
+/// `limit` for a line names no command: the stol starts, and the command is
 /// found as if the leaf were not there, the file beside the weave;
 /// the leaf's limit stands. Here the file sleeps past the limit, and is
-/// killed: the question is `red`. With no file, the stoe does not start:
+/// killed: the question is `red`. With no file, the stol does not start:
 /// the limit names no command.
 #[tokio::test]
-async fn stoe_command_a_leaf_with_only_a_limit_keeps_its_limit() -> TestResult {
+async fn stol_command_a_leaf_with_only_a_limit_keeps_its_limit() -> TestResult {
     let limited = json!({ "leaves": { "check": { "limit": "200ms" } } });
 
     let folder = Folder::new("limited")?;
     folder.leaf("check", "sleep 30")?;
     let bare = folder.holding("bare.json", &checker().to_string())?;
     let started = std::time::Instant::now();
-    let stoe = start(Some(&limited), &bare).await?;
-    assert_eq!(asked(stoe.base_url()).await?, "red");
+    let stol = start(Some(&limited), &bare).await?;
+    assert_eq!(asked(stol.base_url()).await?, "red");
     assert!(started.elapsed() < Duration::from_secs(20));
-    stoe.shutdown().await;
+    stol.shutdown().await;
 
     let empty = Folder::new("limited-alone")?;
     let bare = empty.holding("bare.json", &checker().to_string())?;
@@ -163,12 +163,12 @@ async fn stoe_command_a_leaf_with_only_a_limit_keeps_its_limit() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-command`.** Every weave is a file, so its `leaves/` folder
+/// **`STOL-command`.** Every weave is a file, so its `leaves/` folder
 /// is beside that file, and the one beside the threading is not looked
 /// in. The `check` beside the weave passes, though the
 /// threading's folder has a `leaves/check` that fails.
 #[tokio::test]
-async fn stoe_command_weave_finds_its_folder_beside_its_file_not_the_threading() -> TestResult {
+async fn stol_command_weave_finds_its_folder_beside_its_file_not_the_threading() -> TestResult {
     let defined = Folder::new("defined")?;
     defined.leaf("check", "exit 0")?;
     let weave = defined.holding("weave.json", &checker().to_string())?;
@@ -178,14 +178,14 @@ async fn stoe_command_weave_finds_its_folder_beside_its_file_not_the_threading()
     let document = hosting.holding("host.json", &said.to_string())?;
 
     let host = threading::settle(threading::read(&document)?)?;
-    let stoe = host.start().await?;
+    let stol = host.start().await?;
 
-    assert_eq!(asked(stoe.base_url()).await?, "green");
-    stoe.shutdown().await;
+    assert_eq!(asked(stol.base_url()).await?, "green");
+    stol.shutdown().await;
     Ok(())
 }
 
-/// Why a stoe whose weave `weave` writes, in `folder`, with
+/// Why a stol whose weave `weave` writes, in `folder`, with
 /// `document` as its threading, was not started; empty when it
 /// started.
 async fn refusal(folder: &Folder, document: Option<&Value>, weave: &Value) -> String {
@@ -193,8 +193,8 @@ async fn refusal(folder: &Folder, document: Option<&Value>, weave: &Value) -> St
         return "the weave could not be written".to_string();
     };
     match start(document, &file).await {
-        Ok(stoe) => {
-            stoe.shutdown().await;
+        Ok(stol) => {
+            stol.shutdown().await;
             String::new()
         }
         Err(error) => error.to_string(),
@@ -208,13 +208,13 @@ fn checking(command: &Value) -> Value {
     weave
 }
 
-/// **`STOE-command`** (decision 0025, item 23.8). At start the host finds
+/// **`STOL-command`** (decision 0025, item 23.8). At start the host finds
 /// what each command the weave names would run: the threading's
 /// leaf, then the `leaves` folder. A name in neither is missing, and the
-/// stoe does not start: the error names the state, the command and the
+/// stol does not start: the error names the state, the command and the
 /// path looked at.
 #[tokio::test]
-async fn stoe_command_a_missing_command_refuses_the_start() -> TestResult {
+async fn stol_command_a_missing_command_refuses_the_start() -> TestResult {
     let folder = Folder::new("missing")?;
     let error = refusal(&folder, None, &checker()).await;
     let looked = folder.0.join("leaves").join("check");
@@ -229,11 +229,11 @@ async fn stoe_command_a_missing_command_refuses_the_start() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-command`** (decision 0025, item 23.8). A command that resolves
+/// **`STOL-command`** (decision 0025, item 23.8). A command that resolves
 /// to a file that cannot be run, one that is not executable or is not a
 /// file, refuses the start, and the error says which.
 #[tokio::test]
-async fn stoe_command_a_file_that_cannot_be_run_refuses_the_start() -> TestResult {
+async fn stol_command_a_file_that_cannot_be_run_refuses_the_start() -> TestResult {
     let folder = Folder::new("unrunnable")?;
     folder.holding("leaves/check", "#!/bin/sh\nexit 0\n")?;
     let error = refusal(&folder, None, &checker()).await;
@@ -247,12 +247,12 @@ async fn stoe_command_a_file_that_cannot_be_run_refuses_the_start() -> TestResul
     Ok(())
 }
 
-/// **`STOE-command`** (decision 0025, item 23.8). A list whose first item
+/// **`STOL-command`** (decision 0025, item 23.8). A list whose first item
 /// is a path runs that file: when it is not there, the start is refused,
 /// and the error names the path. When it is there and can be run, the
-/// stoe starts.
+/// stol starts.
 #[tokio::test]
-async fn stoe_command_a_list_naming_a_missing_path_refuses_the_start() -> TestResult {
+async fn stol_command_a_list_naming_a_missing_path_refuses_the_start() -> TestResult {
     let folder = Folder::new("list-path")?;
     let path = folder.0.join("bin").join("check");
     let list = json!([path.to_string_lossy(), "--strict"]);
@@ -269,12 +269,12 @@ async fn stoe_command_a_list_naming_a_missing_path_refuses_the_start() -> TestRe
     Ok(())
 }
 
-/// **`STOE-command`** (decision 0025, item 23.8). A command line run by
+/// **`STOL-command`** (decision 0025, item 23.8). A command line run by
 /// `sh -c` is not checked: the threading's command for a name, and a
 /// line that is not a name, start whatever they say, and a name the
 /// threading gives a command for is not looked for in the folder.
 #[tokio::test]
-async fn stoe_command_a_line_run_by_sh_is_not_checked() -> TestResult {
+async fn stol_command_a_line_run_by_sh_is_not_checked() -> TestResult {
     let folder = Folder::new("unchecked")?;
     let named = json!({ "leaves": { "check": { "command": "./no/such/check" } } });
     assert_eq!(refusal(&folder, Some(&named), &checker()).await, "");

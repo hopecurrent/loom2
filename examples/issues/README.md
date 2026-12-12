@@ -9,7 +9,7 @@ there, `labels`, an array of strings. `validate` is a small sh script in
 `leaves/` that checks the issue with `jq`, says on stderr every rule it
 breaks, and leaves the issue as it was posted.
 
-- `issues.stoe.json` — the weave.
+- `issues.stol.json` — the weave.
 - `threading.json` — the laptop host's threading: the weave, the port,
   and the image `validate` runs in. It names no leaf: the host finds
   `validate` in `leaves/`, beside the weave.
@@ -20,31 +20,31 @@ breaks, and leaves the issue as it was posted.
   installed on the machine but Docker.
 - `threading.fly.json` and `fly.toml` — the same weave on Fly.io, in one
   image with the host (`containers/host/Dockerfile`), its journal on a
-  volume at `/data` and its token the secret `STOE_TOKEN`.
+  volume at `/data` and its token the secret `STOL_TOKEN`.
 
 Build the image once, and again when `leaves/validate` or the
 `Dockerfile` changes, from the root of the repository:
 
 ```sh
 scripts/build-command-image
-docker build -t stoe-issues:local examples/issues
+docker build -t stol-issues:local examples/issues
 ```
 
 Both are built for the machine's own platform, so nothing is emulated and
 Docker prints no platform warning in a command's stderr. Fly.io and
 Cloudflare run linux/amd64: that image is built where amd64 is native, in
-a pipeline (`STOE_PLATFORM=linux/amd64 scripts/build-command-image`, then
+a pipeline (`STOL_PLATFORM=linux/amd64 scripts/build-command-image`, then
 `docker build --platform linux/amd64 …`).
 
 Then, from the root:
 
 ```sh
-cargo run --bin stoe -- --host examples/issues/threading.json
+cargo run --bin stol -- --host examples/issues/threading.json
 ```
 
-Because the threading names `"image": "stoe-issues:local"`, the host runs
+Because the threading names `"image": "stol-issues:local"`, the host runs
 each command in a new container of it, `docker run --rm -i --name
-stoe-<pid>-<number> --entrypoint "" stoe-issues:local sh -c 'leaves/validate'`,
+stol-<pid>-<number> --entrypoint "" stol-issues:local sh -c 'leaves/validate'`,
 the issue on its stdin. A command past its limit, or still running when
 the host stops, has its container killed with `docker kill`.
 
@@ -73,7 +73,7 @@ issue beside its state:
 The host prints what `validate` said of the second issue on its own stderr:
 
 ```text
-stoe: command 2: title: empty
+stol: command 2: title: empty
 body: missing
 labels: not an array
 ```
@@ -98,14 +98,14 @@ held under is answered 404, `{"error":"no record is held under \"7\""}`.
 ## On Fly.io
 
 `scripts/test-fly-image` builds the image for the machine's own platform
-(`STOE_PLATFORM` names another) and runs it as
-Fly.io would, with a volume at `/data` and `STOE_TOKEN` set: it needs
+(`STOL_PLATFORM` names another) and runs it as
+Fly.io would, with a volume at `/data` and `STOL_TOKEN` set: it needs
 Docker and no Fly.io account.
 
 ## Deploying
 
 `scripts/deploy` deploys this directory, and asks the place's
-`GET /health` until it serves this `issues.stoe.json`. The directory holds both
+`GET /health` until it serves this `issues.stol.json`. The directory holds both
 `fly.toml` and `wrangler.jsonc`, so it is told which:
 
 ```sh
@@ -116,11 +116,11 @@ scripts/deploy examples/issues cloudflare
 Nothing names an app, an address or a secret: each is a variable, and one
 not set stops the script, naming it, before anything runs. Fly.io reads
 `FLY_API_TOKEN`, `FLY_APP` (the app; `fly.toml` names none) and
-`STOE_IMAGE` (the host image, `containers/host/Dockerfile` on this
+`STOL_IMAGE` (the host image, `containers/host/Dockerfile` on this
 weave's image, built for linux/amd64 where that is native and pushed where
-Fly.io pulls it); the app is created once, with its volume `stoe_data`
-and the secret `STOE_TOKEN`. Cloudflare reads `CLOUDFLARE_API_TOKEN`,
-`CLOUDFLARE_ACCOUNT_ID` and `STOE_ENDPOINT` (the Worker's address), wants
-`STOE_TOKEN` as the Worker's secret, and runs only on an amd64 machine,
+Fly.io pulls it); the app is created once, with its volume `stol_data`
+and the secret `STOL_TOKEN`. Cloudflare reads `CLOUDFLARE_API_TOKEN`,
+`CLOUDFLARE_ACCOUNT_ID` and `STOL_ENDPOINT` (the Worker's address), wants
+`STOL_TOKEN` as the Worker's secret, and runs only on an amd64 machine,
 since wrangler builds the container image for it. `--dry-run` checks the
 same and prints each command without running it.

@@ -1,7 +1,7 @@
 //! The laptop delivers each event the host says to its adapters (decision
 //! 0025, points 1 and 2; decision 0035, point 2, "deliver").
 //!
-//! A threading lists adapters ([`stoe_host::threading::Adapter`]). The host
+//! A threading lists adapters ([`stol_host::threading::Adapter`]). The host
 //! writes each event as a CloudEvent and says which adapters take it
 //! ([`Delivery`]); here each is handed to those adapters:
 //!
@@ -18,14 +18,14 @@
 //! [`SEND_LIMIT`]. An adapter that fails, is slow, hangs or is not there
 //! stops nothing and moves no record: each failure, and each event dropped
 //! because its queue is full, is one line on stderr. No event is kept: what
-//! is in a queue when the stoe stops is lost.
+//! is in a queue when the stol stops is lost.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use stoe_host::event::CONTENT_TYPE;
-use stoe_host::host::Delivery;
-use stoe_host::threading::{AdapterTo, Settled};
+use stol_host::event::CONTENT_TYPE;
+use stol_host::host::Delivery;
+use stol_host::threading::{AdapterTo, Settled};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
@@ -53,7 +53,7 @@ pub struct Events {
 
 impl Events {
     /// Deliver events to each of `adapters`, each drained by a task of its
-    /// own until `stopped` says stop. Replies with the tasks, for the stoe to
+    /// own until `stopped` says stop. Replies with the tasks, for the stol to
     /// wait for when it stops.
     pub fn start(
         adapters: Vec<Settled>,
@@ -82,7 +82,7 @@ impl Events {
                 queue.sender.try_send(Arc::clone(&body))
             {
                 eprintln!(
-                    "stoe: adapter {}: its queue is full, and an event {} is dropped",
+                    "stol: adapter {}: its queue is full, and an event {} is dropped",
                     queue.label,
                     delivery.event.kind.type_name()
                 );
@@ -129,7 +129,7 @@ async fn drain(
                 },
                 // Only a system with no TLS roots to load comes here.
                 Err(error) => {
-                    eprintln!("stoe: adapter {name}: no event can be posted: {error}");
+                    eprintln!("stol: adapter {name}: no event can be posted: {error}");
                     return;
                 }
             }
@@ -147,7 +147,7 @@ async fn drain(
         match sent {
             None => break,
             Some(Ok(())) => {}
-            Some(Err(why)) => eprintln!("stoe: adapter {name}: an event was not sent: {why}"),
+            Some(Err(why)) => eprintln!("stol: adapter {name}: an event was not sent: {why}"),
         }
     }
 }

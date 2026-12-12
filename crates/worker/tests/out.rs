@@ -5,9 +5,9 @@
 //! lookup of secrets, so every case is here. The secrets are stand-ins, and
 //! no message may hold one.
 
-use stoe_worker::out::{Onward, WayOut, onward, ways_out, withheld};
+use stol_worker::out::{Onward, WayOut, onward, ways_out, withheld};
 
-const WAYS: &str = r#"[{ "at": "http://memory.stoe.internal",
+const WAYS: &str = r#"[{ "at": "http://memory.stol.internal",
     "to": "CLICKHOUSE_LOOM_URL", "bearer": "CLICKHOUSE_LOOM_TOKEN" }]"#;
 
 const ADDRESS: &str = "https://memory.example.com/";
@@ -43,7 +43,7 @@ fn holds_no_secret(said: &str) {
 fn a_request_to_at_goes_on_with_the_key() {
     let gone = onward(
         WAYS,
-        "http://memory.stoe.internal/v1/health?deep=1&x=A",
+        "http://memory.stol.internal/v1/health?deep=1&x=A",
         both,
     );
     assert_eq!(
@@ -56,15 +56,15 @@ fn a_request_to_at_goes_on_with_the_key() {
     // The bare origin, a query alone, and an origin written in capitals.
     let url = |asked| onward(WAYS, asked, both).map(|onward| onward.url);
     assert_eq!(
-        url("http://memory.stoe.internal"),
+        url("http://memory.stol.internal"),
         Ok("https://memory.example.com/".to_string())
     );
     assert_eq!(
-        url("http://memory.stoe.internal?q=1"),
+        url("http://memory.stol.internal?q=1"),
         Ok("https://memory.example.com/?q=1".to_string())
     );
     assert_eq!(
-        url("HTTP://Memory.stoe.Internal/Path"),
+        url("HTTP://Memory.stol.Internal/Path"),
         Ok("https://memory.example.com/Path".to_string())
     );
     // An address with a path of its own keeps it; spaces around a secret
@@ -74,7 +74,7 @@ fn a_request_to_at_goes_on_with_the_key() {
         other => both(other),
     };
     assert_eq!(
-        onward(WAYS, "http://memory.stoe.internal/v1/m", under).map(|onward| onward.url),
+        onward(WAYS, "http://memory.stol.internal/v1/m", under).map(|onward| onward.url),
         Ok("https://example.com/memory/v1/m".to_string())
     );
 }
@@ -85,10 +85,10 @@ fn a_request_to_at_goes_on_with_the_key() {
 #[test]
 fn another_origin_is_not_a_way_out() {
     for asked in [
-        "http://other.stoe.internal/v1/health",
-        "https://memory.stoe.internal/v1/health",
-        "http://memory.stoe.internal.example.com/",
-        "http://memory.stoe.internal:8123/",
+        "http://other.stol.internal/v1/health",
+        "https://memory.stol.internal/v1/health",
+        "http://memory.stol.internal.example.com/",
+        "http://memory.stol.internal:8123/",
         "https://memory.example.com/v1/health",
     ] {
         let refusal = onward(WAYS, asked, both).err();
@@ -104,7 +104,7 @@ fn another_origin_is_not_a_way_out() {
     }
     for nothing in ["", "  ", "[]"] {
         assert_eq!(ways_out(nothing), Ok(Vec::new()));
-        let refusal = onward(nothing, "http://memory.stoe.internal/", both).err();
+        let refusal = onward(nothing, "http://memory.stol.internal/", both).err();
         assert_eq!(refusal.map(|refusal| refusal.status), Some(403));
     }
 }
@@ -113,7 +113,7 @@ fn another_origin_is_not_a_way_out() {
 /// with 502, and says the secret by its name.
 #[test]
 fn a_secret_not_set_is_said_by_its_name() {
-    let asked = "http://memory.stoe.internal/v1/health";
+    let asked = "http://memory.stol.internal/v1/health";
     let refusal = onward(WAYS, asked, none).err();
     assert_eq!(refusal.as_ref().map(|refusal| refusal.status), Some(502));
     let reason = refusal.map(|refusal| refusal.reason).unwrap_or_default();
@@ -199,11 +199,11 @@ fn ways_out_that_cannot_be_read_says_what_is_wrong() {
 
     // Read, an origin is lower case with no trailing slash.
     let read =
-        ways_out(r#"[{ "at": "https://Memory.stoe.Internal/", "to": " A ", "bearer": "B" }]"#);
+        ways_out(r#"[{ "at": "https://Memory.stol.Internal/", "to": " A ", "bearer": "B" }]"#);
     assert_eq!(
         read,
         Ok(vec![WayOut {
-            at: "https://memory.stoe.internal".to_string(),
+            at: "https://memory.stol.internal".to_string(),
             to: "A".to_string(),
             bearer: "B".to_string(),
         }])
@@ -215,8 +215,8 @@ fn ways_out_that_cannot_be_read_says_what_is_wrong() {
 #[test]
 fn no_message_holds_a_secret() {
     let asked = [
-        "http://memory.stoe.internal/v1/health",
-        "http://other.stoe.internal/",
+        "http://memory.stol.internal/v1/health",
+        "http://other.stol.internal/",
     ];
     let lookups: [&Lookup; 3] = [
         &none,
@@ -249,7 +249,7 @@ fn at(address: &'static str) -> impl Fn(&str) -> Option<String> {
 /// is taken only to this machine, a stand-in under `wrangler dev`.
 #[test]
 fn an_http_address_is_taken_only_to_this_machine() {
-    let asked = "http://memory.stoe.internal/v1/health";
+    let asked = "http://memory.stol.internal/v1/health";
     for address in [
         "http://memory.example.com",
         "HTTP://memory.example.com/memory",
@@ -345,7 +345,7 @@ fn a_path_does_not_climb_out_of_the_address() {
         "/..",
         "/v1/..?q=1",
     ] {
-        let asked = format!("http://memory.stoe.internal{path}");
+        let asked = format!("http://memory.stol.internal{path}");
         let refusal = onward(WAYS, &asked, &under).err();
         assert_eq!(
             refusal.as_ref().map(|refusal| refusal.status),
@@ -355,12 +355,12 @@ fn a_path_does_not_climb_out_of_the_address() {
         let reason = refusal.map(|refusal| refusal.reason).unwrap_or_default();
         assert_eq!(
             reason,
-            "the path asked of the way out at http://memory.stoe.internal has a .. part"
+            "the path asked of the way out at http://memory.stol.internal has a .. part"
         );
         holds_no_secret(&reason);
     }
     // Refused before a secret is read: no secret set, still 403.
-    let refusal = onward(WAYS, "http://memory.stoe.internal/../other", none).err();
+    let refusal = onward(WAYS, "http://memory.stol.internal/../other", none).err();
     assert_eq!(refusal.map(|refusal| refusal.status), Some(403));
 
     // A doubled slash stays under the path, as does a dot that is not two,
@@ -376,7 +376,7 @@ fn a_path_does_not_climb_out_of_the_address() {
         "/v1?up=../other",
         "/v1?%2e%2e",
     ] {
-        let asked = format!("http://memory.stoe.internal{path}");
+        let asked = format!("http://memory.stol.internal{path}");
         assert_eq!(
             onward(WAYS, &asked, &under).map(|onward| onward.url),
             Ok(format!("https://example.com/memory{path}")),

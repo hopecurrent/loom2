@@ -22,7 +22,7 @@
 #         file could not be written, with the reason on stderr; the file
 #         is as it was.
 #
-# env     STOE_EVENTS_FILE  The file to append to, made when it is not
+# env     STOL_EVENTS_FILE  The file to append to, made when it is not
 #                           there. Default: events.jsonl, in the directory
 #                           the host runs the command in.
 #
@@ -34,7 +34,7 @@ fail() {
     exit 1
 }
 
-file=${STOE_EVENTS_FILE:-events.jsonl}
+file=${STOL_EVENTS_FILE:-events.jsonl}
 
 event=$(tr -d '\r\n') || fail "could not read the event on stdin"
 [ -n "$event" ] || fail "no event on stdin"

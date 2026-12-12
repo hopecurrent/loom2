@@ -1,4 +1,4 @@
-//! **`STOE-step`.** A stoe stepped by hand: an engine, a store in memory and
+//! **`STOL-step`.** A stol stepped by hand: an engine, a store in memory and
 //! a clock the test holds. Nothing here sleeps, polls or listens.
 
 use std::cell::Cell;
@@ -8,10 +8,10 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use stoe_core::{Exited, Transition};
-use stoe_engine::construct::{Stoe, StoeParts};
-use stoe_engine::define::Weave;
-use stoe_engine::{
+use stol_core::{Exited, Transition};
+use stol_engine::construct::{Stol, StolParts};
+use stol_engine::define::Weave;
+use stol_engine::{
     Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Outcome, StepError, Store, Verb,
 };
 
@@ -46,15 +46,15 @@ fn post() -> Weave {
         .into()
 }
 
-/// The stoe [`post`] makes, built and checked. A record sent to no state is
+/// The stol [`post`] makes, built and checked. A record sent to no state is
 /// placed at the start, `sorting`.
-fn stoe() -> Result<Stoe<Parcel>, String> {
-    Stoe::new(post_parts()?).map_err(|errors| format!("{errors:?}"))
+fn stol() -> Result<Stol<Parcel>, String> {
+    Stol::new(post_parts()?).map_err(|errors| format!("{errors:?}"))
 }
 
-/// The parts of [`stoe`], before they are built.
-fn post_parts() -> Result<StoeParts<Parcel>, String> {
-    let mut parts: StoeParts<Parcel> = post()
+/// The parts of [`stol`], before they are built.
+fn post_parts() -> Result<StolParts<Parcel>, String> {
+    let mut parts: StolParts<Parcel> = post()
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
@@ -62,7 +62,7 @@ fn post_parts() -> Result<StoeParts<Parcel>, String> {
 }
 
 fn engine() -> Result<Engine<Parcel, MemoryStore<Parcel>>, String> {
-    Ok(Engine::new(stoe()?, MemoryStore::new()))
+    Ok(Engine::new(stol()?, MemoryStore::new()))
 }
 
 /// A parcel posted, naming no state: a record of no field. The store
@@ -82,12 +82,12 @@ fn stands(store: &MemoryStore<Parcel>, id: &str) -> Option<(String, u64)> {
     Some((held.state.clone(), held.since))
 }
 
-/// **`STOE-step`** / **`STOE-no-produce`.** One call: what arrived and the
+/// **`STOL-step`** / **`STOL-no-produce`.** One call: what arrived and the
 /// time now go in; a result for the arrival and the next wake time come
 /// out. The record is placed and moved in that step, and is in the store
 /// where it moved to.
 #[test]
-fn stoe_step_takes_arrivals_and_the_time_and_returns_outcomes_and_wake() -> TestResult {
+fn stol_step_takes_arrivals_and_the_time_and_returns_outcomes_and_wake() -> TestResult {
     let mut engine = engine()?;
 
     let stepped = engine.step(&[posted()], &[], 1_000)?;
@@ -98,16 +98,16 @@ fn stoe_step_takes_arrivals_and_the_time_and_returns_outcomes_and_wake() -> Test
         stands(engine.store(), "1"),
         Some(("shelved".to_string(), 1_000))
     );
-    assert_eq!(engine.stoe().manifest().name, "post");
+    assert_eq!(engine.stol().manifest().name, "post");
     Ok(())
 }
 
-/// **`STOE-timeout`** / **`STOE-step`.** A step with nothing in its hand is
+/// **`STOL-timeout`** / **`STOL-step`.** A step with nothing in its hand is
 /// a timer. Before the wake time it moves nothing and returns the same wake
 /// time; at the wake time the record moves, and with every record parked the
-/// stoe asks for no wake at all.
+/// stol asks for no wake at all.
 #[test]
-fn stoe_timeout_timer_step_moves_what_is_due_and_not_before() -> TestResult {
+fn stol_timeout_timer_step_moves_what_is_due_and_not_before() -> TestResult {
     let mut engine = engine()?;
     engine.step(&[posted()], &[], 1_000)?;
 
@@ -128,10 +128,10 @@ fn stoe_timeout_timer_step_moves_what_is_due_and_not_before() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-timeout`.** The wake time a stoe returns is the earliest among
+/// **`STOL-timeout`.** The wake time a stol returns is the earliest among
 /// its records, each counted from its own time of entry.
 #[test]
-fn stoe_timeout_wake_is_the_earliest_among_the_records() -> TestResult {
+fn stol_timeout_wake_is_the_earliest_among_the_records() -> TestResult {
     let mut engine = engine()?;
 
     assert_eq!(engine.step(&[posted()], &[], 1_030)?.wake, Some(1_080));
@@ -225,12 +225,12 @@ impl Store<Parcel> for Watched {
     }
 }
 
-/// **`STOE-step-record`** / **`STOE-timeout`.** A stoe with only parked
+/// **`STOL-step-record`** / **`STOL-timeout`.** A stol with only parked
 /// records returns that it needs no wake, and stepping it reads no record:
 /// the engine asks the store for what is due, and nothing is.
 #[test]
-fn stoe_step_record_parked_stoe_needs_no_wake_and_stepping_it_reads_no_record() -> TestResult {
-    let mut engine = Engine::new(stoe()?, Watched::default());
+fn stol_step_record_parked_stol_needs_no_wake_and_stepping_it_reads_no_record() -> TestResult {
+    let mut engine = Engine::new(stol()?, Watched::default());
     let parcels: Vec<Arrival> = (0..100).map(|_| posted()).collect();
     engine.step(&parcels, &[], 1_000)?;
     assert_eq!(engine.step(&[], &[], 1_050)?.wake, None);
@@ -249,13 +249,13 @@ fn stoe_step_record_parked_stoe_needs_no_wake_and_stepping_it_reads_no_record() 
     Ok(())
 }
 
-/// **`STOE-entry`.** An arrival is placed as a record of its own, and
+/// **`STOL-entry`.** An arrival is placed as a record of its own, and
 /// nothing else happens because it arrived: the parcel held already stays
 /// where it is, entered when it was, and the step reads no held record at
 /// all.
 #[test]
-fn stoe_entry_an_arrival_does_not_move_a_held_record() -> TestResult {
-    let mut engine = Engine::new(stoe()?, Watched::default());
+fn stol_entry_an_arrival_does_not_move_a_held_record() -> TestResult {
+    let mut engine = Engine::new(stol()?, Watched::default());
     engine.step(&[posted()], &[], 1_000)?;
     assert_eq!(
         stands(&engine.store().inner, "1"),
@@ -275,15 +275,15 @@ fn stoe_entry_an_arrival_does_not_move_a_held_record() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-step`.** A store that cannot be read or written is the step's
+/// **`STOL-step`.** A store that cannot be read or written is the step's
 /// error: the host is told, and nothing is replied to as though it was kept.
 #[test]
-fn stoe_step_store_that_fails_is_the_steps_error() -> TestResult {
+fn stol_step_store_that_fails_is_the_steps_error() -> TestResult {
     let broken = Watched {
         broken: true,
         ..Watched::default()
     };
-    let mut engine = Engine::new(stoe()?, broken);
+    let mut engine = Engine::new(stol()?, broken);
 
     let Err(error) = engine.step(&[posted()], &[], 1_000) else {
         return Err("a step over a broken store replied".into());
@@ -304,15 +304,15 @@ impl Serialize for Unprintable {
     }
 }
 
-/// **`STOE-step`** / **`STOE-stdin`.** A record that moves and cannot be
+/// **`STOL-step`** / **`STOL-stdin`.** A record that moves and cannot be
 /// written as JSON fails the step with [`StepError::Unwritable`] naming it,
 /// and the store holds what it held before: the record where it was. One
 /// sent to `returned` goes to `sorting`, which has no command, and on to
 /// `shelved`, whose command it cannot be handed.
 #[test]
-fn stoe_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -> TestResult {
+fn stol_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -> TestResult {
     #[rustfmt::skip]
-    let mut parts: StoeParts<Unprintable> = Weave::new()
+    let mut parts: StolParts<Unprintable> = Weave::new()
         .start("sorting")
         .state("sorting")
             .go("shelved")
@@ -323,8 +323,8 @@ fn stoe_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() ->
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
-    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    let mut engine = Engine::new(stoe, MemoryStore::new());
+    let stol = Stol::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let mut engine = Engine::new(stol, MemoryStore::new());
     let back = Arrival::sent(json!({}), "returned");
     engine.step(&[back], &[], 1_000)?;
     let before = engine.store().get("1").cloned();
@@ -349,12 +349,12 @@ fn stoe_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() ->
     Ok(())
 }
 
-/// **`STOE-step`** / **`STOE-weave-reverify`** / **`STOE-entry`.** Every
+/// **`STOL-step`** / **`STOL-weave-reverify`** / **`STOL-entry`.** Every
 /// arrival gets an outcome, in order. One whose record cannot be read is
 /// unreadable: it is not held, and it costs the step none of the arrivals
 /// beside it, and takes no ID.
 #[test]
-fn stoe_step_each_arrival_has_an_outcome_and_a_bad_one_costs_nothing_else() -> TestResult {
+fn stol_step_each_arrival_has_an_outcome_and_a_bad_one_costs_nothing_else() -> TestResult {
     let mut engine = engine()?;
     let arrivals = [
         posted(),
@@ -376,14 +376,14 @@ fn stoe_step_each_arrival_has_an_outcome_and_a_bad_one_costs_nothing_else() -> T
     Ok(())
 }
 
-/// **`STOE-start`** / **`STOE-entry`.** A posted record sent to no state
+/// **`STOL-start`** / **`STOL-entry`.** A posted record sent to no state
 /// is placed at the start, with no host to say so.
 #[test]
-fn stoe_start_a_record_sent_to_no_state_is_placed_at_the_start() -> TestResult {
+fn stol_start_a_record_sent_to_no_state_is_placed_at_the_start() -> TestResult {
     let parts = post_parts()?;
     assert_eq!(parts.start, "sorting");
     let mut engine = Engine::new(
-        Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?,
+        Stol::new(parts).map_err(|errors| format!("{errors:?}"))?,
         MemoryStore::new(),
     );
 
@@ -417,13 +417,13 @@ fn stoe_start_a_record_sent_to_no_state_is_placed_at_the_start() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-side-channel`** / **`STOE-http-submit`.** A record sent to a
+/// **`STOL-side-channel`** / **`STOL-http-submit`.** A record sent to a
 /// state is placed there, and takes
 /// the first open way out of it as any placed record does; one sent to no
-/// state is placed as before. One sent to a state the stoe does not have is
+/// state is placed as before. One sent to a state the stol does not have is
 /// refused with a reason that names the state, and nothing is held for it.
 #[test]
-fn stoe_side_channel_an_arrival_sent_to_a_state_is_placed_there() -> TestResult {
+fn stol_side_channel_an_arrival_sent_to_a_state_is_placed_there() -> TestResult {
     let mut engine = engine()?;
 
     let stepped = engine.step(
@@ -444,11 +444,11 @@ fn stoe_side_channel_an_arrival_sent_to_a_state_is_placed_there() -> TestResult 
             accepted("1"),
             accepted("2"),
             Outcome::Refused {
-                reason: "\"nowhere\" is not a state the stoe has".to_string()
+                reason: "\"nowhere\" is not a state the stol has".to_string()
             },
             accepted("3"),
             Outcome::Refused {
-                reason: "\"elsewhere\" is not a state the stoe has".to_string()
+                reason: "\"elsewhere\" is not a state the stol has".to_string()
             },
         ]
     );
@@ -470,13 +470,13 @@ fn stoe_side_channel_an_arrival_sent_to_a_state_is_placed_there() -> TestResult 
     Ok(())
 }
 
-/// **`STOE-arrival`** / **`STOE-host`.** The engine reads nothing of an
+/// **`STOL-arrival`** / **`STOL-host`.** The engine reads nothing of an
 /// envelope: each arrival is a record of its own, held under an ID the
 /// store hands out, the same record sent twice included (the host drops
 /// that before `step`). A host may step more often than it needs to: that
 /// changes nowhere a record ends up.
 #[test]
-fn stoe_arrival_each_arrival_is_its_own_record_and_extra_steps_change_nothing() -> TestResult {
+fn stol_arrival_each_arrival_is_its_own_record_and_extra_steps_change_nothing() -> TestResult {
     let mut once = engine()?;
     once.step(&[posted()], &[], 1_000)?;
     once.step(&[], &[], 1_050)?;
@@ -496,12 +496,12 @@ fn stoe_arrival_each_arrival_is_its_own_record_and_extra_steps_change_nothing() 
     Ok(())
 }
 
-/// **`STOE-ladder`.** At most one transition for a record each time its ways
+/// **`STOL-ladder`.** At most one transition for a record each time its ways
 /// out are tried. A parcel sent to `returned` is placed there and goes
 /// to `sorting`, and the step returns `now` as the wake time; the next step
 /// takes it on.
 #[test]
-fn stoe_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
+fn stol_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
     let mut engine = engine()?;
     let back = Arrival::sent(json!({}), "returned");
 
@@ -521,31 +521,31 @@ fn stoe_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-timeout`.** A record a stoe starts with is held as it is, in the
+/// **`STOL-timeout`.** A record a stol starts with is held as it is, in the
 /// state it is given, under an ID the store hands out, and is looked at by
 /// the first step. The store reads and writes as JSON with each
 /// record's time of entry and wake time, so a store written to a file and
 /// read back still waits from the same moment.
 #[test]
-fn stoe_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> TestResult {
+fn stol_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> TestResult {
     let mut store = MemoryStore::new();
     assert!(store.is_empty());
     assert_eq!(store.insert("shelved", parcel(), 4_000), "1");
     assert_eq!(store.len(), 1);
     assert_eq!(store.wake("nobody"), None);
 
-    let mut engine = Engine::new(stoe()?, store);
+    let mut engine = Engine::new(stol()?, store);
     assert_eq!(engine.step(&[], &[], 4_010)?.wake, Some(4_050));
     assert_eq!(engine.store().wake("1"), Some(4_050));
 
-    let path = std::env::temp_dir().join(format!("stoe-store-{}.json", std::process::id()));
+    let path = std::env::temp_dir().join(format!("stol-store-{}.json", std::process::id()));
     std::fs::write(&path, serde_json::to_vec(engine.store())?)?;
     let read = std::fs::read(&path);
     std::fs::remove_file(&path)?;
     let reopened: MemoryStore<Parcel> = serde_json::from_slice(&read?)?;
     assert_eq!(stands(&reopened, "1"), Some(("shelved".to_string(), 4_000)));
 
-    let mut engine = Engine::new(stoe()?, reopened);
+    let mut engine = Engine::new(stol()?, reopened);
     assert_eq!(engine.step(&[], &[], 4_049)?.wake, Some(4_050));
     assert_eq!(engine.step(&[], &[], 4_050)?.wake, None);
     assert_eq!(
@@ -556,15 +556,15 @@ fn stoe_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> Tes
     Ok(())
 }
 
-/// **`STOE-step`** / **`STOE-exit`.** In one step, beside an arrival, the
+/// **`STOL-step`** / **`STOL-exit`.** In one step, beside an arrival, the
 /// host tells of four endings, by number: one no record holds, one that
 /// ended a way no way out is written for, one that passed, and the same
 /// again, for a stay its record has just left. The second lets its record
-/// go (`STOE-gone`), the third moves its record, and the rest change
+/// go (`STOL-gone`), the third moves its record, and the rest change
 /// nothing. `shelved` keeps its timeout: beside a command only `after`
 /// stands.
 #[test]
-fn stoe_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
+fn stol_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
     let mut parts = post_parts()?;
     parts.commands.push(Command {
         state: "shelved".to_string(),
@@ -580,7 +580,7 @@ fn stoe_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         timeout: false,
     });
     let mut engine = Engine::new(
-        Stoe::new(parts).map_err(|e| format!("{e:?}"))?,
+        Stol::new(parts).map_err(|e| format!("{e:?}"))?,
         MemoryStore::new(),
     );
     let first = engine.step(&[posted(), posted()], &[], 1_000)?;
@@ -590,7 +590,7 @@ fn stoe_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         number,
         exited,
         printed: Vec::new(),
-        ending: stoe_engine::step::Ending::default(),
+        ending: stol_engine::step::Ending::default(),
     };
     let second = engine.step(
         &[posted()],
@@ -621,15 +621,15 @@ fn stoe_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-step`.** The engine assumes nothing of a record (decision 0019,
+/// **`STOL-step`.** The engine assumes nothing of a record (decision 0019,
 /// point 3; decision 0025, point 8): the state it is in is kept beside it.
 /// A record of no field at all is placed, moved by `after`, and moved by
 /// how its state's command ended, and is a record of no field throughout:
 /// the command is handed it so, with its state beside it.
 #[test]
-fn stoe_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending() -> TestResult {
+fn stol_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending() -> TestResult {
     #[rustfmt::skip]
-    let mut parts: StoeParts<Value> = Weave::new()
+    let mut parts: StolParts<Value> = Weave::new()
         .start("waiting")
         .state("waiting")
             .after(Duration::from_millis(50)).go("checking")
@@ -647,8 +647,8 @@ fn stoe_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending(
         exited: Some(Exited::Completed),
         timeout: false,
     });
-    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    let mut engine = Engine::new(stoe, MemoryStore::new());
+    let stol = Stol::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let mut engine = Engine::new(stol, MemoryStore::new());
     let record = |engine: &Engine<Value, MemoryStore<Value>>, id: &str| {
         engine
             .store()
@@ -677,22 +677,22 @@ fn stoe_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending(
         number: started.number,
         exited: Exited::Completed,
         printed: Vec::new(),
-        ending: stoe_engine::step::Ending::default(),
+        ending: stol_engine::step::Ending::default(),
     };
     engine.step(&[], &[ended], 1_060)?;
     assert_eq!(record(&engine, id), stands("done"));
     Ok(())
 }
 
-/// **`STOE-entry`** / **`STOE-step`.** A posted record that carries a
+/// **`STOL-entry`** / **`STOL-step`.** A posted record that carries a
 /// `state` field keeps it as an ordinary field: it is placed at the start,
 /// and moved, and the field is as it was sent (decision 0025, point 8).
 #[test]
 fn decision_0025_a_posted_state_field_is_an_ordinary_field() -> TestResult {
-    let mut parts: StoeParts<Value> = post().parts("post").map_err(|e| format!("{e:?}"))?;
+    let mut parts: StolParts<Value> = post().parts("post").map_err(|e| format!("{e:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
-    let stoe = Stoe::new(parts).map_err(|e| format!("{e:?}"))?;
-    let mut engine = Engine::new(stoe, MemoryStore::new());
+    let stol = Stol::new(parts).map_err(|e| format!("{e:?}"))?;
+    let mut engine = Engine::new(stol, MemoryStore::new());
     let sent = json!({ "state": "noted", "grams": 3 });
 
     engine.step(&[Arrival::handed(sent.clone())], &[], 1_000)?;

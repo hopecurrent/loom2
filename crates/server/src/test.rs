@@ -1,16 +1,16 @@
-//! `stoe test`: run a weave's cases in process, and say whether every
-//! record went where its case says (decision 0042, **`STOE-test`**).
+//! `stol test`: run a weave's cases in process, and say whether every
+//! record went where its case says (decision 0042, **`STOL-test`**).
 //!
-//! A test here is a test of a weave, not of stoe and not of a command. A
+//! A test here is a test of a weave, not of stol and not of a command. A
 //! case says everything that comes from outside: the records posted and how
 //! each command ends. Time passes by itself. What is checked is each
 //! record's trace: the states it entered, in order.
 //!
-//! `run` is the place: it drives the host of `stoe-host` over a store in
+//! `run` is the place: it drives the host of `stol-host` over a store in
 //! memory, as the contract's "host alone" does. No port, no process, no
 //! clock, no adapter and nothing written. This file reads the files and
 //! says what was found, as lines or as one JSON object, and the status
-//! `stoe test` exits with.
+//! `stol test` exits with.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -18,8 +18,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::json;
-use stoe_engine::define::Weave;
-use stoe_tools::check::Fault;
+use stol_engine::define::Weave;
+use stol_tools::check::Fault;
 
 use crate::check::print_said;
 use crate::threading::name_of;
@@ -55,7 +55,7 @@ struct Tested {
 struct Woven {
     /// The weave's file.
     weave: String,
-    /// Its faults, as `stoe check` finds them: with any, no case of it ran.
+    /// Its faults, as `stol check` finds them: with any, no case of it ran.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     faults: Vec<Fault>,
     /// The ways out no case took.
@@ -80,7 +80,7 @@ struct Unread {
     error: String,
 }
 
-/// Everything `stoe test` says.
+/// Everything `stol test` says.
 #[derive(Debug, Default, Serialize)]
 struct Report {
     /// Each case that ran, in the order named.
@@ -97,10 +97,10 @@ struct Report {
     not_run: usize,
 }
 
-/// `stoe test <case file or folder>…`: run each case and print, to `out`,
+/// `stol test <case file or folder>…`: run each case and print, to `out`,
 /// one line a case, `ok` or `not ok`, with each record's trace under it;
 /// then, for each weave, the ways out no case took; then how many passed.
-/// A weave with faults is not run: its faults are printed as `stoe check`
+/// A weave with faults is not run: its faults are printed as `stol check`
 /// prints them. The status is 0 when every case passed, 1 when one did not
 /// or a weave has faults, and 2 when a case or a weave could not be read,
 /// with the reason on `err`. With `json`, one object is printed to `out`
@@ -133,7 +133,7 @@ pub fn test(named: &[PathBuf], json: bool, out: &mut impl Write, err: &mut impl 
 }
 
 /// Each case's file among `named`: a file as it is, and under a folder
-/// every `.json` file but a weave's (`.stoe.json`), by path. One that
+/// every `.json` file but a weave's (`.stol.json`), by path. One that
 /// cannot be listed is `unread`.
 fn files(named: &[PathBuf], unread: &mut Vec<Unread>) -> Vec<PathBuf> {
     let mut files = Vec::new();
@@ -169,7 +169,7 @@ fn under(folder: &Path, files: &mut Vec<PathBuf>, unread: &mut Vec<Unread>) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         if path.is_dir() {
             under(&path, files, unread);
-        } else if name.ends_with(".json") && !name.ends_with(".stoe.json") {
+        } else if name.ends_with(".json") && !name.ends_with(".stol.json") {
             files.push(path);
         }
     }
@@ -186,7 +186,7 @@ fn one(file: &Path, report: &mut Report) {
         Ok(case) => case,
         Err(error) => return unread(shown, error),
     };
-    // A file named alone is in the folder `stoe test` was run in.
+    // A file named alone is in the folder `stol test` was run in.
     let folder = match file.parent() {
         Some(folder) if !folder.as_os_str().is_empty() => folder,
         _ => Path::new("."),
@@ -219,7 +219,7 @@ fn one(file: &Path, report: &mut Report) {
         taken,
     } = match run::run(read, &name_of(Path::new(&weave)), text, &case) {
         Ok(ran) => ran,
-        // A weave `check` finds no fault in makes a stoe: not reached.
+        // A weave `check` finds no fault in makes a stol: not reached.
         Err(error) => return unread(weave, error),
     };
     woven.taken.extend(taken);
@@ -245,7 +245,7 @@ fn one(file: &Path, report: &mut Report) {
 /// The weave in `file`, with its faults when it has any.
 fn read(file: &str) -> Result<Woven, String> {
     let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
-    let faults = stoe_tools::check::check(&text);
+    let faults = stol_tools::check::check(&text);
     let read = if faults.is_empty() {
         let weave = Weave::from_json(&text).map_err(|error| error.to_string())?;
         Some((weave, text.clone()))
@@ -257,7 +257,7 @@ fn read(file: &str) -> Result<Woven, String> {
         warnings: if faults.is_empty() {
             Vec::new()
         } else {
-            stoe_tools::check::warnings(&text)
+            stol_tools::check::warnings(&text)
         },
         faults,
         untaken: Vec::new(),
@@ -271,7 +271,7 @@ fn read(file: &str) -> Result<Woven, String> {
 fn print(report: &Report, out: &mut impl Write, err: &mut impl Write) {
     // A reader that has gone, as `head` goes, is not a fault of the weave.
     for Unread { file, error } in &report.unread {
-        let _ = writeln!(err, "stoe: {file}: {error}");
+        let _ = writeln!(err, "stol: {file}: {error}");
     }
     for woven in &report.weaves {
         print_said(out, &woven.weave, &woven.faults, &woven.warnings);
