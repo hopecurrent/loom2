@@ -19,7 +19,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use serde_json::{Value, json};
 use stol_host::threading::Threading;
-use stol_server::http::{HELD_PATH, RECORDS_PATH};
+use stol_server::http::RECORDS_PATH;
 use stol_server::threading;
 use tokio::net::TcpListener;
 use tokio::process::Command;
@@ -338,7 +338,7 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
 
     // Every record moved, whatever the adapters did.
     let held: Vec<Value> = client
-        .get(format!("{base}{HELD_PATH}"))
+        .get(format!("{base}{RECORDS_PATH}"))
         .send()
         .await?
         .json()

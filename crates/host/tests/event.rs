@@ -99,6 +99,7 @@ fn decision_0025_each_event_is_the_example_of_its_type() -> TestResult {
         Event::gone(&Gone {
             id: "issue-1".to_string(),
             from: "failed".to_string(),
+            reason: Reason::Gone,
             record: Default::default(),
         }),
     ];
@@ -215,6 +216,7 @@ fn decision_0034_point_6_a_step_makes_its_events_in_one_order() {
         gone: vec![Gone {
             id: "a".to_string(),
             from: "done".to_string(),
+            reason: Reason::Gone,
             record: Default::default(),
         }],
         shown: Vec::new(),
@@ -284,6 +286,7 @@ fn stol_gone_is_one_line_with_the_state_it_left() {
     let gone = Gone {
         id: "a".to_string(),
         from: "done".to_string(),
+        reason: Reason::Gone,
         record: Default::default(),
     };
     assert_eq!(

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use stol_host::AsItStands;
-use stol_server::http::{HELD_PATH, RECORDS_PATH};
+use stol_server::http::RECORDS_PATH;
 
 use super::*;
 
@@ -367,7 +367,7 @@ async fn post_work_items(url: String, ids: [&str; 3]) -> Result<(), Failure> {
 /// The ID of each work item the stol at `url` serves.
 async fn work_items(url: String) -> Result<Vec<String>, Failure> {
     let held: Vec<AsItStands> = reqwest::Client::new()
-        .get(format!("{url}{HELD_PATH}"))
+        .get(format!("{url}{RECORDS_PATH}"))
         .send()
         .await?
         .json()

@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use stol_host::AsItStands;
-use stol_server::http::{HELD_PATH, RECORDS_PATH};
+use stol_server::http::RECORDS_PATH;
 use stol_server::stol::RunningStol;
 use stol_server::threading::{self, Threading};
 
@@ -100,7 +100,7 @@ async fn asked(url: &str) -> Result<String, Failure> {
     assert_eq!(posted.status().as_u16(), 201);
     for _ in 0..2_000 {
         let held: Vec<AsItStands> = client
-            .get(format!("{url}{HELD_PATH}"))
+            .get(format!("{url}{RECORDS_PATH}"))
             .send()
             .await?
             .json()

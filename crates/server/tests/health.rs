@@ -29,7 +29,7 @@ const DESK: &str = "{ \"weavecode\": 0.1, \"start\": \"new\",\n  \"state\": { \"
 /// Decision 0025. `GET /health` replies 200 as `application/health+json`:
 /// `status` `pass`, `releaseId` the build, `version` the weavecode
 /// version, and the weave's name and the SHA-256 of its file's bytes. It
-/// is served without the token when one is set, where `GET /held` is not.
+/// is served without the token when one is set, where `GET /records` is not.
 #[tokio::test]
 async fn health_says_the_stol_runs_and_what_it_is() -> TestResult {
     let file = std::env::temp_dir().join(format!("stol-health-{}-desk.json", std::process::id()));
@@ -69,7 +69,7 @@ async fn health_says_the_stol_runs_and_what_it_is() -> TestResult {
     );
 
     let held = client
-        .get(format!("{}/held", stol.base_url()))
+        .get(format!("{}/records", stol.base_url()))
         .send()
         .await?;
     assert_eq!(held.status().as_u16(), 401);

@@ -33,9 +33,9 @@ const ENDPOINT: &str = "https://runner.test";
 const DEV: &str = include_str!("../../../examples/dev.json");
 const DEV_WEAVE: &str = include_str!("../../../examples/weaves/dev.stol.json");
 
-/// The state of each record the host holds: what `GET /held` serves.
+/// The state of each record the host holds: what `GET /records` serves.
 fn states(host: &mut Host<Sqlite>) -> Result<Vec<String>, Box<dyn Error>> {
-    let request = Request::get("/held");
+    let request = Request::get("/records");
     let body: Vec<Value> = serde_json::from_str(&host.fetch(&request, 0).0.body)?;
     Ok(body
         .iter()

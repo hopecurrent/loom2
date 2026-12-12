@@ -239,7 +239,7 @@ fn stol_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record() 
     let Ok(()) = store.save(held, None);
     let engine = Engine::new(stol, store);
 
-    let Err(error) = serve::held(&engine) else {
+    let Err(error) = serve::held(&engine, None) else {
         return Err("a record that cannot be written was served".into());
     };
     let StepError::Unwritable(unwritable) = &error else {

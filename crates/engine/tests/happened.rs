@@ -64,8 +64,9 @@ fn ended(number: u64, exited: Exited) -> Ended {
     }
 }
 
-/// Decision 0025, "A reason is one of": the nine reasons are written on
-/// the wire exactly as the decision names them, and read back.
+/// Decision 0025, "A reason is one of", and decision 0044: the eleven
+/// reasons are written on the wire exactly as the decisions name them, and
+/// read back.
 #[test]
 fn decision_0025_reasons_are_written_as_named() -> TestResult {
     let reasons = [
@@ -78,6 +79,8 @@ fn decision_0025_reasons_are_written_as_named() -> TestResult {
         Reason::Otherwise,
         Reason::After,
         Reason::Gone,
+        Reason::Patched,
+        Reason::Deleted,
     ];
     let written = serde_json::to_value(reasons)?;
 
@@ -92,7 +95,9 @@ fn decision_0025_reasons_are_written_as_named() -> TestResult {
             "When",
             "Otherwise",
             "After",
-            "Gone"
+            "Gone",
+            "Patched",
+            "Deleted"
         ])
     );
     assert_eq!(serde_json::from_value::<Vec<Reason>>(written)?, reasons);
@@ -212,6 +217,7 @@ fn decision_0025_a_record_let_go_says_its_id_and_the_state_it_left() -> TestResu
         [Gone {
             id: "1".to_string(),
             from: "checking".to_string(),
+            reason: Reason::Gone,
             record: Default::default(),
         }]
     );

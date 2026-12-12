@@ -19,7 +19,7 @@ use support::{Sqlite, dev};
 /// Decision 0025. `GET /health` replies 200 as `application/health+json`:
 /// `status` `pass`, `releaseId` the build, `version` the weavecode
 /// version, and the weave's name and the SHA-256 of the weave as the
-/// Worker was handed it. It is served without the token, where `GET /held`
+/// Worker was handed it. It is served without the token, where `GET /records`
 /// is not.
 #[test]
 fn health_says_the_stol_runs_and_what_it_is_on_the_worker() -> Result<(), Box<dyn Error>> {
@@ -47,7 +47,7 @@ fn health_says_the_stol_runs_and_what_it_is_on_the_worker() -> Result<(), Box<dy
         })
     );
 
-    let (held, _) = host.fetch(&Request::get("/held"), 2_000);
+    let (held, _) = host.fetch(&Request::get("/records"), 2_000);
     assert_eq!(held.status, 401);
     Ok(())
 }

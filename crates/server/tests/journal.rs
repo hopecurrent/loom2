@@ -20,12 +20,7 @@ use stol_engine::define::Weave;
 use stol_engine::record::Entry;
 use stol_engine::{Arrival, Engine, Outcome, Store};
 use stol_host::{AsItStands, Keep};
-use stol_server::{
-    http::{HELD_PATH, RECORDS_PATH},
-    journal::Journal,
-    stol::HostConfig,
-    threading,
-};
+use stol_server::{http::RECORDS_PATH, journal::Journal, stol::HostConfig, threading};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -352,10 +347,10 @@ fn stol_host_journal_saved_before_log_is_not_read() -> TestResult {
 }
 
 /// The records the stol at the address holds, as they stand: what
-/// `GET /held` serves.
+/// `GET /records` serves.
 async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, reqwest::Error> {
     client
-        .get(format!("{base}{HELD_PATH}"))
+        .get(format!("{base}{RECORDS_PATH}"))
         .send()
         .await?
         .json()

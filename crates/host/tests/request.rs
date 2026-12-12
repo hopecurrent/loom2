@@ -46,7 +46,7 @@ fn submit(record: &Value, state: Option<&str>) -> Result<Route, Response> {
 fn stol_http_each_path_a_stol_serves_is_read() {
     assert_eq!(get("/.well-known/stol.json"), Ok(Route::Manifest));
     assert_eq!(get("/health"), Ok(Route::Health));
-    assert_eq!(get("/held"), Ok(Route::Held));
+    assert_eq!(get("/records"), Ok(Route::Records { state: None }));
     assert_eq!(get("/records/7"), Ok(Route::Record { id: "7".into() }));
     let (request, record) = posted();
     assert_eq!(route(&request), submit(&record, None));
@@ -78,17 +78,70 @@ fn stol_no_produce_a_path_not_served_is_404() {
     );
 }
 
-/// **`STOL-http-held`.** What a stol holds is read whole, at `/held`, and
-/// with no `since`: a query string is not read. `/held/{anything}` is a
-/// path the stol does not serve: there is no record type to ask by.
+/// **`STOL-http-held`** (decision 0044). What a stol holds is read at
+/// `/records`: whole, or by the `state` its query names, read as a post's
+/// is; nothing else of a query is read. `/held` is gone: it is a path the
+/// stol does not serve, as any other.
 #[test]
-fn stol_http_held_is_every_record_and_not_by_type() {
-    assert_eq!(get("/held"), Ok(Route::Held));
-    assert_eq!(get("/held?since=42"), Ok(Route::Held));
-    assert_eq!(status(get("/held/")), Some(404));
+fn stol_http_held_is_every_record_or_those_of_one_state() {
+    let records = |state: Option<&str>| {
+        Ok(Route::Records {
+            state: state.map(str::to_string),
+        })
+    };
+    assert_eq!(get("/records"), records(None));
+    assert_eq!(get("/records?since=42"), records(None));
+    assert_eq!(
+        get("/records?state=in%20review"),
+        records(Some("in review"))
+    );
+    assert_eq!(get("/records?state=a&state=b"), records(Some("b")));
+    assert_eq!(get("/held"), Err(Response::empty(404, None)));
     assert_eq!(status(get("/held/lease")), Some(404));
-    assert_eq!(status(get("/held/work%2Ditem")), Some(404));
-    assert_eq!(status(get("/held/lease/w1")), Some(404));
+    assert_eq!(status(get("/records/")), Some(404));
+    assert_eq!(status(get("/records/lease/w1")), Some(404));
+}
+
+/// **`STOL-patch`** / **`STOL-delete`** (decision 0044). A patch of JSON
+/// to a record is read with its body, refused as a post is when it is not
+/// JSON, is too long or does not parse; a delete is read with none. The
+/// weave is read at `/weave`.
+#[test]
+fn stol_patch_a_patch_a_delete_and_the_weave_are_read() {
+    let patch = Request::patch("/records/a%2Db", r#"{"answer":42}"#);
+    assert_eq!(
+        route(&patch),
+        Ok(Route::Patch {
+            id: "a-b".to_string(),
+            body: json!({ "answer": 42 }),
+        })
+    );
+    let merge = Request {
+        content_type: Some("application/merge-patch+json".to_string()),
+        ..patch.clone()
+    };
+    assert!(route(&merge).is_ok());
+    let text = Request {
+        content_type: Some("text/plain".to_string()),
+        ..patch.clone()
+    };
+    assert_eq!(status(route(&text)), Some(415));
+    let long = Request::patch("/records/7", vec![b' '; BODY_LIMIT + 1]);
+    assert_eq!(route(&long), Err(Response::too_large()));
+    assert_eq!(status(route(&Request::patch("/records/7", "{"))), Some(400));
+    assert_eq!(
+        status(route(&Request::patch("/records/%FF", "{}"))),
+        Some(400)
+    );
+
+    assert_eq!(
+        route(&Request::delete("/records/7")),
+        Ok(Route::Delete {
+            id: "7".to_string()
+        })
+    );
+    assert_eq!(status(route(&Request::delete("/records/%FF"))), Some(400));
+    assert_eq!(get("/weave"), Ok(Route::Weave));
 }
 
 #[test]
@@ -97,7 +150,7 @@ fn stol_http_manifest_and_held_take_head_as_get() {
 
     assert_eq!(head("/.well-known/stol.json"), Ok(Route::Manifest));
     assert_eq!(head("/health"), Ok(Route::Health));
-    assert_eq!(head("/held"), Ok(Route::Held));
+    assert_eq!(head("/records"), Ok(Route::Records { state: None }));
     assert_eq!(head("/records/7"), Ok(Route::Record { id: "7".into() }));
 }
 
@@ -123,10 +176,18 @@ fn stol_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
         allowed("POST", "/.well-known/stol.json"),
         refused("GET,HEAD")
     );
-    assert_eq!(allowed("GET", "/records"), refused("POST"));
-    assert_eq!(allowed("POST", "/held"), refused("GET,HEAD"));
+    assert_eq!(allowed("PUT", "/records"), refused("GET,HEAD,POST"));
+    assert_eq!(allowed("DELETE", "/records"), refused("GET,HEAD,POST"));
+    assert_eq!(allowed("POST", "/weave"), refused("GET,HEAD"));
     assert_eq!(allowed("DELETE", "/health"), refused("GET,HEAD"));
-    assert_eq!(allowed("PUT", "/records/lease"), refused("GET,HEAD"));
+    assert_eq!(
+        allowed("PUT", "/records/lease"),
+        refused("GET,HEAD,PATCH,DELETE")
+    );
+    assert_eq!(
+        allowed("POST", "/records/lease"),
+        refused("GET,HEAD,PATCH,DELETE")
+    );
 }
 
 /// **`STOL-http-submit`.** 415: a post that does not say its body is JSON,

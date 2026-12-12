@@ -17,20 +17,23 @@
 //! sent and the reply it must get, time let pass, the commands started let
 //! end, or the store told to fail a write. After the steps, what must have
 //! come back: each event said, in order; each command started, with the
-//! record it was handed; and what `GET /held` says.
+//! record it was handed; and what `GET /records` says.
 //!
 //! **A place** ([`Place`]) is how the steps are taken: by direct calls on
 //! the host alone, over HTTP and with real time and real processes on the
 //! laptop, by the Worker's own calls with its SQLite on the Worker. Each
 //! case is written so that each place can take its steps honestly:
 //!
-//! - **Commands.** A state's command is one of four leaves ([`LEAVES`],
+//! - **Commands.** A state's command is one of five leaves ([`LEAVES`],
 //!   [`ABSENT`]), and each ends one way ([`Ends`]): `true`, `exit 3`, a
-//!   sleep past its limit, a program that is not there. The laptop runs
+//!   sleep past its limit, a sleep of a second that completes, a program
+//!   that is not there. The laptop runs
 //!   them; the host alone and the Worker are told how each ended, as a
 //!   process or a container would tell them. A place that runs commands
 //!   ends them when they end, at any time after they start: so no case asks
-//!   anything between a command's start and the [`Step::End`] after it.
+//!   anything between a command's start and the [`Step::End`] after it,
+//!   but of the one that takes a second (`lingers`), which is patched or
+//!   deleted while it runs.
 //! - **Time.** The host alone and the Worker are handed a clock that
 //!   moves only when a case lets time pass; the laptop's is real. A wait
 //!   ([`WAIT`]) is short, and the time let pass after it is long.
@@ -90,7 +93,8 @@ pub const ABSENT: &str = "/no/such/program";
 /// with no state is held in `inbox`, and stays. One sent to a state with a
 /// command runs that command, and goes to `done` when it completed and to
 /// `failed` when it failed; from `doomed` a failed command has nowhere to
-/// go. One sent to `waiting` goes to `done` once [`WAIT`] has passed.
+/// go. One sent to `waiting` goes to `done` once [`WAIT`] has passed; one
+/// sent to `asking` goes to `done` once it has an `answer`.
 pub const WEAVE: &str = r#"{
   "weavecode": 0.1,
   "start": "inbox",
@@ -101,7 +105,9 @@ pub const WEAVE: &str = r#"{
     "outlives": { "run": "outlives", "move": [{ "completed": "done" }, { "failed": "failed" }] },
     "absent": { "run": ["/no/such/program"], "move": [{ "completed": "done" }, { "failed": "failed" }] },
     "doomed": { "run": "fails", "move": [{ "completed": "done" }] },
+    "lingers": { "run": "lingers", "move": [{ "completed": "done" }] },
     "waiting": { "move": [{ "after": "1s", "go": "done" }] },
+    "asking": { "move": [{ "when": { "ne": ["answer", null] }, "go": "done" }] },
     "done": {},
     "failed": {}
   }
@@ -135,7 +141,7 @@ pub struct Leaf {
 
 /// The threading's leaves. The program [`ABSENT`] is none of them: the
 /// weave writes it as a list, which no leaf names.
-pub const LEAVES: [Leaf; 3] = [
+pub const LEAVES: [Leaf; 4] = [
     Leaf {
         name: "completes",
         command: "true",
@@ -153,6 +159,12 @@ pub const LEAVES: [Leaf; 3] = [
         command: "sleep 5",
         limit: "100ms",
         ends: Ends::PastLimit,
+    },
+    Leaf {
+        name: "lingers",
+        command: "sleep 1",
+        limit: "1m",
+        ends: Ends::Exits(0, ""),
     },
 ];
 
@@ -237,6 +249,20 @@ impl Asked {
             body: json!({ "id": id }).to_string().into_bytes(),
             ..Self::new("POST", &target)
         }
+    }
+
+    /// `PATCH /records/{id}` of `patch`, as JSON.
+    #[must_use]
+    pub fn patch(id: &str, patch: &str) -> Self {
+        Self::new("PATCH", &format!("/records/{id}"))
+            .typed("application/json")
+            .body(patch)
+    }
+
+    /// `DELETE /records/{id}`.
+    #[must_use]
+    pub fn delete(id: &str) -> Self {
+        Self::new("DELETE", &format!("/records/{id}"))
     }
 
     /// The same request, its body `body`.
@@ -451,7 +477,7 @@ pub struct Case {
     /// Each command started, by its leaf's name, with the record it was
     /// handed; none that was never started.
     pub started: Vec<(String, Value)>,
-    /// What `GET /held` says after, as [`Reply::read`] reads its body.
+    /// What `GET /records` says after, as [`Reply::read`] reads its body.
     pub held: Value,
 }
 
@@ -514,7 +540,7 @@ pub fn event(kind: &str, subject: &str, data: Value) -> Value {
     json!({ "type": format!("stol.{kind}"), "subject": subject, "data": data })
 }
 
-/// A record as `GET /held` shows it, as [`Reply::read`] reads it.
+/// A record as `GET /records` shows it, as [`Reply::read`] reads it.
 #[must_use]
 pub fn held(id: &str, state: &str, record: &str) -> Value {
     json!({ "id": id, "state": state, "record": { "id": record } })
@@ -571,14 +597,17 @@ pub async fn run(place: &mut impl Place, case: &Case) -> Result<(), String> {
         ));
     }
 
-    let mut asked = Asked::get("/held");
+    let mut asked = Asked::get("/records");
     if case.token.is_some() {
         asked = asked.bearer();
     }
     let sent = place.send(&asked).await?;
-    let held = Reply::read(&sent, "/held");
+    let held = Reply::read(&sent, "/records");
     if held != Reply::json(200, case.held.clone()) {
-        wrong.push(format!("GET /held after: got {held:?}, not {}", case.held));
+        wrong.push(format!(
+            "GET /records after: got {held:?}, not {}",
+            case.held
+        ));
     }
 
     if wrong.is_empty() {
@@ -608,6 +637,11 @@ pub fn cases() -> Vec<Case> {
         an_ending_the_store_could_not_keep(),
         a_never_started_ending_the_store_could_not_keep(),
         a_refused_post_the_store_could_not_keep(),
+        records_listed_and_filtered(),
+        a_patch_that_opens_a_way_out(),
+        a_patch_while_a_command_runs(),
+        a_record_deleted(),
+        a_delete_while_a_command_runs(),
     ]
 }
 
@@ -787,7 +821,7 @@ fn a_post_with_no_token() -> Case {
             "decision_0025_a_post_with_no_token",
             vec![
                 Step::Send(Asked::post("r1", None), refused.clone()),
-                Step::Send(Asked::get("/held"), refused.clone()),
+                Step::Send(Asked::get("/records"), refused.clone()),
                 Step::Send(wrong, refused),
                 Step::Send(
                     Asked::get("/health"),
@@ -811,7 +845,7 @@ fn health() -> Value {
 
 /// **`STOL-http-submit`** / **`STOL-no-produce`** / decision 0035, point
 /// 4. Each refusal `route` gives, the same in every place: 404 for a path
-/// not served, 405 with what is allowed, 415 for a body that is not said to
+/// not served, `/held` among them (decision 0044), 405 with what is allowed, 415 for a body that is not said to
 /// be JSON, 400 for one that is not JSON and for a record ID that is not
 /// UTF-8; and 404 for a record not held. Nothing is held and nothing said.
 fn each_refusal_route_gives() -> Case {
@@ -819,11 +853,38 @@ fn each_refusal_route_gives() -> Case {
         "stol_http_each_refusal_route_gives",
         vec![
             Step::Send(Asked::get("/nowhere"), Reply::empty(404)),
+            Step::Send(Asked::get("/held"), Reply::empty(404)),
             Step::Send(
-                Asked::new("DELETE", "/held"),
+                Asked::new("DELETE", "/records"),
+                Reply::empty(405).allow("GET,HEAD,POST"),
+            ),
+            Step::Send(
+                Asked::new("PUT", "/records/1"),
+                Reply::empty(405).allow("GET,HEAD,PATCH,DELETE"),
+            ),
+            Step::Send(
+                Asked::new("POST", "/weave"),
                 Reply::empty(405).allow("GET,HEAD"),
             ),
-            Step::Send(Asked::get("/records"), Reply::empty(405).allow("POST")),
+            Step::Send(
+                Asked::patch("1", "{}").typed("text/plain"),
+                Reply::text(415, "Expected request with `Content-Type"),
+            ),
+            Step::Send(
+                Asked::patch("1", "[]"),
+                Reply::json(
+                    400,
+                    json!({ "error": "the body is the patch, and a patch is a JSON object, not an array" }),
+                ),
+            ),
+            Step::Send(
+                Asked::patch("9", "{}"),
+                Reply::json(404, json!({ "error": "no record is held under \"9\"" })),
+            ),
+            Step::Send(
+                Asked::delete("9"),
+                Reply::json(404, json!({ "error": "no record is held under \"9\"" })),
+            ),
             Step::Send(
                 Asked::post("r1", None).typed("text/plain"),
                 Reply::text(415, "Expected request with `Content-Type"),
@@ -985,7 +1046,7 @@ fn a_wait_that_ends() -> Case {
                 Reply::json(201, id("1")),
             ),
             Step::Send(
-                Asked::get("/held"),
+                Asked::get("/records"),
                 Reply::json(200, json!([held("1", "waiting", "w1")])),
             ),
             Step::Pass(WAIT * 3),
@@ -1066,6 +1127,181 @@ fn a_refused_post_the_store_could_not_keep() -> Case {
         vec![refused("r1", NOWHERE)],
         json!([]),
     )
+}
+
+/// **`STOL-http-held`** / decision 0044. `GET /records` is every record
+/// held; with `?state=`, those in that state, and a state the weave has not
+/// is refused as a post sent to it is, and said by no event. `/held` is
+/// not served. `GET /weave` is the weave, as JSON.
+fn records_listed_and_filtered() -> Case {
+    let weave: Value = serde_json::from_str(WEAVE).unwrap_or_default();
+    plain(
+        "stol_http_held_records_listed_and_filtered",
+        vec![
+            Step::Send(Asked::post("r1", None), Reply::json(201, id("1"))),
+            Step::Send(Asked::post("d1", Some("done")), Reply::json(201, id("2"))),
+            Step::Send(
+                Asked::get("/records"),
+                Reply::json(
+                    200,
+                    json!([held("1", "inbox", "r1"), held("2", "done", "d1")]),
+                ),
+            ),
+            Step::Send(
+                Asked::get("/records?state=done"),
+                Reply::json(200, json!([held("2", "done", "d1")])),
+            ),
+            Step::Send(
+                Asked::get("/records?state=failed"),
+                Reply::json(200, json!([])),
+            ),
+            Step::Send(
+                Asked::get("/records?state=nowhere"),
+                Reply::json(422, json!({ "error": NOWHERE })),
+            ),
+            Step::Send(Asked::get("/held"), Reply::empty(404)),
+            Step::Send(Asked::get("/weave"), Reply::json(200, weave)),
+        ],
+        vec![posted("1", "inbox"), posted("2", "done")],
+        json!([held("1", "inbox", "r1"), held("2", "done", "d1")]),
+    )
+}
+
+/// **`STOL-patch`** / decision 0044. A record waits in a state with no
+/// command; a patch that sets the field its way out reads moves it by
+/// that way out, and the reply is the record after, the patch and the
+/// move in its log.
+fn a_patch_that_opens_a_way_out() -> Case {
+    let patched = json!({ "id": "a1", "answer": 42 });
+    plain(
+        "stol_patch_a_patch_that_opens_a_way_out",
+        vec![
+            Step::Send(Asked::post("a1", Some("asking")), Reply::json(201, id("1"))),
+            Step::Send(
+                Asked::patch("1", r#"{"answer":42}"#),
+                Reply::json(
+                    200,
+                    json!({
+                        "id": "1",
+                        "state": "done",
+                        "record": patched,
+                        "log": [
+                            { "to": "asking", "reason": "Posted" },
+                            { "to": "asking", "reason": "Patched" },
+                            { "from": "asking", "to": "done", "reason": "When" }
+                        ]
+                    }),
+                ),
+            ),
+        ],
+        vec![posted("1", "asking"), moved("1", "asking", "done", "When")],
+        json!([{ "id": "1", "state": "done", "record": patched }]),
+    )
+}
+
+/// The events of one record, `l1`, sent to `lingers`, up to its command's
+/// start.
+fn lingering() -> Vec<Value> {
+    vec![posted("1", "lingers"), started("1", "lingers", "lingers")]
+}
+
+/// **`STOL-patch`** / decision 0044. A patch of a record whose state's
+/// command is running is refused, 409: the command was handed the record
+/// as it was. The record is as it was, and moves when the command ends.
+fn a_patch_while_a_command_runs() -> Case {
+    let mut events = lingering();
+    events.extend([
+        event(
+            "command.ended",
+            "1",
+            json!({ "from": "lingers", "command": "lingers", "exit": 0, "stderr": "" }),
+        ),
+        moved("1", "lingers", "done", "Completed"),
+    ]);
+    Case {
+        name: "stol_patch_a_patch_while_a_command_runs",
+        token: None,
+        steps: vec![
+            Step::Send(
+                Asked::post("l1", Some("lingers")),
+                Reply::json(201, id("1")),
+            ),
+            Step::Send(
+                Asked::patch("1", r#"{"answer":42}"#),
+                Reply::json(
+                    409,
+                    json!({ "error": "the command of \"lingers\" is running for record \"1\"" }),
+                ),
+            ),
+            Step::End { said: 1 },
+        ],
+        events,
+        started: vec![("lingers".to_string(), json!({ "id": "l1" }))],
+        held: json!([held("1", "done", "l1")]),
+    }
+}
+
+/// **`STOL-delete`** / **`STOL-arrival`** / decision 0044. A record
+/// deleted is no longer held: it is said gone, with the reason `Deleted`,
+/// is served no longer, cannot be deleted again, and its key still names
+/// the ID it was held under.
+fn a_record_deleted() -> Case {
+    let not_held = Reply::json(404, json!({ "error": "no record is held under \"1\"" }));
+    plain(
+        "stol_delete_a_record_deleted",
+        vec![
+            Step::Send(Asked::post("r1", None), Reply::json(201, id("1"))),
+            Step::Send(Asked::delete("1"), Reply::empty(204)),
+            Step::Send(Asked::get("/records/1"), not_held.clone()),
+            Step::Send(Asked::delete("1"), not_held),
+            Step::Send(Asked::post("r1", None), Reply::json(201, id("1"))),
+        ],
+        vec![
+            posted("1", "inbox"),
+            event(
+                "record.gone",
+                "1",
+                json!({ "from": "inbox", "reason": "Deleted" }),
+            ),
+        ],
+        json!([]),
+    )
+}
+
+/// **`STOL-delete`** / decision 0044. A record deleted while its state's
+/// command runs is gone at once. The command's ending afterwards, where a
+/// place says one, moves nothing and is said by no event; a place that
+/// can end the command ends it, and says none.
+fn a_delete_while_a_command_runs() -> Case {
+    let mut events = lingering();
+    events.push(event(
+        "record.gone",
+        "1",
+        json!({ "from": "lingers", "reason": "Deleted" }),
+    ));
+    Case {
+        name: "stol_delete_a_delete_while_a_command_runs",
+        token: None,
+        steps: vec![
+            Step::Send(
+                Asked::post("l1", Some("lingers")),
+                Reply::json(201, id("1")),
+            ),
+            // Long enough for a place that runs the command to have
+            // started it, and short of its second.
+            Step::Pass(300),
+            Step::Send(Asked::delete("1"), Reply::empty(204)),
+            Step::End { said: 0 },
+            Step::Pass(1_500),
+            Step::Send(
+                Asked::get("/records/1"),
+                Reply::json(404, json!({ "error": "no record is held under \"1\"" })),
+            ),
+        ],
+        events,
+        started: vec![("lingers".to_string(), json!({ "id": "l1" }))],
+        held: json!([]),
+    }
 }
 
 /// Why a [`Flaky`] store failed.

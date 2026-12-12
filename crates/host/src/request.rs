@@ -1,24 +1,25 @@
 //! A request read, and a response to send, with no type of any HTTP
 //! library in either.
 //!
-//! [`route`] reads what a request asks of a stol: its manifest, a record
-//! posted, or the records it holds. What the stol replies is
+//! [`route`] reads what a request asks of a stol: its manifest, its weave,
+//! a record posted, the records it holds, or one of them read, patched or
+//! deleted (decision 0044). What the stol replies is
 //! [`serve`](crate::serve)'s to decide; what is decided here is what a
 //! request asks, and how it is refused when it asks wrongly, so that the
 //! same request gets the same status from every host (decision 0035, point
 //! 4): a path the stol does not serve is 404, a method a path does not take
-//! is 405, a post that is not JSON is 415, a post's body past
-//! [`BODY_LIMIT`] is 413 ([`Response::too_large`]), JSON that does not parse
-//! is 400, and so is a record ID that is not UTF-8 once its escapes are
+//! is 405, a post or a patch that is not JSON is 415, one whose body is
+//! past [`BODY_LIMIT`] is 413 ([`Response::too_large`]), JSON that does not
+//! parse is 400, and so is a record ID that is not UTF-8 once its escapes are
 //! read. Those replies carry a line of text, not JSON: the words for what is
 //! wrong, and after the colon where.
 
 use crate::Reply;
-use crate::serve::{HEALTH_PATH, HEALTH_TYPE, HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
+use crate::serve::{HEALTH_PATH, HEALTH_TYPE, MANIFEST_PATH, RECORDS_PATH, WEAVE_PATH};
 use serde_json::Value;
 
-/// The most a post's body may be, in bytes: 2 MiB. A post of JSON whose
-/// body is more is answered 413 ([`Response::too_large`]) in every place
+/// The most the body of a post or a patch may be, in bytes: 2 MiB. One of
+/// JSON whose body is more is answered 413 ([`Response::too_large`]) in every place
 /// (finding 129). A place that reads a body as it arrives reads no more
 /// than this, and answers [`Response::too_large`] itself when there is
 /// more: that is the one reply, not a choice of its own.
@@ -62,8 +63,28 @@ impl Request {
     /// A `POST` of the JSON `body` to `path`.
     #[must_use]
     pub fn post(path: &str, body: impl Into<Vec<u8>>) -> Self {
+        Self::sending("POST", path, body)
+    }
+
+    /// A `PATCH` of the JSON `body` to `path`.
+    #[must_use]
+    pub fn patch(path: &str, body: impl Into<Vec<u8>>) -> Self {
+        Self::sending("PATCH", path, body)
+    }
+
+    /// A `DELETE` of `path`.
+    #[must_use]
+    pub fn delete(path: &str) -> Self {
         Self {
-            method: "POST".to_string(),
+            method: "DELETE".to_string(),
+            ..Self::get(path)
+        }
+    }
+
+    /// `method` sent to `path` with the JSON `body`.
+    fn sending(method: &str, path: &str, body: impl Into<Vec<u8>>) -> Self {
+        Self {
+            method: method.to_string(),
             path: path.to_string(),
             content_type: Some("application/json".to_string()),
             body: body.into(),
@@ -125,6 +146,20 @@ impl Response {
         )
     }
 
+    /// `GET /weave`, as replied to: 200 and the weave, the bytes the host
+    /// was handed, sent as they are, as JSON; 404 with a JSON error body
+    /// from a host handed a stol's parts and no weave's bytes.
+    #[must_use]
+    pub fn weave(written: Option<&str>) -> Self {
+        match written {
+            Some(written) => Self {
+                body: written.to_string(),
+                ..Reply::refused(200, "").into()
+            },
+            None => Reply::refused(404, "this stol was handed its parts, and no weave").into(),
+        }
+    }
+
     /// The health reply, sent as `application/health+json`.
     #[must_use]
     pub fn health(reply: Reply) -> Self {
@@ -162,8 +197,29 @@ pub enum Route {
         /// `?state=`, percent-decoded; `None` sends it to the start.
         state: Option<String>,
     },
-    /// `GET /held`: every record the stol holds (`STOL-http-held`).
-    Held,
+    /// `GET /records`: every record the stol holds, or those in one state
+    /// (`STOL-http-held`).
+    Records {
+        /// The state asked for, from `?state=`, read as a post's is;
+        /// `None` asks for every record.
+        state: Option<String>,
+    },
+    /// `PATCH /records/{id}`: fields of the record held under `id` changed
+    /// (`STOL-patch`).
+    Patch {
+        /// The ID asked for, percent-decoded.
+        id: String,
+        /// The body sent, which is the patch.
+        body: Value,
+    },
+    /// `DELETE /records/{id}`: the record held under `id` is no longer
+    /// held (`STOL-delete`).
+    Delete {
+        /// The ID asked for, percent-decoded.
+        id: String,
+    },
+    /// `GET /weave`: the weave the stol runs, as it was handed it.
+    Weave,
     /// `GET /health`: that the stol is running, and what it is (decision
     /// 0025).
     Health,
@@ -194,14 +250,15 @@ pub fn route(request: &Request) -> Result<Route, Response> {
         };
     }
     if path == RECORDS_PATH {
-        return if method == "POST" {
-            read_posted(request).map(|body| Route::Submit {
+        let state = read_state(request.query.as_deref());
+        return match method {
+            "POST" => read_posted(request).map(|body| Route::Submit {
                 body,
                 key: request.idempotency_key.clone(),
-                state: read_state(request.query.as_deref()),
-            })
-        } else {
-            Err(Response::empty(405, Some("POST")))
+                state,
+            }),
+            "GET" | "HEAD" => Ok(Route::Records { state }),
+            _ => Err(Response::empty(405, Some("GET,HEAD,POST"))),
         };
     }
     if path == HEALTH_PATH {
@@ -211,9 +268,9 @@ pub fn route(request: &Request) -> Result<Route, Response> {
             Err(Response::empty(405, Some("GET,HEAD")))
         };
     }
-    if path == HELD_PATH {
+    if path == WEAVE_PATH {
         return if reading {
-            Ok(Route::Held)
+            Ok(Route::Weave)
         } else {
             Err(Response::empty(405, Some("GET,HEAD")))
         };
@@ -225,16 +282,20 @@ pub fn route(request: &Request) -> Result<Route, Response> {
         .and_then(|rest| rest.strip_prefix('/'))
         .filter(|id| !id.is_empty() && !id.contains('/'))
     {
-        return if reading {
-            read_id(id).map(|id| Route::Record { id })
-        } else {
-            Err(Response::empty(405, Some("GET,HEAD")))
+        return match method {
+            "GET" | "HEAD" => read_id(id).map(|id| Route::Record { id }),
+            "PATCH" => {
+                let id = read_id(id)?;
+                read_posted(request).map(|body| Route::Patch { id, body })
+            }
+            "DELETE" => read_id(id).map(|id| Route::Delete { id }),
+            _ => Err(Response::empty(405, Some("GET,HEAD,PATCH,DELETE"))),
         };
     }
     Err(Response::empty(404, None))
 }
 
-/// The JSON a `POST /records` carries: 415 when it is not said to be
+/// The JSON a `POST /records` or a `PATCH /records/{id}` carries: 415 when it is not said to be
 /// JSON, 413 when its body is past [`BODY_LIMIT`], 400 when it does not
 /// parse.
 fn read_posted(request: &Request) -> Result<Value, Response> {

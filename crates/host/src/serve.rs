@@ -12,12 +12,15 @@
 //!   record is handed to `step` by the host, which drops a post whose key
 //!   it handed before (`STOL-arrival`), and replied to ([`verdict`],
 //!   [`Reply::submitted`]).
-//! - [`held`] and [`Reply::held`]: every record the stol holds, each as it
-//!   stands now, at [`HELD_PATH`]. It reads the store through [`Served`].
-//!
+//! - [`held`] and [`Reply::held`]: every record the stol holds, or those
+//!   in one state, each as it stands now, at `GET` of [`RECORDS_PATH`]
+//!   (decision 0044). It reads the store through [`Served`].
 //! - [`record`] and [`Reply::record`]: one record with its log, at
 //!   `GET /records/{id}` ([`WithLog`]). It reads the store through
-//!   [`Served::held_under`].
+//!   [`Served::held_under`]. A patch is replied to with the same.
+//! - [`patch`]: the body of a `PATCH /records/{id}`, read as a patch.
+//! - [`Response::weave`](crate::request::Response::weave): the weave the
+//!   stol runs, at [`WEAVE_PATH`].
 //! - [`Reply::health`]: that the stol is running, and what it is, at
 //!   [`HEALTH_PATH`].
 //!
@@ -29,7 +32,7 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use stol_core::{Exited, StolManifest};
 
 use stol_engine::record::{Entry, Held, Unwritable};
@@ -39,7 +42,8 @@ use stol_engine::store::{MemoryStore, Store};
 /// Where a stol serves its manifest (`STOL-http-manifest`).
 pub const MANIFEST_PATH: &str = "/.well-known/stol.json";
 
-/// Where a stol accepts records (`STOL-http-submit`).
+/// Where a stol accepts records (`STOL-http-submit`) and serves every
+/// record it holds (`STOL-http-held`); a record held is at this and its ID.
 pub const RECORDS_PATH: &str = "/records";
 
 /// The request header that is a post's own ID (`STOL-arrival`): the IETF
@@ -47,9 +51,9 @@ pub const RECORDS_PATH: &str = "/records";
 /// the standing rule).
 pub const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
 
-/// Where a stol serves every record it holds: `GET /held`
-/// (`STOL-http-held`).
-pub const HELD_PATH: &str = "/held";
+/// Where a stol serves the weave it runs, as it was handed it: `GET
+/// /weave` (decision 0044).
+pub const WEAVE_PATH: &str = "/weave";
 
 /// Where a stol says it is running and what it is: `GET /health`, served
 /// with or without the token (decision 0025). The threading's
@@ -190,7 +194,7 @@ pub enum SubmitError {
 impl SubmitError {
     /// The HTTP status this refusal is replied with: 400 for a shape
     /// error, 422 for a gate error, 500 for a store that could not keep the
-    /// record, the status a read of `/held` the store could not make gets.
+    /// record, the status a read of `/records` the store could not make gets.
     #[must_use]
     pub fn status(&self) -> u16 {
         match self {
@@ -216,7 +220,7 @@ impl std::error::Error for SubmitError {}
 /// A store a host can serve a stol's records from.
 ///
 /// The engine's [`Store`] returns what a step asks. A host also replies to
-/// `GET /held`, which asks for every record the stol holds. A store replies
+/// `GET /records`, which asks for every record the stol holds. A store replies
 /// from wherever it keeps them.
 pub trait Served<R>: Store<R> {
     /// Every record held, in the order each was first saved.
@@ -251,7 +255,7 @@ impl<R: Clone> Served<R> for MemoryStore<R> {
 /// One record with its log, as `GET /records/{id}` shows it (decision
 /// 0025, points 7 and 8): `{"id", "state", "since", "log", "record"}`. The
 /// stol's own facts of the record sit beside it, and the record is as it
-/// stands now, with no `state` written into it. `GET /held` serves no log.
+/// stands now, with no `state` written into it. `GET /records` serves no log.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WithLog {
     /// The ID the record is held under.
@@ -348,7 +352,7 @@ where
     with_log(&held).map(Some).map_err(StepError::Unwritable)
 }
 
-/// **`STOL-http-held`.** A held record as `GET /held` shows it:
+/// **`STOL-http-held`.** A held record as `GET /records` shows it:
 /// `{"id", "state", "since", "record"}`. The stol's own facts of the
 /// record sit beside it, and the record is as it stands now (decision 0025,
 /// point 8): it has a `state` field only when its sender wrote one.
@@ -419,7 +423,7 @@ impl Reply {
         }
     }
 
-    /// `GET /held`, as replied to: 200 and the records as they stand. A
+    /// `GET /records`, as replied to: 200 and the records as they stand. A
     /// store that could not be read is a 500 with the same JSON error body a
     /// refused submit gets: the failure is this stol's, not the caller's.
     #[must_use]
@@ -434,6 +438,16 @@ impl Reply {
                 status: 500,
                 body: json!({ "error": error.to_string() }),
             },
+        }
+    }
+
+    /// A request refused with `status` for `why`, said as a refused submit
+    /// is: a JSON error body.
+    #[must_use]
+    pub fn refused(status: u16, why: &str) -> Self {
+        Self {
+            status,
+            body: json!({ "error": why }),
         }
     }
 
@@ -467,17 +481,40 @@ impl Reply {
 ///
 /// [`SubmitError::Shape`], in words, when the body is not a JSON object.
 pub fn posted(body: Value) -> Result<Value, SubmitError> {
+    match body {
+        Value::Object(_) => Ok(body),
+        other => Err(not_an_object("record", &other)),
+    }
+}
+
+/// **`STOL-patch`.** The patch a `PATCH /records/{id}` carries: its body,
+/// a JSON object laid over the record as a JSON Merge Patch (RFC 7396).
+///
+/// # Errors
+///
+/// [`SubmitError::Shape`], in words, when the body is not a JSON object:
+/// a merge patch that is none would replace the whole record with what is
+/// not a record.
+pub fn patch(body: Value) -> Result<Map<String, Value>, SubmitError> {
+    match body {
+        Value::Object(fields) => Ok(fields),
+        other => Err(not_an_object("patch", &other)),
+    }
+}
+
+/// Why `body`, which is not a JSON object, is not a `what`.
+fn not_an_object(what: &str, body: &Value) -> SubmitError {
     let kind = match body {
-        Value::Object(_) => return Ok(body),
         Value::Null => "null",
         Value::Bool(_) => "a boolean",
         Value::Number(_) => "a number",
         Value::String(_) => "a string",
-        Value::Array(_) => "an array",
+        // An object is not refused: no caller hands one in.
+        Value::Array(_) | Value::Object(_) => "an array",
     };
-    Err(SubmitError::Shape {
-        message: format!("the body is the record, and a record is a JSON object, not {kind}"),
-    })
+    SubmitError::Shape {
+        message: format!("the body is the {what}, and a {what} is a JSON object, not {kind}"),
+    }
 }
 
 /// The post's own ID, read from its `Idempotency-Key` header, when it has
@@ -608,21 +645,27 @@ fn rfc3339(millis: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{milli:03}Z")
 }
 
-/// **`STOL-http-held`.** `GET /held`: every record the stol holds, as it
+/// **`STOL-http-held`.** `GET /records`: every record the stol holds, as it
 /// stands now ([`as_it_stands`]): with the ID the store handed out and
 /// since when it has been in its state, in the order each was first saved.
+/// With a `state`, only the records in that state: whether the stol has
+/// such a state is the host's to ask first.
 ///
 /// # Errors
 ///
 /// [`StepError::Store`], the store's error, when it could not be read;
 /// [`StepError::Unwritable`] when a record held cannot be written as JSON.
-pub fn held<R, S>(engine: &Engine<R, S>) -> Result<Vec<AsItStands>, StepError<S::Error>>
+pub fn held<R, S>(
+    engine: &Engine<R, S>,
+    state: Option<&str>,
+) -> Result<Vec<AsItStands>, StepError<S::Error>>
 where
     R: Serialize + DeserializeOwned,
     S: Served<R>,
 {
     let held = engine.store().every_held().map_err(StepError::Store)?;
     held.iter()
+        .filter(|held| state.is_none_or(|state| held.state == state))
         .map(|held| as_it_stands(held).map_err(StepError::Unwritable))
         .collect()
 }

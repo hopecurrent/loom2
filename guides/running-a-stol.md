@@ -60,8 +60,12 @@ who can reach the port can post a record, and so have a command run.
 | request | what it does |
 |---|---|
 | `POST /records` | holds the body as a record; `?state=<state>` names where |
-| `GET /held` | every record held, each `{"id","state","since","record"}` |
+| `GET /records` | every record held, each `{"id","state","since","record"}` |
+| `GET /records?state=<state>` | only the records in that state |
 | `GET /records/{id}` | one record, with its log |
+| `PATCH /records/{id}` | changes fields of the record, never its state; replies with the record |
+| `DELETE /records/{id}` | the record is no longer held |
+| `GET /weave` | the weave this stol runs, as it was handed it |
 | `GET /health` | running, the build, the weavecode version, the weave's name and SHA-256; needs no token |
 | `GET /.well-known/stol.json` | the manifest |
 
@@ -69,6 +73,25 @@ The body of a post is the record itself, any JSON object.
 `Idempotency-Key` is the post's own ID, a string in double quotes: the
 same key sent again is answered as the first time, and no second record
 is held. With no key, every post is a new record.
+
+The body of a patch is a JSON object, laid over the record as a JSON
+Merge Patch (RFC 7396): a field given is set, a field given as `null` is
+removed. A patch cannot name a state. After it the stol tries the ways
+out of the record's state again, so a record that waits in a state with
+no command moves when a `when` now holds:
+
+```bash
+curl -X PATCH localhost:3000/records/1 -H 'content-type: application/json' \
+  -d '{"answer":"ship it"}'
+curl -X DELETE localhost:3000/records/1
+```
+
+A patch is refused with 409 while the command of the record's state is
+running: the command was handed the record as it was. A delete is not:
+the record is gone at once, the command is killed where the place can
+kill one (the laptop does; a Worker lets its container run to its end),
+and its ending moves nothing. A delete is said as the event `gone`, with
+the reason `Deleted`. `PUT` is not served.
 
 Six events, as CloudEvents, go to the adapters the threading lists: a
 record posted, refused, moved or gone, and a command started or ended.

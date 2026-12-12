@@ -17,7 +17,7 @@ fn token(secret: &str) -> Result<Token, String> {
 #[test]
 fn token_none_lets_every_request_through() {
     assert!(allows(None, "POST", "/records", None));
-    assert!(allows(None, "GET", "/held", Some("Bearer anything")));
+    assert!(allows(None, "GET", "/records", Some("Bearer anything")));
 }
 
 /// Decision 0025, point 9. With a token, a request is served only when it
@@ -27,7 +27,7 @@ fn token_none_lets_every_request_through() {
 #[test]
 fn token_set_lets_through_only_the_bearer_of_it() -> Result<(), String> {
     let token = token("s3cret")?;
-    let held = |authorization: Option<&str>| allows(Some(&token), "GET", "/held", authorization);
+    let held = |authorization: Option<&str>| allows(Some(&token), "GET", "/records", authorization);
 
     assert!(held(Some("Bearer s3cret")));
     assert!(held(Some("bearer s3cret")));

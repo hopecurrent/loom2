@@ -232,7 +232,7 @@ async fn dash_serves_one_page_on_loopback_that_asks_again() -> TestResult {
 /// Decision 0026, point 5. For each stol, in the order the threadings
 /// were given, the page is told its health from `GET /health` (up, the
 /// release, the weave's name and SHA-256), whether that SHA-256 is the
-/// weave file's here, and the number of records `GET /held` says are in
+/// weave file's here, and the number of records `GET /records` says are in
 /// each state, drawn in the weave as SVG.
 #[tokio::test]
 async fn dash_shows_health_and_what_each_stol_holds() -> TestResult {
@@ -406,7 +406,7 @@ async fn a_stol_that_does_not_answer_is_shown_down() -> TestResult {
 /// `Authorization`.
 type Asked = Arc<Mutex<Vec<(String, String, Option<String>)>>>;
 
-/// A stol made up here that answers `/health` with `health` and `/held`
+/// A stol made up here that answers `/health` with `health` and `/records`
 /// with `held`, and writes down what it is asked. Its address.
 async fn made_up(health: (u16, String), held: (u16, String), asked: Asked) -> std::io::Result<u16> {
     let answer = |reply: (u16, String)| {
@@ -431,7 +431,7 @@ async fn made_up(health: (u16, String), held: (u16, String), asked: Asked) -> st
     };
     let app = Router::new()
         .route("/health", get(answer(health)))
-        .route("/held", get(answer(held)))
+        .route("/records", get(answer(held)))
         .with_state(asked);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
@@ -440,7 +440,7 @@ async fn made_up(health: (u16, String), held: (u16, String), asked: Asked) -> st
 }
 
 /// Decision 0026, point 5. The dashboard asks each stol `GET /health`
-/// without the token and `GET /held` with it, and nothing else: it changes
+/// without the token and `GET /records` with it, and nothing else: it changes
 /// nothing on any stol. The token reaches neither the page nor what the
 /// page is told; only its variable's name does.
 #[tokio::test]
@@ -481,7 +481,7 @@ async fn dash_asks_only_and_keeps_the_token_from_the_page() -> TestResult {
     assert_eq!(asked.len(), 2, "{asked:?}");
     for (method, path, authorization) in &asked {
         assert_eq!(method, "GET");
-        let expected = (path == "/held").then(|| format!("Bearer {SECRET}"));
+        let expected = (path == "/records").then(|| format!("Bearer {SECRET}"));
         assert_eq!(authorization, &expected, "{path}");
     }
     dash.stop().await?;
@@ -491,7 +491,7 @@ async fn dash_asks_only_and_keeps_the_token_from_the_page() -> TestResult {
 /// Decision 0026, point 5. A stol whose answers are not a stol's is
 /// shown as down, or its holdings as not read, with why: a health that is
 /// not 200, not JSON, or not `pass`; a held that is refused or not a
-/// list. A token whose variable is not set is said, and `/held` is not
+/// list. A token whose variable is not set is said, and `/records` is not
 /// asked without it.
 #[tokio::test]
 async fn answers_that_are_not_a_stols_are_said() -> TestResult {

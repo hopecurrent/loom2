@@ -134,7 +134,7 @@ impl<R> Held<R> {
 }
 
 /// One entry of a record's log (decisions 0024 and 0025, points 5 and 6):
-/// a move it made, or its being placed, and, where the move came after the
+/// a move it made, its being placed, or a patch laid over it, and, where the move came after the
 /// command of the state it left ended, that command and what the host said
 /// of how it ended. Kept as JSON in this shape, a field that does not apply
 /// left out.
@@ -183,6 +183,46 @@ impl Entry {
             cut: false,
         }
     }
+}
+
+impl Entry {
+    /// A patch laid over the record at `at`, while it was in `state`
+    /// (decision 0044): not a move, so it has no `from`, and `to` is the
+    /// state the record was in.
+    #[must_use]
+    pub fn patched(state: impl Into<String>, at: u64) -> Self {
+        Self {
+            reason: Reason::Patched,
+            ..Self::posted(state, at)
+        }
+    }
+}
+
+/// **`STOL-patch`.** `record` with `patch` laid over it as a JSON Merge
+/// Patch (RFC 7396): a field given is set, a field given as `null` is
+/// removed, and an object given is laid over the object the record has
+/// there, field by field.
+pub(crate) fn merged(record: Value, patch: &Map<String, Value>) -> Value {
+    let mut fields = match record {
+        Value::Object(fields) => fields,
+        // What is not an object is replaced by one, as the RFC says.
+        _ => Map::new(),
+    };
+    for (name, given) in patch {
+        match given {
+            Value::Null => {
+                fields.remove(name);
+            }
+            Value::Object(inner) => {
+                let before = fields.remove(name).unwrap_or(Value::Null);
+                fields.insert(name.clone(), merged(before, inner));
+            }
+            given => {
+                fields.insert(name.clone(), given.clone());
+            }
+        }
+    }
+    Value::Object(fields)
 }
 
 /// What a step reads of a stol's weave: its table, each state's

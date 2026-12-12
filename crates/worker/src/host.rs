@@ -234,6 +234,7 @@ impl<Q: Sql> Host<Q> {
         let store = SqlStore::open(sql).map_err(|error| format!("record store: {error}"))?;
         let told = Told {
             weave: WeaveId::of(&config.name, config.weave.as_bytes()),
+            written: Some(config.weave.clone()),
             token: config.token.clone(),
             adapters: config
                 .adapters

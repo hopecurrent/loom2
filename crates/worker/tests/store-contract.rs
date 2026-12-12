@@ -1,7 +1,7 @@
 //! What the engine asks of a store, asked of every store there is.
 //!
 //! **`STOL-step-record`** / **`STOL-host`.** The engine's `Store` says what
-//! each call returns, `Served` what `GET /held` reads, and `Keep` what a
+//! each call returns, `Served` what `GET /records` reads, and `Keep` what a
 //! host asks beside: the ID a post's key was held under, and a step with
 //! its key as one write (decision 0035, point 2). The store in memory, the
 //! journal in a file and the store in SQLite are held to the same words
@@ -30,7 +30,7 @@ fn held(id: &str, since: u64, state: &str) -> Held<Value> {
     Held::new(id, state, json!({ "id": id }), since)
 }
 
-/// Whether `store` holds a record under `id`: whether `GET /held` serves
+/// Whether `store` holds a record under `id`: whether `GET /records` serves
 /// one.
 fn holds<S: Served<Value>>(store: &S, id: &str) -> Result<bool, S::Error> {
     Ok(store.every_held()?.iter().any(|held| held.id() == id))

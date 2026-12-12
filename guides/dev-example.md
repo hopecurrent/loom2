@@ -33,7 +33,7 @@ When the work cannot be done it exits 1, and the record takes `failed`.
 green, that every changed file is under an allowed path, that the branch
 merges into `base`, and the checks `STOL_CHECKS` names. Each script's
 header says what it reads. They need `git` and `jq`, and the repository
-must be one you can push to. `curl localhost:3000/held` shows where the
+must be one you can push to. `curl localhost:3000/records` shows where the
 work stands, and `curl localhost:3000/records/1` its log.
 
 The agent is whatever command you set `STOL_AGENT` to. It is run with

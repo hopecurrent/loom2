@@ -6,8 +6,8 @@
 //! axum here reads a request's bytes into a [`request::Request`], hands it
 //! to the host (`Fetch`), and sends back the [`request::Response`] it
 //! gets. A body is read only when the host reads one (`Fetch::reads_body`),
-//! a post of JSON to `/records`, and no further than the host's limit
-//! ([`request::BODY_LIMIT`]): a body with more is not read past it, and is
+//! a post of JSON to `/records` or a patch of JSON to a record, and no
+//! further than the host's limit ([`request::BODY_LIMIT`]): a body with more is not read past it, and is
 //! answered with the host's own reply to it ([`request::Response::too_large`]),
 //! the reply every place gives (finding 129).
 
@@ -28,7 +28,7 @@ use stol_host::request;
 use stol_host::serve;
 use stol_host::threading::CHALLENGE;
 
-pub use stol_host::serve::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
+pub use stol_host::serve::{MANIFEST_PATH, RECORDS_PATH, SubmitError, WEAVE_PATH};
 
 /// What axum hands each request to: the host, behind its lock.
 pub(crate) trait Fetch: Send + Sync {

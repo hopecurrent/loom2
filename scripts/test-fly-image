@@ -14,7 +14,7 @@
 # 8080 published, as fly.toml says, and checks:
 #   - the image is for the platform it was built for
 #   - GET /health, with no token: 200, application/health+json, "pass"
-#   - GET /held with no token: 401
+#   - GET /records with no token: 401
 #   - an issue posted with the token and an Idempotency-Key is held in
 #     `accepted`, a bad one in `rejected`: `validate` ran with the image's jq
 #   - a new container on the same volume holds both in their states, and
@@ -108,13 +108,13 @@ stop() {
     container=""
 }
 
-state_of() { # state_of ID — the state the record is held in, from /held
-    http GET /held -H "Authorization: Bearer $STOL_TOKEN" | body_of \
+state_of() { # state_of ID — the state the record is held in, from /records
+    http GET /records -H "Authorization: Bearer $STOL_TOKEN" | body_of \
         | jq_in -r --arg id "$1" '.[] | select(.id == $id) | .state'
 }
 
 held_count() {
-    http GET /held -H "Authorization: Bearer $STOL_TOKEN" | body_of | jq_in 'length'
+    http GET /records -H "Authorization: Bearer $STOL_TOKEN" | body_of | jq_in 'length'
 }
 
 post() { # post KEY BODY — prints the status and the body
@@ -148,9 +148,9 @@ reply=$(http GET /health)
 [ "$(echo "$reply" | body_of | jq_in -r .status)" = pass ] || fail "GET /health: $reply"
 pass "GET /health with no token: 200 application/health+json, status pass"
 
-reply=$(http GET /held)
-[ "$(echo "$reply" | status_of)" = 401 ] || fail "GET /held with no token: $reply"
-pass "GET /held with no token: 401"
+reply=$(http GET /records)
+[ "$(echo "$reply" | status_of)" = 401 ] || fail "GET /records with no token: $reply"
+pass "GET /records with no token: 401"
 
 reply=$(post issue-good "$good")
 [ "$(echo "$reply" | status_of)" = 201 ] || fail "the good issue: $reply"

@@ -185,14 +185,14 @@ The work item's `repository` must be an HTTPS address on `GIT_ORIGIN`, as
    repository should have a `work/<id>` branch:
 
    ```bash
-   curl https://your-dev-address/held/work-item
+   curl https://your-dev-address/records
    ```
 
 If the work item stays `leased`, ask the runner for `work-failed` records;
 each carries the reason:
 
 ```bash
-curl https://your-runner-address/held/work-failed
+curl https://your-runner-address/records
 ```
 
 ## What a container can reach

@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use stol_core::StolManifest;
 use stol_host::AsItStands;
-use stol_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
+use stol_server::http::{MANIFEST_PATH, RECORDS_PATH};
 use stol_server::stol::RunningStol;
 use stol_server::threading::{self, Threading};
 
@@ -95,10 +95,10 @@ async fn post(client: &reqwest::Client, base: &str, record: &Value) -> Result<u1
 }
 
 /// The records the stol at the address holds, as they stand: what
-/// `GET /held` serves.
+/// `GET /records` serves.
 async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, Failure> {
     let held: Vec<AsItStands> = client
-        .get(format!("{base}{HELD_PATH}"))
+        .get(format!("{base}{RECORDS_PATH}"))
         .send()
         .await?
         .json()

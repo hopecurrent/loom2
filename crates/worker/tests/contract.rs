@@ -311,6 +311,11 @@ cases![
     decision_0035_an_ending_the_store_could_not_keep,
     decision_0035_a_never_started_ending_the_store_could_not_keep,
     decision_0035_a_refused_post_the_store_could_not_keep,
+    stol_http_held_records_listed_and_filtered,
+    stol_patch_a_patch_that_opens_a_way_out,
+    stol_patch_a_patch_while_a_command_runs,
+    stol_delete_a_record_deleted,
+    stol_delete_a_delete_while_a_command_runs,
 ];
 
 /// **Decision 0035, point 5.** Every case of the contract is run on the

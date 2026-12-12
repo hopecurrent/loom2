@@ -15,7 +15,7 @@ use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::json;
 use stol_host::AsItStands;
-use stol_server::http::{HELD_PATH, RECORDS_PATH};
+use stol_server::http::RECORDS_PATH;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
@@ -117,7 +117,7 @@ async fn stol_host_binary_runs_a_threading_and_stops_when_told() -> TestResult {
         .await?;
     assert_eq!(posted.status().as_u16(), 201);
     let held: Vec<AsItStands> = client
-        .get(format!("{base}{HELD_PATH}"))
+        .get(format!("{base}{RECORDS_PATH}"))
         .send()
         .await?
         .json()
@@ -237,7 +237,7 @@ async fn stol_host_binary_runs_a_weave_and_its_leaves_folder() -> TestResult {
     let mut states = Vec::new();
     for _ in 0..2_000 {
         let held: Vec<AsItStands> = client
-            .get(format!("{base}{HELD_PATH}"))
+            .get(format!("{base}{RECORDS_PATH}"))
             .send()
             .await?
             .json()
