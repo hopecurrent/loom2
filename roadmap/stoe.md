@@ -1132,7 +1132,7 @@ the writer's choice, and the owner may change any of them.
 
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
-| [32.1](../design/work/32.1-stoe-test-runs-a-weaves-cases.md) | `stoe test <case file or folder>…` runs a weave's cases in process, on the host over a store in memory: each command ended at once as the case says, time passing by itself; it prints each record's trace, and the ways out no case took; `--json`; exits 0, 1 or 2 | S | built, in review | — | — |
+| [32.1](../design/work/32.1-stoe-test-runs-a-weaves-cases.md) | `stoe test <case file or folder>…` runs a weave's cases in process, on the host over a store in memory: each command ended at once as the case says, time passing by itself; it prints each record's trace, and the ways out no case took; `--json`; exits 0, 1 or 2 | S | done, #297 | — | — |
 
 **Not in this item.** `--real`, which runs the weave's own commands; a
 debugger; anything about models. **Not in this repository.**
