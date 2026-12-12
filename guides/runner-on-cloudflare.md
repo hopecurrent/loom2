@@ -58,7 +58,7 @@ it. Hold the deploy until that is in place, or keep the address private.
 
 Nothing is added to a threading for it. The Worker reads the document
 the native host reads, `examples/runner.json` key
-for key, and a leaf is still a command:
+for key, and a call is still a command:
 
 ```json
 "leaves": {

@@ -40,14 +40,14 @@ The agent is whatever command you set `STOL_AGENT` to. It is run with
 `sh -c` in the checkout, with the brief's text on stdin and its path in
 `$STOL_BRIEF`; what it leaves changed is the work. Nothing is bundled and
 nothing is assumed about it, so start with something free, a script of
-your own. If your agent hangs, the leaf's `limit` ends it: after ten
+your own. If your agent hangs, the call's `limit` ends it: after ten
 minutes the host kills the command and everything it started, and the
 record takes `failed`.
 
 ## The agent runs in a container
 
 The agent, and the building and testing of what it wrote, run in a
-container on your machine and not directly on it. To the host the leaf is
+container on your machine and not directly on it. To the host the call is
 still a command with a record on its stdin and one on its stdout.
 
 Build the image once. It takes a few minutes and about 2 GB:
@@ -83,7 +83,7 @@ the repository the checkout was cloned from, any git credential, the
 docker socket. It never pushes. It runs as you and not as root, with every
 capability dropped, no new privileges, and a limit on memory, CPUs and
 processes. It is removed when it ends, and it ends when the script outside
-does, however that ends: the leaf's `limit` reaching it included.
+does, however that ends: the call's `limit` reaching it included.
 
 `scripts/work` reads these from the environment of the stol's host:
 
