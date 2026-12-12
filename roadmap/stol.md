@@ -1152,7 +1152,7 @@ choice, and the owner may change any of them.
 
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
-| [33.1](../design/work/33.1-a-stol-serves-records-as-rest.md) | One noun, `records`: `GET /records` and `?state=` in place of `/held`, which is removed; `PATCH /records/{id}`, a JSON Merge Patch that never sets the state, after which the ways out are tried again; `DELETE /records/{id}`, said `gone` with the reason `Deleted`; `GET /weave`. A patch is refused while the record's command runs; a delete is not, and the laptop kills the command. In the host, carried by the laptop and the Worker, with cases in the contract; `stol dash`, the scripts, the guides and the examples ask `/records` | M | built, #304: not on `main` yet | — | — |
+| [33.1](../design/work/33.1-a-stol-serves-records-as-rest.md) | One noun, `records`: `GET /records` and `?state=` in place of `/held`, which is removed; `PATCH /records/{id}`, a JSON Merge Patch that never sets the state, after which the ways out are tried again; `DELETE /records/{id}`, said `gone` with the reason `Deleted`; `GET /weave`. A patch is refused while the record's command runs; a delete is not, and the laptop kills the command. In the host, carried by the laptop and the Worker, with cases in the contract; `stol dash`, the scripts, the guides and the examples ask `/records` | M | done, #304 | — | — |
 
 **Not in this item.** An event for a patch; ending a container on a
 Worker when its record is deleted; lists by anything but the state, or in
