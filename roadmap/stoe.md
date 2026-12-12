@@ -26,7 +26,7 @@ Zero other state is recorded here.
 
 ## Where we are
 
-As of 2026-12-11, late, read against `main` at `df703b0`. Rewritten that
+As of 2026-12-11, late, read against `main` at `1de258b`. Rewritten that
 day in today's words; what it said before is in the history of this file.
 
 A **stoe** reads one **weave**, holds records and moves them as the weave

@@ -9,7 +9,7 @@ stands.
 
 Stoe has never been released: no tag, no GitHub release, no published
 binary or image (`git tag` and `gh release list --repo hopecurrent/stoe`
-show none, read against `main` at `df703b0`). The workspace `Cargo.toml`
+show none, read against `main` at `1de258b`). The workspace `Cargo.toml`
 says `version = "0.1.0"` and `publish = false`. The repository is public.
 Nothing is deployed: every proof is on a laptop.
 
@@ -23,7 +23,7 @@ only `https`, hides a redirect's address and holds its path (#289);
 30.1 and 30.2, the ClickHouse adapter's setup script and `sto dash`
 reading as a reader (#273, #287); 31.1 and 31.2, an event carries fields
 of its record and the weavecode version is 0.1 (#288, #290, decision
-0039). The design loop weave was moved onto Stoe's `main` at `5d887e5`,
+0039). The design loop weave was moved onto Stoe's `main` at `0da0923`,
 in weavecode 0.1 (`hopecurrent/weave-design-loop` #67). Section 29 is
 written (decision 0036) and none of it is built.
 
