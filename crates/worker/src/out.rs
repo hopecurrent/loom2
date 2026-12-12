@@ -17,6 +17,17 @@
 //! in place of whatever it carried. Neither secret is in the container, and
 //! no message here holds either value: a message names the secret.
 //!
+//! Three limits hold the key and the address in (issue 246):
+//!
+//! - The address must be `https://`, so the key never travels in the clear;
+//!   `http://` is taken only to `localhost`, `127.0.0.1` or `[::1]`, a stand-in
+//!   on the same machine.
+//! - A request whose path has a `..` part, read after its `%` escapes are
+//!   decoded, is refused with 403 before anything is sent, so a request does
+//!   not reach outside a path the address holds (`https://host/prefix`).
+//! - A redirect is not followed, and its `Location` is not handed back
+//!   ([`withheld`]), as it may show the address.
+//!
 //! [`ways_out`] reads the variable and [`onward`] judges one request. Both
 //! are pure functions over strings, as [`crate::git`] is, so a native test
 //! holds every case; `runner/index.js` calls them and the platform.
@@ -134,8 +145,9 @@ fn origin(at: &str) -> Option<String> {
 /// # Errors
 ///
 /// A [`Refusal`]: 500 when `WAYS_OUT` cannot be read, 403 when `url` is at
-/// none of its origins, 502 when a secret the way out names is not set or
-/// does not hold an address.
+/// none of its origins or its path has a `..` part, 502 when a secret the
+/// way out names is not set, does not hold an address, or holds a plain
+/// `http://` one to a host other than this machine.
 pub fn onward(
     text: &str,
     url: &str,
@@ -157,6 +169,12 @@ pub fn onward(
             }
         })
         .ok_or_else(|| refused(403, "not one of the ways out".to_string()))?;
+    if climbs(rest) {
+        return Err(refused(
+            403,
+            format!("the path asked of the way out at {} has a .. part", way.at),
+        ));
+    }
     let set = |name: &str| {
         secret(name)
             .map(|value| value.trim().to_string())
@@ -189,6 +207,16 @@ pub fn onward(
             ),
         ));
     }
+    if !in_the_clear_only_here(address) {
+        return Err(refused(
+            502,
+            format!(
+                "the secret {} holds an http address: the key is sent only over https, \
+                 or over http to localhost, 127.0.0.1 or [::1]",
+                way.to
+            ),
+        ));
+    }
     let rest = if rest.is_empty() { "/" } else { rest };
     let rest = if rest.starts_with('?') {
         format!("/{rest}")
@@ -199,6 +227,79 @@ pub fn onward(
         url: format!("{address}{rest}"),
         authorization: format!("Bearer {key}"),
     })
+}
+
+/// Whether the header `name` of a way out's answer is kept from the
+/// container: `Location`, which a redirect or a `201` carries, may show the
+/// address the secret holds, and a host never says it (decision 0031,
+/// point 2).
+pub fn withheld(name: &str) -> bool {
+    name.trim().eq_ignore_ascii_case("location")
+}
+
+/// Whether `address`, which starts with `http://` or `https://`, may carry
+/// the key: `https://` anywhere, `http://` only to this machine.
+fn in_the_clear_only_here(address: &str) -> bool {
+    let plain = address
+        .get(..7)
+        .is_some_and(|head| head.eq_ignore_ascii_case("http://"));
+    if !plain {
+        return true;
+    }
+    let authority = address
+        .get(7..)
+        .unwrap_or_default()
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    // `[::1]:8787` or `localhost:8787`: the host is what comes before the
+    // port. A user before an `@` is not this machine's host, so it is not
+    // let through.
+    let host = if authority.starts_with('[') {
+        authority.split_inclusive(']').next().unwrap_or_default()
+    } else {
+        authority.split(':').next().unwrap_or_default()
+    };
+    let port = authority.get(host.len()..).unwrap_or_default();
+    let port_fits = port.is_empty()
+        || port
+            .strip_prefix(':')
+            .is_some_and(|digits| digits.chars().all(|digit| digit.is_ascii_digit()));
+    ["localhost", "127.0.0.1", "[::1]"].contains(&host) && port_fits
+}
+
+/// Whether the path of `rest`, a request's path and query, has a `..` part
+/// once its `%` escapes are decoded. A `\` parts a path as `/` does, as
+/// `fetch` reads an `https` address.
+fn climbs(rest: &str) -> bool {
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
+    decoded(path).split(['/', '\\']).any(|part| part == "..")
+}
+
+/// `text` with each `%` and two hex digits decoded; any other `%` is kept.
+fn decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        let hex = |offset: usize| {
+            bytes
+                .get(at + offset)
+                .and_then(|digit| char::from(*digit).to_digit(16))
+        };
+        match (byte, hex(1), hex(2)) {
+            (b'%', Some(high), Some(low)) => {
+                out.push(u8::try_from(high * 16 + low).unwrap_or(b'%'));
+                at += 3;
+            }
+            _ => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// [`ways_out`] and [`onward`], for the JavaScript that stands between a
@@ -243,6 +344,12 @@ mod wasm {
                 }),
             };
             said.to_string()
+        }
+
+        /// [`super::withheld`]: whether a header of the answer is kept from
+        /// the container.
+        pub fn withheld(name: &str) -> bool {
+            super::withheld(name)
         }
     }
 }
