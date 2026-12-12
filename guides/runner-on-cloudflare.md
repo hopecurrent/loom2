@@ -254,6 +254,23 @@ whose secret is not set answers 502 and names the secret; a list that
 cannot be read stops each container's start and says what is wrong
 ([`crates/worker/src/out.rs`](../crates/worker/src/out.rs)).
 
+Three limits hold the key and the address in:
+
+- **Only `https://`.** A secret that holds a plain `http://` address
+  answers 502 and names the secret, so the key never travels in the clear.
+  `http://` is taken only to `localhost`, `127.0.0.1` or `[::1]`, a
+  stand-in under `wrangler dev`.
+- **The path stays under the address's.** With a path in the address
+  (`https://host/prefix`), a request whose path has a `..` part, read after
+  its `%` escapes are decoded (`%2e%2e`, `..%2f`), answers 403 and nothing
+  is sent. A doubled slash goes on as written: it stays under the path.
+- **A redirect is not followed**, and the answer's `Location` is not handed
+  back to the container, as it may show the address.
+
+Any method and any path under the address go on with the key: what a key
+may do is the key's to limit, at the server that issued it, and the Worker
+forwards.
+
 ## What a piece of work costs
 
 A container is billed for each 10 ms it runs, and nothing while there is
