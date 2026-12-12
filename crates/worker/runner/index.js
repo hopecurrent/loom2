@@ -45,6 +45,9 @@
 //                  0031, point 3): a request to an origin that exists only
 //                  inside the container goes on to the address a secret
 //                  holds, with the key another secret holds as its bearer.
+//                  Only an https address is taken (http only to this
+//                  machine), a path with a `..` part is refused, and a
+//                  redirect's Location is not handed back.
 //
 // The container holds neither the keys nor the token nor those addresses,
 // and reaches no other address.
@@ -394,11 +397,24 @@ export class WayOut extends WorkerEntrypoint {
     const headers = new Headers(request.headers);
     headers.delete("host");
     headers.set("authorization", way.authorization);
-    return fetch(way.url, {
+    // A redirect is not followed, and what the answer says of where it
+    // leads (its Location) is not handed back: it may show the address.
+    const answer = await fetch(way.url, {
       method: request.method,
       headers,
       body: request.body,
       redirect: "manual",
+    });
+    const kept = new Headers(answer.headers);
+    for (const name of [...kept.keys()]) {
+      if (sto.WayOutRule.withheld(name)) {
+        kept.delete(name);
+      }
+    }
+    return new Response(answer.body, {
+      status: answer.status,
+      statusText: answer.statusText,
+      headers: kept,
     });
   }
 }
