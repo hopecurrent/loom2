@@ -1,7 +1,8 @@
 # 0031 — No address of a server in the source
 
 Date: 2026-12-11. Decided by the owner. Adds to decisions 0025 and 0029,
-which stand.
+which stand. Superseded in part by decision 0045, where it gives a Worker a
+container for a command.
 
 ## Context
 

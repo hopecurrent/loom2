@@ -1181,6 +1181,16 @@ stand-ins; carrying a whole record. **Not in this repository.** The design
 loop weave's repository and `hopecurrent/refine` write `say` for `event`,
 give each adapter `hears`, and rename `leaves` once 35.4 is on `main`.
 
+## 34. A Worker runs no command (one item)
+
+Decision 0045. The owner, 2026-12-12: "the worker just plain can't run
+that weave. deploy fail." Its points under "Chosen by the writer" are
+the writer's, and the owner may change any of them.
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [34.1](../design/work/34.1-a-worker-runs-no-command.md) | A Worker runs only a weave whose every state's leaf is a request: one with a command does not start, every such state named, and `scripts/deploy … cloudflare` and `stol check --host` say the same first. The container started for a command is removed from the Worker place | S | — | — | — |
+
 ## Dependency graph
 
 ```

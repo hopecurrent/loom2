@@ -275,6 +275,18 @@ command runs is the host's: a weave and a threading MUST NOT say
 it, and one threading MUST run unchanged on every host. A command
 MAY run more than once for one effect.
 
+**`STOL-worker-requests`.** A Worker makes requests and runs no command
+(decision 0045). A Worker MUST NOT start a weave that has a state whose
+command's leaf is a command, and MUST NOT start a container for one: the
+start MUST fail with one message that names every such state, its verb and
+its command, and says to deploy the weave to a place that runs commands.
+`scripts/deploy <directory> cloudflare` MUST refuse such a weave in the
+same words before anything is run, and `stol check --host` MUST say it for
+a threading with a `wrangler.jsonc` beside it. A weave whose every state's
+leaf is a request, or that has no command, MUST run on a Worker as on any
+other place. This is the one place where `STOL-leaf`'s "one threading MUST
+run unchanged on every host" does not hold.
+
 **`STOL-run`.** A transition that runs an effect MUST declare the results its
 command may give: `run(effect, [results])`. Each result is a record type the
 weave names. Two runs of one effect MUST declare the same results. A run

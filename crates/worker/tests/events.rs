@@ -17,7 +17,6 @@ use stol_engine::define::Weave;
 use stol_host::event::{CONTENT_TYPE, Kind};
 use stol_worker::host::{Config, Host, POST_LIMIT, Post};
 use stol_worker::http::{Request, Response};
-use stol_worker::leaf::{Ended, Finished};
 
 use support::{Sqlite, carrying};
 
@@ -25,23 +24,20 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 const ENDPOINT: &str = "https://changes.example.workers.dev";
 
-/// A change is checked when it is green and parked when it is not. `./check`
-/// runs in `checking`: a pass that is not `big` has no way out, so its
-/// change is let go; a failure parks it.
+/// A change lands when it is green and is parked when it is not; a parked
+/// change is posted again after a minute. A Worker runs no command
+/// (decision 0045), so the events of one, `started` and `ended`, and
+/// `gone`, which only an ending makes, are tested where commands run.
 #[rustfmt::skip]
 fn changes() -> String {
     Weave::from(
         Weave::new()
             .start("posted")
             .state("posted")
-                .when(Expr::field("green")).go("checking")
+                .when(Expr::field("green")).go("landed")
                 .otherwise("parked")
             .state("parked")
                 .after(Duration::from_secs(60)).go("posted")
-            .state("checking")
-                .run("./check")
-                .completed("landed").when(Expr::field("big"))
-                .failed("parked")
             .state("landed"),
     )
     .to_json()
@@ -94,25 +90,12 @@ fn types(events: &[Value]) -> Vec<String> {
         .collect()
 }
 
-/// How command `number` ran to its end with `status`.
-fn ran(number: u64, status: i32, stderr: &str) -> Vec<u8> {
-    let finished = Finished {
-        number,
-        ended: Ended::Ran {
-            status,
-            stdout: String::new(),
-            stderr: stderr.to_string(),
-        },
-    };
-    serde_json::to_vec(&finished).unwrap_or_default()
-}
-
 fn status(replied: (Response, Option<u64>)) -> u16 {
     replied.0.status
 }
 
-/// **Decision 0025, points 1 and 2.** Each of the six events is posted to
-/// an address that takes them all: `POST` to its `url`, with
+/// **Decision 0025, points 1 and 2.** Each event a Worker says, `posted`,
+/// `moved` and `refused`, is posted to an address that takes them all: `POST` to its `url`, with
 /// `Content-Type: application/cloudevents+json` and its headers, a header's
 /// `{ "env": "NAME" }` read from the Worker's secret. The body is one
 /// CloudEvent, version 1.0, whose `source` is the weave's name as the
@@ -126,18 +109,13 @@ fn decision_0025_a_worker_posts_each_of_the_six_events_to_its_address() -> TestR
         status(host.fetch(&post("c1", json!({ "green": true }))?, 2_000)),
         201
     );
-    let number = host.commands()[0].number;
-    assert_eq!(status(host.finished(&ran(number, 0, "ok\n"), 2_500)), 204);
     let mut nowhere = post("c2", json!({ "green": true }))?;
     nowhere.query = Some("state=nowhere".to_string());
     assert_eq!(status(host.fetch(&nowhere, 3_000)), 422);
 
     let posts = host.posts();
     let events = bodies(&posts)?;
-    assert_eq!(
-        types(&events),
-        ["posted", "moved", "started", "ended", "gone", "refused"]
-    );
+    assert_eq!(types(&events), ["posted", "moved", "refused"]);
     for post in &posts {
         assert_eq!(post.url, "https://hooks.test/events?key=q");
         assert_eq!(
@@ -163,32 +141,17 @@ fn decision_0025_a_worker_posts_each_of_the_six_events_to_its_address() -> TestR
     assert_eq!(events[0]["time"], "1970-01-01T00:00:02.000Z");
     assert_eq!(
         events[1]["data"],
-        json!({ "from": "posted", "to": "checking", "reason": "When" })
+        json!({ "from": "posted", "to": "landed", "reason": "When" })
     );
-    assert_eq!(
-        events[2]["data"],
-        json!({ "from": "checking", "command": "./check" })
-    );
-    assert_eq!(
-        events[3]["data"],
-        json!({
-            "from": "checking", "command": "./check",
-            "exit": 0, "stderr": "ok", "duration_ms": 500
-        })
-    );
-    assert_eq!(
-        events[4]["data"],
-        json!({ "from": "checking", "reason": "Gone" })
-    );
-    for event in &events[..5] {
+    for event in &events[..2] {
         assert_eq!(event["subject"], held);
     }
     // A record refused has no ID: it is called by the post's
     // `Idempotency-Key`, as on the laptop.
-    assert_eq!(events[5]["subject"], "c2");
-    assert_eq!(events[5]["data"]["reason"], "Refused");
+    assert_eq!(events[2]["subject"], "c2");
+    assert_eq!(events[2]["data"]["reason"], "Refused");
     assert_eq!(
-        events[5]["data"]["message"],
+        events[2]["data"]["message"],
         "\"nowhere\" is not a state the stol has"
     );
     assert!(host.posts().is_empty(), "each is said once");
@@ -367,60 +330,6 @@ fn decision_0031_point_2_a_worker_reads_an_adapters_address_from_a_variable() ->
     Ok(())
 }
 
-/// **Decision 0025.** A command that ran past its limit ends with
-/// `TimedOut`, and why it has no exit; its record's move says `TimedOut`
-/// where the step says `Failed`, as on the laptop.
-#[test]
-fn decision_0025_a_command_past_its_limit_says_timed_out_on_a_worker() -> TestResult {
-    let mut host = host_with(&every(), &Sqlite::new()?)?;
-    host.fetch(&post("c1", json!({ "green": true }))?, 2_000);
-    let number = host.commands()[0].number;
-    host.posts();
-
-    let limit = Finished {
-        number,
-        ended: Ended::Limit,
-    };
-    assert_eq!(
-        status(host.finished(&serde_json::to_vec(&limit)?, 9_000)),
-        204
-    );
-    let events = bodies(&host.posts())?;
-    assert_eq!(types(&events), ["ended", "moved"]);
-    assert_eq!(events[0]["data"]["reason"], "TimedOut");
-    assert_eq!(events[0]["data"]["duration_ms"], 7_000);
-    assert!(
-        events[0]["data"]["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("ran out of time")),
-        "{}",
-        events[0]
-    );
-    assert_eq!(events[0]["data"].get("exit"), None);
-    assert_eq!(
-        events[1]["data"],
-        json!({ "from": "checking", "to": "parked", "reason": "TimedOut" })
-    );
-
-    // A command never started ends with why, and no exit.
-    host.fetch(&post("c2", json!({ "green": true }))?, 10_000);
-    let number = host.commands()[0].number;
-    host.posts();
-    let lost = Finished {
-        number,
-        ended: Ended::NotStarted("status 500".to_string()),
-    };
-    host.ended(lost, 10_100);
-    let events = bodies(&host.posts())?;
-    assert_eq!(types(&events), ["ended", "moved"]);
-    assert_eq!(
-        events[0]["data"]["message"],
-        "the command could not be started: status 500"
-    );
-    assert_eq!(events[1]["data"]["reason"], "Failed");
-    Ok(())
-}
-
 /// **Decision 0025, "Read without asking": an event's `id` is unique
 /// within its source.** Each event a host says has an ID of its own; a
 /// host started again over the same storage, as an object dropped from
@@ -459,10 +368,8 @@ fn decision_0025_a_post_stops_nothing_and_a_failed_one_is_one_line() -> TestResu
     let mut told = host_with(&every(), &Sqlite::new()?)?;
     let mut quiet = host_with(&json!([]), &Sqlite::new()?)?;
     for host in [&mut told, &mut quiet] {
-        let first = host.fetch(&post("c1", json!({ "green": true }))?, 2_000);
+        let first = host.fetch(&post("c1", json!({ "green": false }))?, 2_000);
         assert_eq!(first.0.status, 201);
-        let number = host.commands()[0].number;
-        assert_eq!(status(host.finished(&ran(number, 1, ""), 2_500)), 204);
         let held = host.fetch(&Request::get("/records"), 3_000).0;
         let held: Value = serde_json::from_str(&held.body)?;
         assert_eq!(held[0]["state"], "parked");

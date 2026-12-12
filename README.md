@@ -8,7 +8,9 @@ JSON object, posted over HTTP.
 Use it where work goes through stages with rules, and no stage may be
 skipped: a record reaches a state only by a way out the weave writes, and
 every move is kept in the record's log. The same weave runs on a laptop,
-in a container, on Fly.io or on a Cloudflare Worker.
+in a container or on Fly.io. A Cloudflare Worker is like a web page: it
+runs no command, so it runs a weave with none, and refuses one with a
+command before it starts.
 
 stol is the project: the stol, the hosts that run it, and the tools that
 check and draw a weave.
@@ -125,8 +127,6 @@ A weave can run commands. Do not run a weave you do not trust.
 - [The issues example](examples/issues/README.md): one weave with its
   command in a container, and on Fly.io.
 - [Adapters](adapters/README.md): where a stol's events go.
-- [The Cloudflare guide](guides/runner-on-cloudflare.md): a stol on a
-  Worker.
 
 ## Development
 

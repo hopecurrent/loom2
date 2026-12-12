@@ -50,7 +50,7 @@ pass.
 | **effect** | a named side effect a way out runs: `step` returns it as an envelope produced, and the host has a call carry it out (decisions 0013, 0015) | "action", "hook", "callback", "side effect" |
 | **error** | the gate's negative reply: a message saying why it did not pass. The verb "refuse" is ordinary English for a machine declining; the *noun* is retired | "refusal", "rejection", "denial", "violation" |
 | **failure kind** | which of the four replies a failure gets: input, upstream, local, construction | "class", "category", "severity", "level" |
-| **host** | whatever keeps a stol's store, has a clock and a network, and calls `step`: a process with a timer, a Durable Object with an alarm, a test (decisions 0012, 0013) | "runtime", "server", "scheduler" |
+| **host** | whatever keeps a stol's store, has a clock and a network, and calls `step`: a process with a timer, a Durable Object with an alarm, a test (decisions 0012, 0013). A Worker's Durable Object runs no command: a weave with a state that runs one does not start there (decision 0045) | "runtime", "server", "scheduler" |
 | **step** | the one thing a stol does: take what arrived and the time, place and move its records, and return what was produced and when to wake next (decision 0013) | "pass", "tick", "cycle", "deliver" |
 | **notification** | a host telling a downstream "I have something new", so that it polls now. It carries no record and may be lost; the verb is **notify** (notify, then pull) | |
 | **upstream** | a stol this one polls at `GET /records/{type}?since=` for what it produced, found by its manifest | "parent", "source", "dependency" |

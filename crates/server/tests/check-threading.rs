@@ -335,6 +335,54 @@ fn check_0026_json_says_a_missing_command_as_a_fault() -> TestResult {
     Ok(())
 }
 
+/// **`STOL-worker-requests`** (decision 0045). A threading with a
+/// `wrangler.jsonc` beside it is a Worker's: a weave with a state that runs
+/// a command is then a fault, code `worker-runs-no-command`, in the words
+/// the Worker refuses it in, every such state named. A weave with no command
+/// has none; nor has the same weave with no `wrangler.jsonc` beside its
+/// threading.
+#[test]
+fn stol_worker_requests_check_says_a_workers_weave_has_commands() -> TestResult {
+    let folder = Folder::new("worker")?;
+    folder.write("weaves/weave.json", WEAVE)?;
+    folder.script("weaves/leaves/work")?;
+    folder.script("weaves/leaves/check")?;
+    folder.script("bin/ask")?;
+    folder.write("threading.json", r#"{ "weave": "weaves/weave.json" }"#)?;
+    let laptop = folder.stol(&["check", "--json", "--host", "threading.json"])?;
+    assert_eq!(laptop.status.code(), Some(0), "{}", text(&laptop.stdout));
+
+    folder.write("wrangler.jsonc", "{}")?;
+    let worker = folder.stol(&["check", "--json", "--host", "threading.json"])?;
+    assert_eq!(worker.status.code(), Some(1));
+    let said: serde_json::Value = serde_json::from_slice(&worker.stdout)?;
+    assert_eq!(
+        said["faults"],
+        serde_json::json!([{
+            "line": 1,
+            "column": 1,
+            "path": "",
+            "code": "worker-runs-no-command",
+            "message": "a Worker makes requests and runs no command, and these calls of the weave are \
+                commands: asking: query \"./bin/ask\", checking: run \"check\", queued: take \"work\". \
+                Deploy this weave to a place that runs commands: a container or a laptop"
+        }])
+    );
+
+    folder.write(
+        "weaves/weave.json",
+        r#"{ "weavecode": 0.1, "start": "inbox", "state": { "inbox": { "move": [{ "after": "1s", "go": "done" }] }, "done": {} } }"#,
+    )?;
+    let requests = folder.stol(&["check", "--host", "threading.json"])?;
+    assert_eq!(
+        requests.status.code(),
+        Some(0),
+        "{}",
+        text(&requests.stdout)
+    );
+    Ok(())
+}
+
 /// The weave decision 0046, point 5, writes, its command a script in
 /// `leaves/`.
 const ASKING: &str = r#"{

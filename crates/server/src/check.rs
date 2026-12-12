@@ -83,7 +83,11 @@ pub(crate) fn print_said(out: &mut impl Write, shown: &str, faults: &[Fault], wa
 /// `missing-command`. A threading that does not parse, names no weave, or
 /// has an adapter that hears nothing, is a fault of the threading's own
 /// file; so is a name an adapter hears that no way out of the weave says,
-/// placed at the name, code `never-said` (`STOL-hears`). The weave's
+/// placed at the name, code `never-said` (`STOL-hears`). A threading with a
+/// `wrangler.jsonc` beside it is a Worker's, as `scripts/deploy` tells the
+/// place: a weave with a call that is a command is then one more fault,
+/// code `worker-runs-no-command`, at the top of the weave, in the words the
+/// Worker refuses it in (`STOL-worker-requests`, decision 0045). The weave's
 /// warnings follow, as [`check`] says them, and a warning at each way out
 /// that says a name no adapter hears, code `unheard-say`. A threading or a
 /// weave that cannot be read is 2, as in [`check`]. With `json`, one object
@@ -209,6 +213,17 @@ fn faults_of_threading(threading: &Path) -> Result<Found, (Option<String>, Strin
             .into_iter()
             .map(|(name, leaf)| (name, leaf.leaf()))
             .collect();
+        let beside = threading.parent().unwrap_or(Path::new(""));
+        if beside.join("wrangler.jsonc").is_file()
+            && let Some(why) = stol_host::threading::commands_refused(&parts.commands)
+        {
+            faults.push(stol_tools::check::at(
+                &text,
+                &[],
+                "worker-runs-no-command",
+                why,
+            ));
+        }
         let folder = Path::new(&weave).parent().unwrap_or(Path::new(""));
         let missing = command::unfound(&leaves, &parts.commands, folder);
         faults.extend(missing.into_iter().map(|missing| {

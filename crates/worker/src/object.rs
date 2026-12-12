@@ -14,7 +14,7 @@
 //! | `WEAVE` | the stol's weave, as JSON: an object in the Worker's configuration, or the text of one, as `wrangler deploy --var` hands it over | no request is replied to |
 //! | `DEFINITION` | the name `WEAVE` had before item 23.23e: set with no `WEAVE`, it is refused, "DEFINITION is not read: the weave is the variable WEAVE" | nothing |
 //! | `ENDPOINT` | the address the Worker is reached at | no request is replied to |
-//! | `HOST` | a threading, as JSON: the one a native host is started with. It is the only way to say `leaves` and `adapters`. Its `weave` is not read: the weave is `WEAVE` | no leaf is given, and no event is posted |
+//! | `HOST` | a threading, as JSON: the one a native host is started with. It is the only way to say `adapters`. Its `weave` is not read: the weave is `WEAVE`, and its `leaves` name nothing a Worker runs (decision 0045) | no event is posted |
 //!
 //! **An event** (decision 0025, points 1 and 2). An adapter of `HOST` is an
 //! address: one that names a command stops the start, as a Worker has no
@@ -30,20 +30,6 @@
 //!
 //! Every request goes to the one object, [`OBJECT`], so the stol has one
 //! writer (decision 0009).
-//!
-//! **A leaf.** For each state's command the host says to start, the object
-//! of the class bound as [`CONTAINERS`] that is named by its number is told
-//! to run it, through the Worker's own binding. That object says
-//! how the command ended at [`RESULTS_PATH`], which is replied to here and
-//! nowhere else: the Worker's fetch handler replies to that path with 404, so a
-//! request from outside never reaches it. The container class and what a
-//! container may reach are not in this crate: workers-rs has no way to
-//! write them, and they are the JavaScript beside the Worker's
-//! configuration.
-//!
-//! The host is borrowed only between two awaits, never across one: while a
-//! container object is told to start the object may be handed another
-//! request, and that request finds the host free.
 
 use std::cell::RefCell;
 
@@ -59,9 +45,7 @@ use stol_host::request as http;
 use stol_host::serve;
 use stol_host::threading::Token;
 
-use crate::git;
 use crate::host::{Alarm, Config, Host, POST_LIMIT, Post};
-use crate::leaf::{self, CONTAINERS, RESULTS_PATH};
 use crate::sql::{Sql, SqlValue};
 
 /// The binding the Worker reaches its Durable Object by.
@@ -172,52 +156,6 @@ impl Sql for ObjectSql {
     }
 }
 
-/// The Worker's bindings, as the way a container object is told to start.
-struct Bound<'a>(&'a Env);
-
-impl leaf::Containers for Bound<'_> {
-    async fn start(&self, name: &str, body: &str) -> std::result::Result<(), String> {
-        let told = async {
-            let object = self.0.durable_object(CONTAINERS)?.get_by_name(name)?;
-            let mut init = RequestInit::new();
-            init.with_method(Method::Post)
-                .with_body(Some(JsValue::from_str(body)));
-            // The address is read by nobody: the binding is what reaches
-            // the object.
-            let request = Request::new_with_init("https://container/start", &init)?;
-            object.fetch_with_request(request).await
-        };
-        let status = told.await.map_err(|error| error.to_string())?.status_code();
-        if (200..300).contains(&status) {
-            Ok(())
-        } else {
-            Err(format!("status {status}"))
-        }
-    }
-}
-
-/// The rule of [`crate::git`], for the JavaScript that stands between a
-/// container and its repository's host. It is a class because a class is
-/// what the Worker's build exports by name.
-#[wasm_bindgen]
-pub struct GitRule;
-
-#[wasm_bindgen]
-impl GitRule {
-    /// [`git::refused`]: why the request is refused, or nothing when it is
-    /// allowed.
-    #[must_use]
-    pub fn refused(
-        method: &str,
-        url: &str,
-        repository: &str,
-        encoded: bool,
-        body: &[u8],
-    ) -> Option<String> {
-        git::refused(method, url, repository, encoded, body)
-    }
-}
-
 /// What the Worker's variables say, as the host reads them.
 fn read_config(env: &Env) -> std::result::Result<Config, String> {
     let said = |name: &str| env.var(name).map(|value| value.to_string());
@@ -310,8 +248,6 @@ fn to_response(response: http::Response) -> Result<Response> {
 #[durable_object]
 pub struct StolObject {
     state: State,
-    /// The Worker's bindings: a container object is reached by one.
-    env: Env,
     /// The host, or why it did not start.
     host: RefCell<std::result::Result<Host<ObjectSql>, String>>,
 }
@@ -325,47 +261,19 @@ impl StolObject {
         self.state.storage().set_alarm(wait).await
     }
 
-    /// Have each state's command the host says to start run in its
-    /// container, and hand the host an ending for each that could not be,
-    /// once: one the store could not keep the host says again itself, at the
-    /// alarm it asks for, which is set here. Then write what the host says
-    /// to the log.
-    async fn start_commands(&self) -> Result<()> {
-        loop {
-            let commands = match &mut *self.host.borrow_mut() {
-                Ok(host) => host.commands(),
-                Err(_) => Vec::new(),
-            };
-            if commands.is_empty() {
-                break;
-            }
-            let lost = leaf::start(&Bound(&self.env), commands).await;
-            for lost in lost {
-                let alarm = match &mut *self.host.borrow_mut() {
-                    Ok(host) => host.ended(lost, Date::now().as_millis()).1,
-                    Err(_) => None,
-                };
-                if let Some(at) = alarm {
-                    self.set_alarm(at).await?;
-                }
-            }
-        }
+    /// Write what the host says to the log, then post each event the host
+    /// has said, off to one side: each post is under way at once, and
+    /// nothing waits for it.
+    fn carry_out(&self) {
         let log = match &mut *self.host.borrow_mut() {
             Ok(host) => host.log(),
             Err(_) => Vec::new(),
         };
-        // R11 and `STOL-gone`: the end of a command's standard error, and a
-        // line for each record that is gone. Nothing of either is kept.
+        // `STOL-gone`: a line for each record that is gone. Nothing of it
+        // is kept.
         for line in log {
             console_log!("{line}");
         }
-        self.post_events();
-        Ok(())
-    }
-
-    /// Post each event the host has said, off to one side: each post is
-    /// under way at once, and nothing waits for it.
-    fn post_events(&self) {
         let posts = match &mut *self.host.borrow_mut() {
             Ok(host) => host.posts(),
             Err(_) => Vec::new(),
@@ -382,15 +290,13 @@ impl DurableObject for StolObject {
         let host = read_config(&env).and_then(|config| Host::start(&config, sql));
         Self {
             state,
-            env,
             host: RefCell::new(host),
         }
     }
 
     /// Reply to a request as the host says, and set the alarm when the host
     /// needs one sooner. Nothing is awaited between the step and the alarm
-    /// being set, so the object keeps both or neither. Each container the
-    /// step says to start is told before the result goes.
+    /// being set, so the object keeps both or neither.
     async fn fetch(&self, mut req: Request) -> Result<Response> {
         let url = req.url()?;
         let request = http::Request {
@@ -404,15 +310,7 @@ impl DurableObject for StolObject {
         };
 
         let replied = match &mut *self.host.borrow_mut() {
-            Ok(host) => {
-                let now = Date::now().as_millis();
-                let (response, alarm) = if request.path == RESULTS_PATH {
-                    host.finished(&request.body, now)
-                } else {
-                    host.fetch(&request, now)
-                };
-                Ok((response, alarm))
-            }
+            Ok(host) => Ok(host.fetch(&request, Date::now().as_millis())),
             Err(reason) => Err(reason.clone()),
         };
         match replied {
@@ -420,7 +318,7 @@ impl DurableObject for StolObject {
                 if let Some(at) = alarm {
                     self.set_alarm(at).await?;
                 }
-                self.start_commands().await?;
+                self.carry_out();
                 to_response(response)
             }
             Err(reason) => Response::error(format!("this stol did not start: {reason}"), 500),
@@ -438,19 +336,14 @@ impl DurableObject for StolObject {
             Alarm::At(at) => self.set_alarm(at).await?,
             Alarm::None => self.state.storage().delete_alarm().await?,
         }
-        self.start_commands().await?;
+        self.carry_out();
         Response::empty()
     }
 }
 
-/// The Worker's fetch handler: every request goes to the stol's one object,
-/// but one for [`RESULTS_PATH`], which is for a container object and is not
-/// served.
+/// The Worker's fetch handler: every request goes to the stol's one object.
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
-    if req.path() == RESULTS_PATH {
-        return Response::error("Not Found", 404);
-    }
     if env.durable_object(BINDING).is_err() && env.durable_object(OLD_BINDING).is_ok() {
         return Response::error(
             format!("{OLD_BINDING} is not read: bind the class StolObject as {BINDING}"),

@@ -88,9 +88,8 @@ curl -X DELETE localhost:3000/records/1
 
 A patch is refused with 409 while the command of the record's state is
 running: the command was handed the record as it was. A delete is not:
-the record is gone at once, the command is killed where the place can
-kill one (the laptop does; a Worker lets its container run to its end),
-and its ending moves nothing. A delete is said as the event `gone`, with
+the record is gone at once, the command is killed (a Worker runs
+none), and its ending moves nothing. A delete is said as the event `gone`, with
 the reason `Deleted`. `PUT` is not served.
 
 Six events, as CloudEvents, go to the adapters that hear `trace` or
@@ -120,23 +119,29 @@ happened".
 
 ## Where a stol runs
 
-The same weave runs in each of these places. What differs is the
-threading.
+A weave runs in each of these places; what differs is the threading. A
+Cloudflare Worker is like a web page: it makes requests and runs no
+command (decision 0045), so it runs only a weave whose every state's leaf
+is a request. A weave with a state that runs a command does not start
+there: the Worker, `scripts/deploy` and `stol check --host` (for a
+threading with a `wrangler.jsonc` beside it) each refuse it, naming every
+such state. No leaf is a request until plan item 29.1 is built, so today
+a Worker runs a weave with no command.
 
 | place | how far it was proved |
 |---|---|
 | a laptop, the `stol` binary | `./check` on every commit; the examples by hand |
 | a laptop, each command in the weave's image | by test, and once with real Docker |
 | Fly.io: the host inside the weave's image | the image run locally the way Fly.io would (`scripts/test-fly-image`); no real deploy |
-| a Cloudflare Worker: one Durable Object, a command in a container | run locally under `wrangler dev`; never on Cloudflare |
+| a Cloudflare Worker: one Durable Object, no command | the host by test, natively; never on Cloudflare |
 
 `scripts/deploy <directory> fly|cloudflare` deploys a weave's directory
 and asks the place's `GET /health` until it serves that weave; it has made
 dry runs only. [`design/hosts.md`](../design/hosts.md) sets the places
 side by side, [the issues example](../examples/issues/README.md) runs one
 weave with its command in a container and on Fly.io, and
-[the Cloudflare guide](runner-on-cloudflare.md) says how a container is
-reached on a Worker and what it costs.
+[`crates/worker/wrangler.jsonc`](../crates/worker/wrangler.jsonc) is a
+Worker's configuration.
 
 A store saved before 2026-12-10 is not read: remove the journal file named
 by `data`, and on a Worker the object's storage, before upgrading.

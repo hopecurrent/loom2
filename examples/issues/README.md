@@ -15,7 +15,8 @@ breaks, and leaves the issue as it was posted.
   `validate` in `leaves/`, beside the weave.
 - `leaves/validate` — the check.
 - `Dockerfile` — the image every command of the weave runs in, on a laptop
-  as on a Worker (decision 0029). It holds `jq` at a written version,
+  as on Fly.io (decision 0029). A Worker runs no command (decision 0045),
+  so this weave is not deployed to one. It holds `jq` at a written version,
   `leaves/validate`, the weave and `threading.fly.json`; nothing is
   installed on the machine but Docker.
 - `threading.fly.json` and `fly.toml` — the same weave on Fly.io, in one
@@ -31,8 +32,8 @@ docker build -t stol-issues:local examples/issues
 ```
 
 Both are built for the machine's own platform, so nothing is emulated and
-Docker prints no platform warning in a command's stderr. Fly.io and
-Cloudflare run linux/amd64: that image is built where amd64 is native, in
+Docker prints no platform warning in a command's stderr. Fly.io runs
+linux/amd64: that image is built where amd64 is native, in
 a pipeline (`STOL_PLATFORM=linux/amd64 scripts/build-command-image`, then
 `docker build --platform linux/amd64 …`).
 
@@ -106,13 +107,14 @@ Docker and no Fly.io account.
 ## Deploying
 
 `scripts/deploy` deploys this directory, and asks the place's
-`GET /health` until it serves this `issues.stol.json`. The directory holds both
-`fly.toml` and `wrangler.jsonc`, so it is told which:
+`GET /health` until it serves this `issues.stol.json`, on Fly.io:
 
 ```sh
-scripts/deploy examples/issues fly
-scripts/deploy examples/issues cloudflare
+scripts/deploy examples/issues
 ```
+
+`scripts/deploy examples/issues cloudflare` is refused: `posted` runs the
+command `validate`, and a Worker runs none (decision 0045).
 
 Nothing names an app, an address or a secret: each is a variable, and one
 not set stops the script, naming it, before anything runs. Fly.io reads
@@ -120,8 +122,5 @@ not set stops the script, naming it, before anything runs. Fly.io reads
 `STOL_IMAGE` (the host image, `containers/host/Dockerfile` on this
 weave's image, built for linux/amd64 where that is native and pushed where
 Fly.io pulls it); the app is created once, with its volume `stol_data`
-and the secret `STOL_TOKEN`. Cloudflare reads `CLOUDFLARE_API_TOKEN`,
-`CLOUDFLARE_ACCOUNT_ID` and `STOL_ENDPOINT` (the Worker's address), wants
-`STOL_TOKEN` as the Worker's secret, and runs only on an amd64 machine,
-since wrangler builds the container image for it. `--dry-run` checks the
-same and prints each command without running it.
+and the secret `STOL_TOKEN`. `--dry-run` checks the same and prints each
+command without running it.

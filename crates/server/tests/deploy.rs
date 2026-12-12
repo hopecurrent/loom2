@@ -6,7 +6,7 @@
 //! `scripts/deploy <directory>` is the one way in) and 0031 (no address in
 //! the source; a Fly.io app's name is read from `FLY_APP`).
 //!
-//! Nothing is deployed. `fly`, `wrangler`, `curl` and `uname` are stand-ins,
+//! Nothing is deployed. `fly`, `wrangler` and `curl` are stand-ins,
 //! small sh scripts first on the script's `PATH`: each writes its name and
 //! its arguments to a log and answers what the test hands it in a variable.
 //! So the tests count and check every command the script runs, and need no
@@ -18,7 +18,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use stol_engine::define::Weave;
 use stol_host::serve::WeaveId;
+use stol_host::threading::commands_refused;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -29,7 +31,7 @@ const CF_TOKEN: &str = "cf-token-never-an-argument";
 
 /// The stand-ins: each logs `name`, then each argument, separated by 0x1f
 /// and ended by 0x1e, then answers from its variable.
-const FAKES: [(&str, &str); 4] = [
+const FAKES: [(&str, &str); 3] = [
     (
         "fly",
         r#"case "$1 $2" in
@@ -49,7 +51,6 @@ esac"#,
         r#"[ -n "${FAKE_HEALTH:-}" ] || exit 22
 printf '%s' "$FAKE_HEALTH""#,
     ),
-    ("uname", r#"printf '%s\n' "${FAKE_MACHINE:-x86_64}""#),
 ];
 
 /// A folder in the temporary directory, removed when dropped: `bin/` with
@@ -189,6 +190,25 @@ fn health(sha256: &str) -> String {
 
 const ISSUES: &str = "examples/issues";
 
+/// A weave with no command: what a Worker runs (decision 0045).
+const REQUESTS_ONLY: &str = r#"{ "weavecode": 0.1, "start": "inbox", "state": { "inbox": { "move": [{ "after": "1s", "go": "done" }] }, "done": {} } }
+"#;
+
+impl Place {
+    /// A Worker's directory, `worker`: a `wrangler.jsonc`, and a
+    /// `threading.json` naming `weave`, written as `w.stol.json`.
+    fn worker(&self, weave: &str) -> Result<PathBuf, Box<dyn Error>> {
+        self.dir(
+            "worker",
+            &[
+                ("wrangler.jsonc", "{}"),
+                ("threading.json", r#"{ "weave": "w.stol.json" }"#),
+                ("w.stol.json", weave),
+            ],
+        )
+    }
+}
+
 fn fly_env(health: &str) -> Vec<(&str, &str)> {
     vec![
         ("FLY_API_TOKEN", FLY_TOKEN),
@@ -310,7 +330,8 @@ fn deploy_names_each_variable_not_set_and_runs_nothing() -> TestResult {
     );
     assert!(some.calls.is_empty());
 
-    let cloudflare = place.deploy(&["--dry-run", ISSUES, "cloudflare"], &[])?;
+    let worker = place.worker(REQUESTS_ONLY)?;
+    let cloudflare = place.deploy(&["--dry-run", &worker.to_string_lossy(), "cloudflare"], &[])?;
     assert_eq!(cloudflare.code(), Some(1));
     assert!(
         cloudflare
@@ -443,7 +464,8 @@ fn deploy_dry_run_prints_what_it_would_run_and_runs_nothing() -> TestResult {
 #[test]
 fn deploy_is_told_the_place_by_the_directory_or_refuses_to_guess() -> TestResult {
     let place = Place::new("deploy-which")?;
-    let both = place.deploy(&[ISSUES], &fly_env(""))?;
+    let both = place.dir("both", &[("fly.toml", ""), ("wrangler.jsonc", "{}")])?;
+    let both = place.deploy(&[&both.to_string_lossy()], &fly_env(""))?;
     assert_eq!(both.code(), Some(1));
     assert!(
         both.stderr()
@@ -477,10 +499,15 @@ fn deploy_is_told_the_place_by_the_directory_or_refuses_to_guess() -> TestResult
 #[test]
 fn deploy_cloudflare_hands_the_weave_and_endpoint_and_asks_health() -> TestResult {
     let place = Place::new("deploy-cloudflare")?;
-    let weave = repo().join(ISSUES).join("issues.stol.json");
+    let worker = place.worker(REQUESTS_ONLY)?;
+    let config = worker.join("wrangler.jsonc").to_string_lossy().into_owned();
+    let weave = worker.join("w.stol.json");
     let want = sha256_of(&weave)?;
     let served = health(&want);
-    let ran = place.deploy(&[ISSUES, "cloudflare"], &cloudflare_env(&served))?;
+    let ran = place.deploy(
+        &[&worker.to_string_lossy(), "cloudflare"],
+        &cloudflare_env(&served),
+    )?;
     assert_eq!(ran.code(), Some(0), "{}", ran.stderr());
     let text = std::fs::read_to_string(&weave)?;
     assert_eq!(
@@ -490,14 +517,14 @@ fn deploy_cloudflare_hands_the_weave_and_endpoint_and_asks_health() -> TestResul
                 "secret".to_string(),
                 "list".into(),
                 "--config".into(),
-                "examples/issues/wrangler.jsonc".into(),
+                config.clone(),
                 "--format".into(),
                 "json".into(),
             ],
             vec![
                 "deploy".to_string(),
                 "--config".into(),
-                "examples/issues/wrangler.jsonc".into(),
+                config.clone(),
                 "--var".into(),
                 format!("WEAVE:{text}"),
                 "--var".into(),
@@ -516,40 +543,15 @@ fn deploy_cloudflare_hands_the_weave_and_endpoint_and_asks_health() -> TestResul
     Ok(())
 }
 
-/// Finding 111: Wrangler builds a Worker's container images for
-/// linux/amd64, and nothing is built emulated. On another machine a real
-/// run stops before anything runs; a dry run says so and goes on.
-#[test]
-fn deploy_cloudflare_with_containers_runs_only_where_amd64_is_native() -> TestResult {
-    let place = Place::new("deploy-arm")?;
-    let mut env = cloudflare_env("");
-    env.push(("FAKE_MACHINE", "arm64"));
-    let ran = place.deploy(&[ISSUES, "cloudflare"], &env)?;
-    assert_eq!(ran.code(), Some(1));
-    assert!(
-        ran.stderr().contains("this machine is arm64"),
-        "{}",
-        ran.stderr()
-    );
-    assert!(ran.of("wrangler").is_empty());
-    let dry = place.deploy(&["--dry-run", ISSUES, "cloudflare"], &env)?;
-    assert_eq!(dry.code(), Some(0), "{}", dry.stderr());
-    assert!(dry.stderr().contains("a real run stops here"));
-    assert!(dry.stdout().contains(
-        "would run: wrangler deploy --config examples/issues/wrangler.jsonc --var 'WEAVE:{"
-    ));
-    assert!(dry.of("wrangler").is_empty());
-    Ok(())
-}
-
 /// Decision 0025, point 9: a Worker with no `STOL_TOKEN` secret is open to
 /// anyone, so it is not deployed.
 #[test]
 fn deploy_cloudflare_stops_without_the_token_secret() -> TestResult {
     let place = Place::new("deploy-no-token")?;
+    let worker = place.worker(REQUESTS_ONLY)?;
     let mut env = cloudflare_env("");
     env.retain(|(name, _)| *name != "FAKE_WRANGLER_SECRETS");
-    let ran = place.deploy(&[ISSUES, "cloudflare"], &env)?;
+    let ran = place.deploy(&[&worker.to_string_lossy(), "cloudflare"], &env)?;
     assert_eq!(ran.code(), Some(1));
     assert!(
         ran.stderr()
@@ -558,5 +560,48 @@ fn deploy_cloudflare_stops_without_the_token_secret() -> TestResult {
         ran.stderr()
     );
     assert_eq!(ran.of("wrangler").len(), 1, "only the secrets were asked");
+    Ok(())
+}
+
+/// **`STOL-worker-requests`** (decision 0045). A Worker runs no command,
+/// so a weave with a state that runs a command is refused for Cloudflare
+/// before anything is run, in a dry run too, with every such state named,
+/// in the words the Worker itself refuses it in (`commands_refused`).
+#[test]
+fn stol_worker_requests_deploy_refuses_a_weave_with_commands_for_cloudflare() -> TestResult {
+    let place = Place::new("deploy-commands")?;
+    let text = r#"{
+      "weavecode": 0.1,
+      "start": "checking",
+      "state": {
+        "checking": { "run": "check", "move": [{ "completed": "fetching" }, { "failed": "done" }] },
+        "fetching": { "take": ["./fetch", "--all"], "move": [{ "completed": "asking" }, { "failed": "done" }] },
+        "asking": { "query": "ask", "move": [{ "completed": "done" }, { "failed": "done" }] },
+        "done": {}
+      }
+    }"#;
+    let worker = place.worker(text)?;
+    let parts = Weave::from_json(text)?
+        .parts::<serde_json::Value, ()>("w")
+        .map_err(|errors| format!("{errors:?}"))?;
+    let why = commands_refused(&parts.commands).ok_or("the weave has commands")?;
+    assert!(
+        why.contains(r#"asking: query "ask", checking: run "check", fetching: take "./fetch""#),
+        "{why}"
+    );
+    for dry in [true, false] {
+        let mut arguments = vec![worker.to_str().ok_or("a path")?, "cloudflare"];
+        if dry {
+            arguments.insert(0, "--dry-run");
+        }
+        let ran = place.deploy(&arguments, &cloudflare_env(""))?;
+        assert_eq!(ran.code(), Some(1));
+        assert_eq!(
+            ran.stderr(),
+            format!("deploy: {why}. Nothing was deployed\n")
+        );
+        assert!(ran.calls.is_empty(), "{:?}", ran.calls);
+        assert!(ran.stdout().is_empty(), "{}", ran.stdout());
+    }
     Ok(())
 }
