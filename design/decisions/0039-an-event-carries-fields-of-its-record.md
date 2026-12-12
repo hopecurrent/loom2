@@ -1,16 +1,18 @@
 # 0039 — An event carries fields of its record
 
-Date: 2026-12-11. **Proposed. Not decided.** The owner agreed to the two
-things under "Agreed in the session" as they were said. Everything under
-"Proposed" is the writer's shape for them, and the owner has not read it.
-Would add to decisions 0025 and 0037, which stand.
+Date: 2026-12-11. Decided by the owner, in two parts. The owner agreed
+to what is under "Agreed in the session" as it was said. Of what is
+under "Chosen by the writer", shown as a proposal with its open points
+listed, the owner said: "0039 - idc". So those points are the writer's
+choice, made on the owner's word, and the owner may change any of them.
+Adds to decisions 0025 and 0037, which stand.
 
 ## Context
 
 The words here are the glossary's (`design/glossary.md`); what a weave
 may hold is `specs/sto.md`, 2.9 and 2.10, and `cue/weavecode.cue`; what
 an event holds is decision 0025. This decision changes none of them
-except where "Proposed" says.
+except where "Chosen by the writer" says.
 
 What bears on it, read from the tree on 2026-12-11:
 
@@ -75,9 +77,7 @@ The owner's words, each on 2026-12-11.
    versioning. might as well call it 0.1". The word for the number is
    "weavecode version". Decision 0025, point 12, wrote it as 1.
 
-## Proposed
-
-The writer's shape. Each point is open until the owner says.
+## Chosen by the writer
 
 6. **One key, `event`, in two places.**
 
@@ -154,19 +154,21 @@ The writer's shape. Each point is open until the owner says.
   command that asks a model several times would carry a total; one row
   for each call stays in its own file.
 
-## Open, for the owner
+## What was open, as the writer settled it
 
-- **A limit on what is carried**, in bytes, and what happens past it.
-  None is written here.
-- **Whether a record's field may be kept out of every event**, whatever a
-  weave names: a record may hold what should not be copied to a store.
-- **How 0.1 is written in a weave.** Today a weave says
-  `"weavecode": 1`, and `GET /health` replies it as `version`. Whether
-  the key keeps its name and holds `0.1`, as a number or as a string, is
-  not said. Every weave, `cue/weavecode.cue` and every sto change with
-  it, and a sto built before refuses the new weave.
+15. **What is carried has a limit.** The named fields, written as JSON,
+    are at most 16 KiB for one event. Past that, `record` is left out of
+    that event and `data` says `"record_cut": true`. The record itself is
+    not touched.
+16. **No field is barred.** A weave carries only the fields it names, so
+    a field that should not be copied to a store is one a weave does not
+    name. Nothing more is built for it.
+17. **The key keeps its name, and holds the number.** A weave says
+    `"weavecode": 0.1`. A sto refuses any other, `1` included, and
+    `GET /health` replies it as `version`. It is its own plan item, after
+    the events', as every weave changes with it.
 
-## Consequences, if decided
+## Consequences
 
 - `cue/weavecode.cue`, the weave's reading in `crates/core`, `step` in
   `crates/engine`, the event in `crates/host`, `adapters/examples.jsonl`
