@@ -61,7 +61,7 @@ async fn stoe_host_binary_runs_a_threading_and_stops_when_told() -> TestResult {
     let weave = Scratch::holding(
         "desk.json",
         r#"{
-            "weavecode": 1,
+            "weavecode": 0.1,
             "start": "new",
             "state": {
                 "new": { "move": [{ "go": "asked" }] },
@@ -193,7 +193,7 @@ async fn stoe_host_binary_runs_a_weave_and_its_leaves_folder() -> TestResult {
     std::fs::write(
         &weave,
         json!({
-            "weavecode": 1,
+            "weavecode": 0.1,
             "start": "checking",
             "state": {
                 "checking": {

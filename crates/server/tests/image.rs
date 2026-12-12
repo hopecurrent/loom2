@@ -225,7 +225,7 @@ async fn settled(
 fn each_kind() -> Value {
     let step = |run: Value, next: &str| json!({ "run": run, "move": [{ "completed": next }, { "failed": "no" }] });
     json!({
-        "weavecode": 1,
+        "weavecode": 0.1,
         "start": "line",
         "state": {
             "line": step(json!("grep -q '\"ok\":true'"), "leaf"),
@@ -318,7 +318,7 @@ async fn stoe_command_with_an_image_runs_every_command_in_a_container() -> TestR
 #[tokio::test]
 async fn stoe_command_in_an_image_past_its_limit_has_its_container_killed() -> TestResult {
     let written = json!({
-        "weavecode": 1,
+        "weavecode": 0.1,
         "start": "slow",
         "state": {
             "slow": { "run": "slow", "move": [{ "completed": "yes" }, { "failed": "no" }] },
@@ -394,7 +394,7 @@ const UNSET: &str = "STOE_IMAGE_TEST_UNSET";
 /// A weave of one command, a line that passes, `exit 0`,, then `done`.
 fn one_line() -> Value {
     json!({
-        "weavecode": 1,
+        "weavecode": 0.1,
         "start": "line",
         "state": {
             "line": { "run": "exit 0", "move": [{ "completed": "done" }, { "failed": "no" }] },

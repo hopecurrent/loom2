@@ -34,7 +34,7 @@ fn no_command(row: usize, state: &str, to: &str) -> ConstructionError {
 #[test]
 fn stoe_construct_a_weave_with_faults_of_two_kinds_says_both() -> Result<(), serde_json::Error> {
     let weave = Weave::from_json(
-        r#"{ "weavecode": 1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#,
+        r#"{ "weavecode": 0.1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#,
     )?;
 
     assert_eq!(

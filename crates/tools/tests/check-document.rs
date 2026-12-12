@@ -35,14 +35,14 @@ fn read_error(weave: &str) -> Result<(usize, String), Box<dyn Error>> {
 /// weave is placed on that key's line, in its own words, the code
 /// `not-a-weave`; the host's error says the same line. The key is written
 /// last, before the `}` on a line of its own, and is still placed on its
-/// own line. The weave says no `"weavecode": 1`: the key is refused where
+/// own line. The weave says no `"weavecode": 0.1`: the key is refused where
 /// it is read, before a weave without it is.
 #[test]
 fn check_0026_places_a_refused_key_on_its_line() -> TestResult {
     let cases = [
         (
             r#""weavecode": 2"#,
-            "`weavecode` 2 is not read: this sto reads weavecode 1, written as \"weavecode\": 1",
+            "`weavecode` 2 is not read: this sto reads weavecode version 0.1, written as \"weavecode\": 0.1",
         ),
         (
             r#""loom": "x""#,
@@ -74,10 +74,14 @@ fn check_0026_places_a_refused_key_on_its_line() -> TestResult {
 }
 
 /// Decision 0026, point 2, item 25.3: `weavecode` written as any JSON
-/// value but `1` is placed on its line, and says the value as written.
+/// value but `0.1` (decision 0039, point 17) is placed on its line, and
+/// says the value as written.
 #[test]
 fn check_0026_places_every_weavecode_not_read_on_its_line() -> TestResult {
     for (value, shown) in [
+        ("1", "1"),
+        ("0", "0"),
+        (r#""0.1""#, r#""0.1""#),
         ("true", "true"),
         ("-1", "-1"),
         ("2", "2"),
@@ -96,7 +100,7 @@ fn check_0026_places_every_weavecode_not_read_on_its_line() -> TestResult {
         assert_eq!(
             message,
             format!(
-                "`weavecode` {shown} is not read: this sto reads weavecode 1, written as \"weavecode\": 1"
+                "`weavecode` {shown} is not read: this sto reads weavecode version 0.1, written as \"weavecode\": 0.1"
             )
         );
     }
@@ -133,10 +137,10 @@ fn check_0026_places_a_way_out_that_is_not_one_on_its_line() -> TestResult {
     ];
     for (way, says) in cases {
         let first = format!(
-            "{{\n  \"weavecode\": 1,\n  \"start\": \"a\",\n  \"state\": {{\n    \"a\": {{ \"run\": \"./x\", \"move\": [\n      {way},\n      {{ \"failed\": \"b\" }}\n    ] }},\n    \"b\": {{}}\n  }}\n}}\n"
+            "{{\n  \"weavecode\": 0.1,\n  \"start\": \"a\",\n  \"state\": {{\n    \"a\": {{ \"run\": \"./x\", \"move\": [\n      {way},\n      {{ \"failed\": \"b\" }}\n    ] }},\n    \"b\": {{}}\n  }}\n}}\n"
         );
         let last = format!(
-            "{{\n  \"weavecode\": 1,\n  \"start\": \"a\",\n  \"state\": {{\n    \"a\": {{ \"run\": \"./x\", \"move\": [\n      {{ \"failed\": \"b\" }},\n      {way}\n    ] }},\n    \"b\": {{}}\n  }}\n}}\n"
+            "{{\n  \"weavecode\": 0.1,\n  \"start\": \"a\",\n  \"state\": {{\n    \"a\": {{ \"run\": \"./x\", \"move\": [\n      {{ \"failed\": \"b\" }},\n      {way}\n    ] }},\n    \"b\": {{}}\n  }}\n}}\n"
         );
 
         for (weave, line) in [(first, 6), (last, 7)] {
@@ -157,7 +161,7 @@ fn check_0026_places_a_way_out_that_is_not_one_on_its_line() -> TestResult {
 /// serde reads key by key in their order, is placed on its line too.
 #[test]
 fn check_0026_places_a_way_out_written_as_a_list_on_its_line() -> TestResult {
-    let weave = "{\n  \"weavecode\": 1,\n  \"start\": \"a\",\n  \"state\": {\n    \"a\": { \"move\": [\n      []\n    ] }\n  }\n}\n";
+    let weave = "{\n  \"weavecode\": 0.1,\n  \"start\": \"a\",\n  \"state\": {\n    \"a\": { \"move\": [\n      []\n    ] }\n  }\n}\n";
 
     assert_eq!(
         one_fault(weave)?,
@@ -175,14 +179,14 @@ fn check_0026_places_a_way_out_written_as_a_list_on_its_line() -> TestResult {
 /// order, and written back as before.
 #[test]
 fn check_0026_reads_and_writes_good_ways_out_as_before() -> TestResult {
-    let text = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "run": "./x", "move": [{ "completed": "b" }, { "failed": "a" }, { "after": "1m", "go": "b" }] }, "b": { "move": [{ "when": { "field": "f" }, "go": "a" }, { "otherwise": "b" }] } } }"#;
+    let text = r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "run": "./x", "move": [{ "completed": "b" }, { "failed": "a" }, { "after": "1m", "go": "b" }] }, "b": { "move": [{ "when": { "field": "f" }, "go": "a" }, { "otherwise": "b" }] } } }"#;
 
     let weave = Weave::from_json(text)?;
     assert!(check(text).is_empty(), "{:?}", check(text));
     assert_eq!(Weave::from_json(&weave.to_json())?, weave);
     assert_eq!(
         weave.to_json(),
-        "{\n  \"weavecode\": 1,\n  \"start\": \"a\",\n  \"state\": {\n    \"a\": {\n      \"run\": \"./x\",\n      \"move\": [\n        { \"completed\": \"b\" },\n        { \"failed\": \"a\" },\n        { \"after\": \"1m\", \"go\": \"b\" }\n      ]\n    },\n    \"b\": {\n      \"move\": [{ \"when\": { \"field\": \"f\" }, \"go\": \"a\" }, { \"otherwise\": \"b\" }]\n    }\n  }\n}"
+        "{\n  \"weavecode\": 0.1,\n  \"start\": \"a\",\n  \"state\": {\n    \"a\": {\n      \"run\": \"./x\",\n      \"move\": [\n        { \"completed\": \"b\" },\n        { \"failed\": \"a\" },\n        { \"after\": \"1m\", \"go\": \"b\" }\n      ]\n    },\n    \"b\": {\n      \"move\": [{ \"when\": { \"field\": \"f\" }, \"go\": \"a\" }, { \"otherwise\": \"b\" }]\n    }\n  }\n}"
     );
     Ok(())
 }

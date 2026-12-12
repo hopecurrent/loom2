@@ -28,7 +28,7 @@ As of 2026-12-11, read against `main` at `352a12d`. Rewritten that day in
 today's words; what it said on 2026-12-09 is in the history of this file.
 
 A **sto** reads one **weave**, holds records and moves them as the weave
-says. A weave is one file of weavecode, `"weavecode": 1` at its top: a
+says. A weave is one file of weavecode, `"weavecode": 0.1` at its top: a
 `start`, and under `state` each state with at most one command (`run`,
 `take` or `query`) and its ways out under `move` (`completed`, `failed`,
 `when`, `after`, `otherwise`), tried in the order written. A record is any

@@ -6,7 +6,7 @@
 //! item. The drawing is made in `stoe-tools`, as a function of the weave,
 //! with no IO, so every caller draws the same thing. The drawings of whole
 //! weaves are kept as fixtures: the design loop's weave, as the owner was
-//! shown it on 2026-12-11 and rewritten for weavecode 1, and the dev
+//! shown it on 2026-12-11 and rewritten for weavecode version 0.1, and the dev
 //! example's drawing, in `crates/engine/tests/fixtures/`, where the
 //! server's tests read them too; the other examples' drawings beside this
 //! file, in `fixtures/`.
@@ -39,7 +39,7 @@ fn drawn(weave: &str) -> Result<String, Box<dyn Error>> {
 /// when `condition` holds, and to `c` otherwise.
 fn label_of(condition: &str) -> Result<String, Box<dyn Error>> {
     let weave = format!(
-        r#"{{ "weavecode": 1, "start": "a", "state": {{ "a": {{ "move": [
+        r#"{{ "weavecode": 0.1, "start": "a", "state": {{ "a": {{ "move": [
           {{ "when": {condition}, "go": "b" }}, {{ "go": "c" }}
         ] }} }} }}"#
     );
@@ -116,7 +116,7 @@ fn graph_0026_24_17_draws_each_example() -> TestResult {
 #[test]
 fn graph_0026_24_17_labels_each_kind_of_way_out() -> TestResult {
     let weave = r#"{
-      "weavecode": 1,
+      "weavecode": 0.1,
       "start": "proposed",
       "state": {
         "proposed": { "move": [
@@ -332,7 +332,7 @@ fn graph_0026_24_17_cuts_a_long_label() -> TestResult {
     let label = label_of(r#"{ "eq": ["result", "a reason far too long to be drawn whole"] }"#)?;
     assert_eq!(label, "a reason far too long to be d…");
     assert_eq!(label.chars().count(), 30);
-    let weave = r#"{ "weavecode": 1, "start": "a", "state": { "a": {
+    let weave = r#"{ "weavecode": 0.1, "start": "a", "state": { "a": {
       "take": ["cargo", "nextest", "run", "--workspace", "--all-features"],
       "move": [{ "completed": "b" }]
     } } }"#;
@@ -351,7 +351,7 @@ fn graph_0026_24_17_cuts_a_long_label() -> TestResult {
 #[test]
 fn graph_0026_24_17_draws_the_main_path_first() -> TestResult {
     let weave = r#"{
-      "weavecode": 1,
+      "weavecode": 0.1,
       "start": "c",
       "state": {
         "side": { "move": [{ "go": "c" }] },
@@ -381,7 +381,7 @@ fn graph_0026_24_17_draws_the_main_path_first() -> TestResult {
 #[test]
 fn graph_0026_24_18_draws_every_state_and_every_way_out() -> TestResult {
     let weave = r#"{
-      "weavecode": 1,
+      "weavecode": 0.1,
       "start": "a",
       "state": {
         "a": { "run": "x", "move": [{ "completed": "b" }, { "failed": "broken" }] },
@@ -411,7 +411,7 @@ fn graph_0026_24_18_draws_every_state_and_every_way_out() -> TestResult {
     assert_eq!(drawn(weave)?, expected);
 
     let weave = r#"{
-      "weavecode": 1,
+      "weavecode": 0.1,
       "start": "a",
       "state": { "a": {}, "b": { "run": "x", "move": [{ "failed": "a" }] } }
     }"#;
@@ -481,7 +481,7 @@ fn graph_0026_24_4_is_the_same_every_time() -> TestResult {
 #[test]
 fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
     let weave = r#"{
-      "weavecode": 1,
+      "weavecode": 0.1,
       "start": "in-review",
       "state": {
         "in-review": { "run": "review; echo #1", "move": [
@@ -522,7 +522,7 @@ fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
 #[test]
 fn graph_0026_24_17_draws_a_command_written_as_a_list_as_its_words() -> TestResult {
     let weave = r#"{
-      "weavecode": 1,
+      "weavecode": 0.1,
       "start": "checking",
       "state": { "checking": { "run": ["./check", "--strict"], "move": [{ "completed": "done" }] } }
     }"#;
@@ -542,7 +542,7 @@ fn graph_0026_24_17_draws_a_command_written_as_a_list_as_its_words() -> TestResu
 /// line.
 #[test]
 fn graph_0026_24_4_keeps_a_name_on_its_line() -> TestResult {
-    let weave = r#"{ "weavecode": 1, "start": "two\nlines", "state": { "two\nlines": { "move": [{ "go": "b" }] } } }"#;
+    let weave = r#"{ "weavecode": 0.1, "start": "two\nlines", "state": { "two\nlines": { "move": [{ "go": "b" }] } } }"#;
     let drawing = drawn(weave)?;
     assert!(
         drawing.contains("    state \"two#10;lines\" as two_lines\n"),
@@ -556,7 +556,7 @@ fn graph_0026_24_4_keeps_a_name_on_its_line() -> TestResult {
 #[test]
 fn graph_0026_24_4_does_not_draw_a_weave_with_faults() -> TestResult {
     let weave = r#"{
-      "weavecode": 1,
+      "weavecode": 0.1,
       "start": "nowhere",
       "state": {
         "a": { "move": [{ "go": "b" }, { "otherwise": "c" }] },
@@ -583,8 +583,7 @@ fn graph_0026_24_4_does_not_draw_a_weave_with_faults() -> TestResult {
             },
         ]
     );
-    let weave =
-        r#"{ "weavecode": 1, "start": "b", "state": { "b": { "move": [{ "completed": "a" }] } } }"#;
+    let weave = r#"{ "weavecode": 0.1, "start": "b", "state": { "b": { "move": [{ "completed": "a" }] } } }"#;
     let weave = Weave::from_json(weave)?;
     let faults = mermaid(&weave).err().ok_or("drawn")?;
     assert_eq!(

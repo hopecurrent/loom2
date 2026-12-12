@@ -131,8 +131,8 @@ What a host does, on a laptop and on a Worker alike unless said:
   ClickHouse adapter: the table as dbmate migrations (#263), and
   `adapters/clickhouse/setup`, which makes a ClickHouse ready (#273,
   decision 0037).
-- A weave says `"weavecode": 1`; a way out after a command is
-  `completed` or `failed` (23.15). A threading names its weave with
+- A weave says `"weavecode": 0.1`, the weavecode version (31.2); a way
+  out after a command is `completed` or `failed` (23.15). A threading names its weave with
   `weave`, found from the threading's folder (23.23a, 25.5a). A weave's
   file ends in `.sto.json` (23.24). Either may say `"$schema"` (24.15);
   `schema/` holds a JSON Schema for each, made from `cue/` (24.7).

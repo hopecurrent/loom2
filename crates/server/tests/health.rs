@@ -24,7 +24,7 @@ impl Drop for Scratch {
 
 /// A weave, as its bytes are written: spaces and all, so that its SHA-256
 /// is of what was handed over and not of the weave read and written again.
-const DESK: &str = "{ \"weavecode\": 1, \"start\": \"new\",\n  \"state\": { \"new\": { \"move\": [{ \"go\": \"done\" }] }, \"done\": {} } }\n";
+const DESK: &str = "{ \"weavecode\": 0.1, \"start\": \"new\",\n  \"state\": { \"new\": { \"move\": [{ \"go\": \"done\" }] }, \"done\": {} } }\n";
 
 /// Decision 0025. `GET /health` replies 200 as `application/health+json`:
 /// `status` `pass`, `releaseId` the build, `version` the weavecode
@@ -58,7 +58,7 @@ async fn health_says_the_sto_runs_and_what_it_is() -> TestResult {
         json!({
             "status": "pass",
             "releaseId": release_id(),
-            "version": "1",
+            "version": 0.1,
             "weave": { "name": name, "sha256": sha256(DESK.as_bytes()) },
         })
     );

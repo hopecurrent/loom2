@@ -33,7 +33,7 @@ fn asking(event: Option<Value>, way: Option<Value>) -> String {
         answered["event"] = way;
     }
     let mut weave = json!({
-        "weavecode": 1,
+        "weavecode": 0.1,
         "start": "asking",
         "state": {
             "asking": { "take": "./ask", "move": [answered, { "failed": "stuck" }] },

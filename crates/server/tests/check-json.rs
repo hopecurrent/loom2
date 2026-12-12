@@ -66,7 +66,7 @@ fn check_0026_json_a_weave_with_no_fault_is_an_empty_list() -> TestResult {
 /// code and message, the weave named once, and the status is 1.
 #[test]
 fn check_0026_json_says_each_fault_as_data() -> TestResult {
-    let weave = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
+    let weave = r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
     let (status, out, err) = checked("-", weave)?;
 
     assert_eq!(status, Some(1));
@@ -76,7 +76,7 @@ fn check_0026_json_says_each_fault_as_data() -> TestResult {
             "weave": "-",
             "faults": [{
                 "line": 1,
-                "column": 75,
+                "column": 77,
                 "path": "/state/a/move/1",
                 "code": "dead-way-out",
                 "message": "state \"a\": the way out to \"c\" can never be taken, it is written after a way out with no condition",
@@ -92,7 +92,7 @@ fn check_0026_json_says_each_fault_as_data() -> TestResult {
 /// however many faults there are.
 #[test]
 fn check_0026_json_prints_one_object_on_one_line() -> TestResult {
-    let weave = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }, { "go": "d" }] } } }"#;
+    let weave = r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }, { "go": "d" }] } } }"#;
     let output = check("-", weave)?;
     let out = String::from_utf8(output.stdout)?;
 
@@ -124,45 +124,45 @@ fn check_0026_json_a_weave_that_cannot_be_read_is_an_error_and_exits_2() -> Test
 #[test]
 fn check_0026_json_names_each_kind_of_fault() -> TestResult {
     let cases = [
-        ("{ \"weavecode\": 1, \"start\": \"a\"", "not-json"),
+        ("{ \"weavecode\": 0.1, \"start\": \"a\"", "not-json"),
         (
-            "{ \"weavecode\": 1, \"start\": \"a\", \"stat\": {} }",
+            "{ \"weavecode\": 0.1, \"start\": \"a\", \"stat\": {} }",
             "not-a-weave",
         ),
         (
-            "{ \"weavecode\": 1, \"start\": \"a\", \"state\": { \"a\": {} } }",
+            "{ \"weavecode\": 0.1, \"start\": \"a\", \"state\": { \"a\": {} } }",
             "empty-table",
         ),
         (
-            "{ \"weavecode\": 1, \"start\": \"a\", \"state\": { \"a\": { \"move\": [{ \"go\": \"\" }] } } }",
+            "{ \"weavecode\": 0.1, \"start\": \"a\", \"state\": { \"a\": { \"move\": [{ \"go\": \"\" }] } } }",
             "empty-field",
         ),
         (
-            "{ \"weavecode\": 1, \"start\": \"\", \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] } } }",
+            "{ \"weavecode\": 0.1, \"start\": \"\", \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] } } }",
             "no-start",
         ),
         (
-            "{ \"weavecode\": 1, \"start\": \"z\", \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] } } }",
+            "{ \"weavecode\": 0.1, \"start\": \"z\", \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] } } }",
             "unknown-start",
         ),
         (
-            "{ \"weavecode\": 1, \"start\": \"a\", \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }, { \"go\": \"c\" }] } } }",
+            "{ \"weavecode\": 0.1, \"start\": \"a\", \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }, { \"go\": \"c\" }] } } }",
             "dead-way-out",
         ),
         (
-            "{ \"weavecode\": 1, \"start\": \"a\", \"state\": { \"a\": { \"run\": \"./x\", \"move\": [{ \"completed\": \"b\" }] }, \"a\": { \"run\": \"./y\" } } }",
+            "{ \"weavecode\": 0.1, \"start\": \"a\", \"state\": { \"a\": { \"run\": \"./x\", \"move\": [{ \"completed\": \"b\" }] }, \"a\": { \"run\": \"./y\" } } }",
             "two-commands",
         ),
         (
-            "{ \"weavecode\": 1, \"start\": \"a\", \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] }, \"b\": { \"move\": [{ \"failed\": \"a\" }] } } }",
+            "{ \"weavecode\": 0.1, \"start\": \"a\", \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] }, \"b\": { \"move\": [{ \"failed\": \"a\" }] } } }",
             "no-command",
         ),
         (
-            "{ \"weavecode\": 1, \"start\": \"a\", \"state\": { \"a\": { \"run\": \"./x\", \"move\": [{ \"completed\": \"b\" }, { \"completed\": \"c\" }] } } }",
+            "{ \"weavecode\": 0.1, \"start\": \"a\", \"state\": { \"a\": { \"run\": \"./x\", \"move\": [{ \"completed\": \"b\" }, { \"completed\": \"c\" }] } } }",
             "dead-after-command",
         ),
         (
-            "{ \"weavecode\": 1, \"start\": \"a\", \"state\": { \"a\": { \"run\": \"./x\", \"move\": [{ \"completed\": \"b\" }, { \"go\": \"c\" }] } } }",
+            "{ \"weavecode\": 0.1, \"start\": \"a\", \"state\": { \"a\": { \"run\": \"./x\", \"move\": [{ \"completed\": \"b\" }, { \"go\": \"c\" }] } } }",
             "beside-command",
         ),
     ];
@@ -178,7 +178,7 @@ fn check_0026_json_names_each_kind_of_fault() -> TestResult {
 #[test]
 fn check_0026_json_carries_the_warnings() -> TestResult {
     let weave =
-        r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }] } } }"#;
+        r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "go": "b" }] } } }"#;
     let (status, out, err) = checked("-", weave)?;
 
     assert_eq!(status, Some(0));
@@ -189,7 +189,7 @@ fn check_0026_json_carries_the_warnings() -> TestResult {
             "faults": [],
             "warnings": [{
                 "line": 1,
-                "column": 60,
+                "column": 62,
                 "path": "/state/a/move/0",
                 "code": "unwritten-state",
                 "message": "state \"a\": the way out to \"b\" goes to a state the weave does not write under \"state\"; the sto makes it a state with no way out",

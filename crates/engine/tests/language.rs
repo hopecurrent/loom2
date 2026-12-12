@@ -134,7 +134,7 @@ fn every_word() -> Weave {
 
 /// The same weave, as JSON, in the order it is written.
 const EVERY_WORD: &str = r#"{
-    "weavecode": 1,
+    "weavecode": 0.1,
     "start": "received",
     "event": { "fields": ["size", "kind"] },
     "state": {
@@ -286,12 +286,12 @@ fn stoe_words_the_json_form_writes_exactly_the_words() -> TestResult {
 #[test]
 fn stoe_words_the_reader_reads_exactly_the_words() -> TestResult {
     let places = [
-        r#"{ "weavecode": 1, "start": "a", "x": 1 }"#,
-        r#"{ "weavecode": 1, "start": "a", "state": { "a": { "x": 1 } } }"#,
-        r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b", "x": 1 }] } } }"#,
-        r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "when": { "x": 1 }, "go": "b" }] } } }"#,
-        r#"{ "weavecode": 1, "start": "a", "event": { "fields": [], "x": 1 } }"#,
-        r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b", "event": { "name": "n", "x": 1 } }] } } }"#,
+        r#"{ "weavecode": 0.1, "start": "a", "x": 1 }"#,
+        r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "x": 1 } } }"#,
+        r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "go": "b", "x": 1 }] } } }"#,
+        r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "when": { "x": 1 }, "go": "b" }] } } }"#,
+        r#"{ "weavecode": 0.1, "start": "a", "event": { "fields": [], "x": 1 } }"#,
+        r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "go": "b", "event": { "name": "n", "x": 1 } }] } } }"#,
     ];
     // At each place, the keys known only to be refused, each with a
     // weave that writes it there.
@@ -305,11 +305,11 @@ fn stoe_words_the_reader_reads_exactly_the_words() -> TestResult {
         &[
             (
                 "run",
-                r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b", "run": "x" }] } } }"#,
+                r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "go": "b", "run": "x" }] } } }"#,
             ),
             (
                 "passed",
-                r#"{ "weavecode": 1, "start": "a", "state": { "a": { "run": "x", "move": [{ "passed": "b" }] } } }"#,
+                r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "run": "x", "move": [{ "passed": "b" }] } } }"#,
             ),
         ],
         &[],
@@ -330,14 +330,14 @@ fn stoe_words_the_reader_reads_exactly_the_words() -> TestResult {
     // language (decision 0025, point 12).
     assert!(reads.remove("weavecode"), "weavecode is not listed");
     assert!(
-        read(r#"{ "weavecode": 1, "start": "a" }"#),
+        read(r#"{ "weavecode": 0.1, "start": "a" }"#),
         "weavecode is not read"
     );
     // `$schema` at the top is where an editor finds the weave's JSON
     // Schema (decision 0032): read and set aside, and no word either.
     assert!(reads.remove("$schema"), "$schema is not listed");
     assert!(
-        read(r#"{ "$schema": "weavecode.schema.json", "weavecode": 1, "start": "a" }"#),
+        read(r#"{ "$schema": "weavecode.schema.json", "weavecode": 0.1, "start": "a" }"#),
         "$schema is not read"
     );
 
@@ -361,15 +361,15 @@ fn stoe_words_the_rust_calls_are_the_words() {
 fn stoe_words_a_word_set_aside_is_not_read() {
     for word in NOT_WORDS {
         let places = [
-            format!(r#"{{ "weavecode": 1, "start": "a", "{word}": "x" }}"#),
+            format!(r#"{{ "weavecode": 0.1, "start": "a", "{word}": "x" }}"#),
             format!(
-                r#"{{ "weavecode": 1, "start": "a", "state": {{ "a": {{ "{word}": "x" }} }} }}"#
+                r#"{{ "weavecode": 0.1, "start": "a", "state": {{ "a": {{ "{word}": "x" }} }} }}"#
             ),
             format!(
-                r#"{{ "weavecode": 1, "start": "a", "state": {{ "a": {{ "move": [{{ "go": "b", "{word}": "x" }}] }} }} }}"#
+                r#"{{ "weavecode": 0.1, "start": "a", "state": {{ "a": {{ "move": [{{ "go": "b", "{word}": "x" }}] }} }} }}"#
             ),
             format!(
-                r#"{{ "weavecode": 1, "start": "a", "state": {{ "a": {{ "move": [{{ "when": {{ "{word}": true }}, "go": "b" }}] }} }} }}"#
+                r#"{{ "weavecode": 0.1, "start": "a", "state": {{ "a": {{ "move": [{{ "when": {{ "{word}": true }}, "go": "b" }}] }} }} }}"#
             ),
         ];
         for json in places {

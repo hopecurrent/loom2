@@ -82,7 +82,7 @@ fn since_is_read_as_a_sto_writes_it() {
 #[test]
 fn the_soonest_after_of_each_state() {
     let weave = r#"{
-      "weavecode": 1,
+      "weavecode": 0.1,
       "start": "new",
       "state": {
         "new": { "move": [{ "after": "1h", "go": "done" }, { "after": "1m", "go": "done" }] },
@@ -407,7 +407,7 @@ fn an_event_is_shaped_for_the_page() {
 /// held in it on a line of its own, as every other state has.
 #[test]
 fn a_dead_end_shows_its_count_as_any_state_does() {
-    let weave = br#"{ "weavecode": 1, "start": "a", "state": {
+    let weave = br#"{ "weavecode": 0.1, "start": "a", "state": {
         "a": { "run": "x", "move": [{ "completed": "done" }, { "failed": "broken" }] }
     } }"#;
     let drawn = drawn(weave, Some(&serde_json::json!({ "broken": 2, "a": 1 })));

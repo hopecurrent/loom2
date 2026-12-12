@@ -14,7 +14,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use stoe_core::{Exited, Expr};
 
-use super::{Condition, WayOut, Weave};
+use super::{Condition, WEAVECODE_VERSION, WayOut, Weave};
 use crate::carry::WayEvent;
 use crate::construct::{Command, Line, Verb};
 
@@ -91,14 +91,15 @@ impl<'de> Deserialize<'de> for Span {
 #[serde(deny_unknown_fields)]
 pub(super) struct Document {
     /// The weavecode version the weave is written in, at the top (decision
-    /// 0025, point 12). Required: a weave without it is refused, and only
-    /// [`WEAVECODE`] is read. A weave is written in the last of them.
+    /// 0025, point 12; decision 0039, point 17). Required: a weave without
+    /// it is refused, and only [`WEAVECODE_VERSION`] is read. A weave is
+    /// written with it.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "written"
     )]
-    weavecode: Option<u64>,
+    weavecode: Option<f64>,
     /// The key a weave's name was written under before decision 0020:
     /// known, so that it is refused in words.
     #[serde(
@@ -165,16 +166,13 @@ struct OneEvent {
     fields: Vec<String>,
 }
 
-/// The weavecode versions this sto reads.
-const WEAVECODE: [u64; 1] = [1];
-
 /// The value under `weavecode`, read even when it is `null`, which an
 /// `Option` alone would read as no key at all. A version this sto does not
 /// read is refused there.
-fn written<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
+fn written<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
     deserializer
         .deserialize_any(Judged(weavecode))
-        .map(|version| version.as_u64())
+        .map(|version| version.as_f64())
 }
 
 /// The value under `$schema`, set aside once it is read as a string.
@@ -184,20 +182,21 @@ fn schema_url<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Ignor
 
 /// What a weave without `weavecode` is refused with.
 const NO_WEAVECODE: &str =
-    "a weave says the weavecode it is written in, at the top: write \"weavecode\": 1";
+    "a weave says the weavecode version it is written in, at the top: write \"weavecode\": 0.1";
 
-/// `version`, when this sto reads it.
+/// `version`, when this sto reads it: [`WEAVECODE_VERSION`] written as a
+/// number with a fraction, so that `1`, `0`, `"0.1"` and `null` are each
+/// refused (decision 0039, point 17).
 fn weavecode(version: &serde_json::Value) -> Result<(), String> {
-    if version
-        .as_u64()
-        .is_some_and(|version| WEAVECODE.contains(&version))
+    if version.is_f64()
+        && version
+            .as_f64()
+            .is_some_and(|version| version.to_bits() == WEAVECODE_VERSION.to_bits())
     {
         return Ok(());
     }
-    let read: Vec<String> = WEAVECODE.iter().map(u64::to_string).collect();
     Err(format!(
-        "`weavecode` {version} is not read: this sto reads weavecode {}, written as \"weavecode\": 1",
-        read.join(", ")
+        "`weavecode` {version} is not read: this sto reads weavecode version {WEAVECODE_VERSION}, written as \"weavecode\": {WEAVECODE_VERSION}"
     ))
 }
 
@@ -721,7 +720,7 @@ impl From<Weave> for Document {
         }
 
         Self {
-            weavecode: WEAVECODE.last().copied(),
+            weavecode: Some(WEAVECODE_VERSION),
             _loom: None,
             start: weave.start,
             event: weave.event.map(|fields| TopEvent { fields }),

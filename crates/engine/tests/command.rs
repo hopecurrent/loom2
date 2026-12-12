@@ -87,7 +87,7 @@ fn stoe_verb_a_state_given_one_command_builds() -> Result<(), String> {
 fn stoe_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<(), String> {
     let weave = Weave::from_json(
         r#"{
-          "weavecode": 1,
+          "weavecode": 0.1,
           "start": "checking",
           "state": {
             "checking": {
