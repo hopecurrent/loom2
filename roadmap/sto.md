@@ -4,7 +4,8 @@
 program that runs is a **sto** (decision 0033). Sections 1 to 22 and the
 rows of items already built are as written, in the words of their day:
 "loom", "loomcode", "definition", "host document" there are not
-rewritten. "Where we are" was rewritten on 2026-12-11 in today's words.
+rewritten. "Where we are" was rewritten on 2026-12-11 in today's words, and again
+that night for the first release candidate.
 
 Draft, 2026-12-08. This file replaces `a-working-loom.md`,
 `construction-and-errors.md`, and `coverage.md`. None of them is wrong; this one
@@ -24,8 +25,8 @@ Zero other state is recorded here.
 
 ## Where we are
 
-As of 2026-12-11, read against `main` at `352a12d`. Rewritten that day in
-today's words; what it said on 2026-12-09 is in the history of this file.
+As of 2026-12-11, late, read against `main` at `df703b0`. Rewritten that
+day in today's words; what it said before is in the history of this file.
 
 A **sto** reads one **weave**, holds records and moves them as the weave
 says. A weave is one file of weavecode, `"weavecode": 0.1` at its top: a
@@ -42,7 +43,8 @@ The host is written once, in `stoe-host` (decision 0035): the laptop's
 `sto` binary runs it (28.5) and so does the Worker, one Durable Object
 (28.4). On Fly.io the laptop host runs inside the weave's image (23.22).
 Each record keeps its log; six events go to adapters, a file or
-ClickHouse; one token guards every request but `GET /health`. The binary
+ClickHouse, and a weave may name fields of the record they carry (31.1);
+one token guards every request but `GET /health`. The binary
 also says what a weave does: `sto check`, `sto graph`, `sto lsp`,
 `sto dash` (section 24). `scripts/deploy` deploys a weave's directory to
 Fly.io or Cloudflare (23.18).
@@ -51,13 +53,19 @@ Fly.io or Cloudflare (23.18).
 `wrangler dev`. `scripts/deploy` has made dry runs only. 13.8, the first
 deployed sto, is open.
 
-Open now: 28.6 to 28.8 (one host, the rest), section 29 (a deploy that
-checks itself; none of it built), 24.10 and 24.11 (the VS Code
-extension), 22.35, 22.25 and 22.26, and the older rows below that no
-commit settles. The first release is being readied
-(`design/release.md`): the owner, 2026-12-11, "I think we're ready for a
-release cut now. the release will start doing deployments, etc off main
-and see what needs to be brought back in".
+Sections 26 to 28 are done but 28.10, which waits for after the first
+release (decision 0038); sections 30 and 31 are done. Open now: section
+29 (a leaf that is a request, the health weave, a deploy that checks
+itself; none of it built, left for the design loop to build, decision
+0040), 28.10, 24.10 and 24.11 (the VS Code extension), 22.35, 22.25 and
+22.26, and the older rows below that no commit settles.
+
+**The first release candidate**, `v0.1.0-rc.1`, is next (decision 0040;
+the name is the writer's proposal): the owner, 2026-12-11, "ok. after
+that it's release candidate time". It is a tag and notes, to deploy from
+and to find what must be brought back into `main`; the deploys come
+after the tag. Its notes are `design/releases/v0.1.0-rc.1.md`, its steps
+`design/release.md`.
 
 Each open item's detail is its brief in `design/work/`, linked from its number.
 
@@ -1039,7 +1047,7 @@ duplication must be minimized as much as possible for q/a to pass."
 | [28.7](../design/work/28.7-every-place-passes-one-contract.md) | Every place passes one contract: one list of cases, run against the host and each adapter | S | done, #279 | 28.5 | — |
 | [28.8](../design/work/28.8-the-documents-say-how-a-place-is-added.md) | The documents say what an adapter does and how a place is added | XS | done, #280 | 28.1 to 28.7 | — |
 | [28.9](../design/work/28.9-the-places-agree-where-the-contract-found-they-did-not.md) | The two places agree where the contract found they did not (findings 129 and 130) | S | done, #281 | 28.7 | — |
-| [28.10](../design/work/28.10-a-command-has-a-deadline-the-sto-keeps.md) | A command has a deadline the sto keeps: with no ending said by its limit and a margin, `step` ends it as failed (decision 0038) | S | — | 28.9 | the first release: the owner, 2026-12-11, "probably too much work for first release" |
+| [28.10](../design/work/28.10-a-command-has-a-deadline-the-sto-keeps.md) | A command has a deadline the sto keeps: with no ending said by its limit and a margin, `step` ends it as failed (decision 0038) | S | — | 28.9 | after the first release: the owner, 2026-12-11, "probably too much work for first release" |
 
 **Parallel.** 28.1, 28.2 and 28.3 can run side by side: 28.1 touches no
 source, and 28.2 and 28.3 share only `crates/host/src/lib.rs` and a few
@@ -1048,7 +1056,11 @@ runs after 28.5 if both are ready, as both change `sto.rs`.
 
 ## 29. A deploy that checks, and a sto that watches (nine items)
 
-Decision 0036. Its points 8 to 15 are the writer's choice, made on the
+Decision 0036. None of it is built, and it is left for the design loop to
+build (decision 0040). The owner, 2026-12-11, offered builders for a leaf
+that is a request before the first release candidate: "no, i'll try and
+get that working inside weavecode. that's the whole point after all, to
+replace claude". Its points 8 to 15 are the writer's choice, made on the
 owner's word ("don't care - pick something good. you're good enough."),
 and the owner may change any of them.
 The owner, 2026-12-11: "immediately needs are deployment scripts and
@@ -1087,7 +1099,7 @@ Fly.io and Cloudflare, and calls it.
 
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
-| [30.1](../design/work/30.1-the-clickhouse-adapter-sets-itself-up.md) | `adapters/clickhouse/setup` makes a ClickHouse ready for Stoe's events: `table`, `users` (two writers and two readers, one grant each), `credentials writer\|reader` (the one of the pair not in use), `address`, `intended`; a test proves it against a ClickHouse in Docker (issue #269) | S | — | #263 | — |
+| [30.1](../design/work/30.1-the-clickhouse-adapter-sets-itself-up.md) | `adapters/clickhouse/setup` makes a ClickHouse ready for Stoe's events: `table`, `users` (two writers and two readers, one grant each), `credentials writer\|reader` (the one of the pair not in use), `address`, `intended`; a test proves it against a ClickHouse in Docker (issue #269) | S | done, #273 | #263 | — |
 | [30.2](../design/work/30.2-sto-dash-reads-clickhouse-as-a-reader.md) | `sto dash` reads ClickHouse as a reader, the user and key in `CLICKHOUSE_READER_USER` and `CLICKHOUSE_READER_KEY` (the owner, 2026-12-11), not with the adapter's headers, a writer's; either not set is said by name (finding 134) | XS | done, #287 | 30.1 | — |
 
 ## 31. An event carries fields of its record (two items)
@@ -1099,8 +1111,8 @@ and "I think it's ok to add to it."
 
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
-| [31.1](../design/work/31.1-an-event-carries-fields-of-its-record.md) | `event` at the top of a weave names fields of the record every event about it carries, as `data.record`; a way out's `event` names its move, `data.event`, and carries more. Read and refused as the rest of a weave; past 16 KiB `data.record_cut`; a weave with none says what it said, byte for byte; the ClickHouse table takes it with no migration | S | done | — | — |
-| [31.2](../design/work/31.2-the-weavecode-version-is-0-1.md) | The weavecode version is 0.1: `"weavecode": 0.1` is the only one read, `1` included refused, and `GET /health` says it as `version`. Every weave in `examples/`, `cue/weavecode.cue`, the reader, the documents | S | — | 31.1 | — |
+| [31.1](../design/work/31.1-an-event-carries-fields-of-its-record.md) | `event` at the top of a weave names fields of the record every event about it carries, as `data.record`; a way out's `event` names its move, `data.event`, and carries more. Read and refused as the rest of a weave; past 16 KiB `data.record_cut`; a weave with none says what it said, byte for byte; the ClickHouse table takes it with no migration | S | done, #288 | — | — |
+| [31.2](../design/work/31.2-the-weavecode-version-is-0-1.md) | The weavecode version is 0.1: `"weavecode": 0.1` is the only one read, `1` included refused, and `GET /health` says it as `version`. Every weave in `examples/`, `cue/weavecode.cue`, the reader, the documents | S | done, #290 | 31.1 | — |
 
 **Not in this repository.** The design loop weave's repository follows
 31.2 with its own weaves, and decides for itself whether its own table of
