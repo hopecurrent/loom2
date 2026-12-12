@@ -67,6 +67,8 @@ The owner's words, each on 2026-12-11.
    and the key is `event`.** "i think we should also be able to emit
    events about the record at any time in the weave. that was more the
    'say' from before (but call it 'event', or why not?)"
+   (Superseded by decision 0046 in its key: the statement is `say`, and
+   "event" is not a word of the language.)
 
 4. **Every event carries the fields.** Asked whether the events of a
    command should carry them, or only the events of a record: "all events
@@ -97,6 +99,10 @@ The owner's words, each on 2026-12-11.
      "event": { "name": "model-answered", "fields": ["model", "usage"] } }
    ```
 
+   (Superseded by decision 0046: what is said is defined under `says` at
+   the top, a way out names it with `say`, and the fields every event of
+   the trace carries are `says.trace`.)
+
 7. **A way's `event` is said when the way is taken**, with the record as
    it is then, so after a `take`; and `completed` and `failed` may say
    different things. The key is not on a state: there, with `take` beside
@@ -106,6 +112,8 @@ The owner's words, each on 2026-12-11.
 8. **No seventh type.** The sto already says `stoelzl.record.moved` for
    each way taken. A way's `event` makes that one event carry more. A way
    with no `event`, in a weave with none, says what it says today.
+   (Superseded by decision 0046: a `say` is its own event,
+   `stol.record.said`.)
 
 9. **In `data`, two keys more.**
    - `record`: an object of the named fields and their values, as the
@@ -121,6 +129,9 @@ The owner's words, each on 2026-12-11.
                            "model": "m", "usage": { "in": 4100 } } } }
    ```
 
+   (Superseded by decision 0046 for `event`: the `moved` carries no name,
+   and a say's name is `data.say` of its own event.)
+
 10. **A field is named as a condition names it**: by its name at the
    record's top level. Its value is carried whole, whatever JSON it is.
    A named field the record has not is left out, and is not a fault.
@@ -135,6 +146,8 @@ The owner's words, each on 2026-12-11.
 13. **Every adapter is told the same event.** What a weave names is in
     the weave, not in an adapter's entry in a threading. A threading says
     where events go.
+    (Superseded by decision 0046: each adapter is told only what it
+    `hears`.)
 
 14. **Nothing of this is ClickHouse's.** The table takes the two keys as
     it is, with no migration. A store with fixed columns would map them
