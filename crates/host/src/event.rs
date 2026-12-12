@@ -366,7 +366,10 @@ impl Event {
 /// `gone`, with the state it left: nothing else of it is kept.
 #[must_use]
 pub fn gone_line(gone: &Gone) -> String {
-    format!("sto: a record left {:?} for nowhere and is gone", gone.from)
+    format!(
+        "stoe: a record left {:?} for nowhere and is gone",
+        gone.from
+    )
 }
 
 /// An address up to its query, which may be long or hold a key: what an

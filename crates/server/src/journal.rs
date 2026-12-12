@@ -1,10 +1,10 @@
-//! `Journal`: a sto's store that survives a restart.
+//! `Journal`: a stoe's store that survives a restart.
 //!
 //! The engine's [`Store`] over one append-only file. Every record a step
 //! saves or lets go and each number it hands a command is one line of
 //! JSON, written and flushed
 //! to the disk before the step is replied to; opening the file again replays
-//! it, so the sto holds after a restart what it held before, each record in
+//! it, so the stoe holds after a restart what it held before, each record in
 //! its state with `since`, the time it entered it, beside it, and its wake
 //! time (`STOE-host`). A journal saved before `since` was kept beside the
 //! record holds `entered_at` in its place: it is not read. Nor is one saved
@@ -87,7 +87,7 @@ struct Holding<R> {
     before: MemoryStore<R>,
 }
 
-/// A sto's records, kept in one file.
+/// A stoe's records, kept in one file.
 ///
 /// The file is the store; what is in memory is a replay of it, kept so that
 /// a step or a read of what is held does not read the disk. Nothing is in memory that is not

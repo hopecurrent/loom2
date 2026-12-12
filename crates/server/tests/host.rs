@@ -1,12 +1,12 @@
-//! Running stos step their records, over real HTTP.
+//! Running stoes step their records, over real HTTP.
 //!
 //! **`STOE-host`** / **`STOE-http-submit`** / **`STOE-entry`.** `POST
 //! /records` calls `step` with the record and replies with the step's
 //! result: the record is placed in its entry state and takes its first open
-//! way out in that same step. Later steps move it on. A sto serves each
+//! way out in that same step. Later steps move it on. A stoe serves each
 //! record it holds under the record's type as it stands now, so a test
 //! watches a record move by polling: a bounded wait, a few milliseconds a
-//! try. No interval paces a sto: the host calls `step` when a record
+//! try. No interval paces a stoe: the host calls `step` when a record
 //! arrives, and when the wake time the last step returned passes.
 
 mod support;
@@ -16,12 +16,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use stoe_engine::MemoryStore;
-use stoe_engine::construct::StoParts;
+use stoe_engine::construct::StoeParts;
 use stoe_engine::define::Weave;
 use stoe_host::AsItStands;
 use stoe_server::command::Leaves;
 use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use stoe_server::sto::{self, HostConfig, RunningSto};
+use stoe_server::stoe::{self, HostConfig, RunningStoe};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -38,7 +38,7 @@ const CONFIG: HostConfig = HostConfig {
     variables: Vec::new(),
 };
 
-/// What these tests read of a work item the dev sto holds: the state it
+/// What these tests read of a work item the dev stoe holds: the state it
 /// is in, served beside it.
 #[derive(Debug, PartialEq, Eq)]
 struct WorkItem {
@@ -49,11 +49,11 @@ struct WorkItem {
 const TRIES: usize = 1_000;
 const PAUSE: Duration = Duration::from_millis(5);
 
-/// A dev sto, written here: a work item posted to it is placed at the
+/// A dev stoe, written here: a work item posted to it is placed at the
 /// start, `queued`, and leased from there; a lease that runs out, after
 /// thirty minutes, puts it back in the queue.
-async fn dev(config: HostConfig) -> Result<RunningSto, Failure> {
-    let parts: StoParts<Value> = Weave::new()
+async fn dev(config: HostConfig) -> Result<RunningStoe, Failure> {
+    let parts: StoeParts<Value> = Weave::new()
         .start("queued")
         .state("queued")
         .go("leased")
@@ -63,7 +63,7 @@ async fn dev(config: HostConfig) -> Result<RunningSto, Failure> {
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     let store = MemoryStore::new();
-    Ok(sto::start_at(("127.0.0.1", 0), parts, store, config).await?)
+    Ok(stoe::start_at(("127.0.0.1", 0), parts, store, config).await?)
 }
 
 /// A work item whose record is in `state`, with nothing red.
@@ -84,7 +84,7 @@ async fn post(
     request.json(record).send().await
 }
 
-/// The records the sto at the address holds, as they stand: what
+/// The records the stoe at the address holds, as they stand: what
 /// `GET /held` serves.
 async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, reqwest::Error> {
     let held: Vec<AsItStands> = client
@@ -96,7 +96,7 @@ async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, 
     Ok(held)
 }
 
-/// The one work item the sto at `base` holds, as it stands now.
+/// The one work item the stoe at `base` holds, as it stands now.
 async fn the_work_item(client: &reqwest::Client, base: &str) -> Result<WorkItem, Failure> {
     let held = holds(client, base).await?;
     assert_eq!(held.len(), 1, "{held:?}");
@@ -114,24 +114,24 @@ fn unix_ms() -> Result<u64, Failure> {
 /// has left `queued` by the way out open there.
 const CLAIMED: [&str; 1] = ["leased"];
 
-/// **`STOE-http-submit`** / **`STOE-host`.** `POST /records` on the dev sto
+/// **`STOE-http-submit`** / **`STOE-host`.** `POST /records` on the dev stoe
 /// is one call to `step`: by the time it replies, the work item has been
 /// placed in `queued` and has taken the one way out open there.
 #[tokio::test]
 async fn stoe_http_submit_steps_the_work_item_before_it_replies() -> TestResult {
-    let sto = dev(CONFIG).await?;
+    let stoe = dev(CONFIG).await?;
     let client = reqwest::Client::new();
 
-    let result = post(&client, sto.base_url(), &work_item("wi-still", "queued")?).await?;
+    let result = post(&client, stoe.base_url(), &work_item("wi-still", "queued")?).await?;
 
     assert_eq!(result.status().as_u16(), 201);
-    let item = the_work_item(&client, sto.base_url()).await?;
+    let item = the_work_item(&client, stoe.base_url()).await?;
     assert!(CLAIMED.contains(&item.state.as_str()), "{}", item.state);
 
     Ok(())
 }
 
-/// **`STOE-ladder`.** After the dev sto's steps have run, a posted work
+/// **`STOE-ladder`.** After the dev stoe's steps have run, a posted work
 /// item has moved by the one row open from each state it was in, and by
 /// nothing else: `queued`, `leased`, never out of that order, and it
 /// entered `leased` when it was claimed.
@@ -141,17 +141,17 @@ async fn stoe_http_submit_steps_the_work_item_before_it_replies() -> TestResult 
 #[tokio::test]
 async fn stoe_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further() -> TestResult {
     const ORDER: [&str; 2] = ["queued", "leased"];
-    let sto = dev(CONFIG).await?;
+    let stoe = dev(CONFIG).await?;
     let client = reqwest::Client::new();
 
     let before = unix_ms()?;
-    let result = post(&client, sto.base_url(), &work_item("wi-moves", "queued")?).await?;
+    let result = post(&client, stoe.base_url(), &work_item("wi-moves", "queued")?).await?;
     assert_eq!(result.status().as_u16(), 201);
 
     // Every state seen on the way, each no earlier in the order than the last.
     let mut reached = 0;
     for _ in 0..TRIES {
-        let item = the_work_item(&client, sto.base_url()).await?;
+        let item = the_work_item(&client, stoe.base_url()).await?;
         let at = ORDER.iter().position(|state| *state == item.state);
         let at = at.ok_or_else(|| format!("the item is in {:?}", item.state))?;
         assert!(at >= reached, "{:?} after {:?}", item.state, ORDER[reached]);
@@ -164,8 +164,8 @@ async fn stoe_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further(
     let after = unix_ms()?;
     assert_eq!(ORDER[reached], "leased");
 
-    let item = the_work_item(&client, sto.base_url()).await?;
-    let (_, entered) = served_entry(&client, sto.base_url()).await?;
+    let item = the_work_item(&client, stoe.base_url()).await?;
+    let (_, entered) = served_entry(&client, stoe.base_url()).await?;
     assert!(
         (before..=after).contains(&entered),
         "entered {entered}, not between {before} and {after}"
@@ -174,7 +174,7 @@ async fn stoe_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further(
     // Several more steps leave it where it is.
     for _ in 0..10 {
         tokio::time::sleep(PAUSE).await;
-        assert_eq!(the_work_item(&client, sto.base_url()).await?, item);
+        assert_eq!(the_work_item(&client, stoe.base_url()).await?, item);
     }
 
     Ok(())
@@ -186,11 +186,11 @@ async fn stoe_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further(
 /// records, under two IDs, and a post with no key is always new.
 #[tokio::test]
 async fn stoe_arrival_same_key_twice_is_held_once_and_no_key_is_new() -> TestResult {
-    let sto = dev(CONFIG).await?;
+    let stoe = dev(CONFIG).await?;
     let client = reqwest::Client::new();
 
     for time in ["first", "second"] {
-        let result = post(&client, sto.base_url(), &work_item("wi-twice", "queued")?).await?;
+        let result = post(&client, stoe.base_url(), &work_item("wi-twice", "queued")?).await?;
         assert_eq!(result.status().as_u16(), 201, "{time}");
         assert_eq!(
             result.json::<Value>().await?,
@@ -198,17 +198,17 @@ async fn stoe_arrival_same_key_twice_is_held_once_and_no_key_is_new() -> TestRes
             "{time}"
         );
     }
-    let item = the_work_item(&client, sto.base_url()).await?;
+    let item = the_work_item(&client, stoe.base_url()).await?;
     assert!(CLAIMED.contains(&item.state.as_str()), "{}", item.state);
 
-    let other = post(&client, sto.base_url(), &work_item("wi-other", "queued")?).await?;
+    let other = post(&client, stoe.base_url(), &work_item("wi-other", "queued")?).await?;
     assert_eq!(other.json::<Value>().await?, json!({ "id": "2" }));
     let keyless = json!({ "kind": "fix", "allowed_paths": ["src/"] });
     for id in ["3", "4"] {
-        let result = post(&client, sto.base_url(), &keyless).await?;
+        let result = post(&client, stoe.base_url(), &keyless).await?;
         assert_eq!(result.json::<Value>().await?, json!({ "id": id }));
     }
-    let held = holds(&client, sto.base_url()).await?;
+    let held = holds(&client, stoe.base_url()).await?;
     let ids: Vec<&str> = held.iter().map(|held| held.id.as_str()).collect();
     assert_eq!(ids, ["1", "2", "3", "4"]);
     Ok(())
@@ -220,7 +220,7 @@ async fn stoe_arrival_same_key_twice_is_held_once_and_no_key_is_new() -> TestRes
 /// item is, and neither is served as `done`.
 #[tokio::test]
 async fn stoe_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestResult {
-    let sto = dev(CONFIG).await?;
+    let stoe = dev(CONFIG).await?;
     let client = reqwest::Client::new();
     let says_done = json!({
         "id": "wi-says-done",
@@ -233,11 +233,11 @@ async fn stoe_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestRe
         json!({ "id": "wi-says-nothing", "kind": "fix", "red_tests": [], "allowed_paths": [] });
 
     for posted in [&says_done, &says_nothing] {
-        let result = post(&client, sto.base_url(), posted).await?;
+        let result = post(&client, stoe.base_url(), posted).await?;
         assert_eq!(result.status().as_u16(), 201, "{}", posted["id"]);
     }
 
-    let held = holds(&client, sto.base_url()).await?;
+    let held = holds(&client, stoe.base_url()).await?;
     let ids: Vec<&str> = held.iter().map(|held| held.id.as_str()).collect();
     assert_eq!(ids, ["1", "2"]);
     for held in &held {
@@ -260,10 +260,10 @@ async fn stoe_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestRe
 /// (decision 0025, the standing rule).
 #[tokio::test]
 async fn stoe_http_submit_a_body_not_an_object_replies_400_in_words() -> TestResult {
-    let sto = dev(CONFIG).await?;
+    let stoe = dev(CONFIG).await?;
     let client = reqwest::Client::new();
 
-    let result = post(&client, sto.base_url(), &json!(7)).await?;
+    let result = post(&client, stoe.base_url(), &json!(7)).await?;
 
     assert_eq!(result.status().as_u16(), 400);
     let body: Value = result.json().await?;
@@ -271,7 +271,7 @@ async fn stoe_http_submit_a_body_not_an_object_replies_400_in_words() -> TestRes
         body.get("error").and_then(Value::as_str),
         Some("the body is the record, and a record is a JSON object, not a number")
     );
-    assert!(holds(&client, sto.base_url()).await?.is_empty());
+    assert!(holds(&client, stoe.base_url()).await?.is_empty());
 
     Ok(())
 }
@@ -292,55 +292,55 @@ async fn stops_replying(client: &reqwest::Client, base: &str) -> bool {
     false
 }
 
-/// **`STOE-host`.** An idle sto is not stepped. A sto with
+/// **`STOE-host`.** An idle stoe is not stepped. A stoe with
 /// nothing posted makes no call to `step` over a quiet second. A posted work
 /// item brings one: the post, which claims it. Then the next wake time is
 /// the end of the lease, and over another quiet second the host calls
 /// nothing.
 #[tokio::test]
-async fn stoe_host_idle_sto_makes_no_step_calls() -> TestResult {
+async fn stoe_host_idle_stoe_makes_no_step_calls() -> TestResult {
     const QUIET: Duration = Duration::from_secs(1);
-    let sto = dev(CONFIG).await?;
+    let stoe = dev(CONFIG).await?;
     let client = reqwest::Client::new();
 
     tokio::time::sleep(QUIET).await;
-    assert_eq!(sto.steps(), 0);
+    assert_eq!(stoe.steps(), 0);
 
-    let result = post(&client, sto.base_url(), &work_item("wi-quiet", "queued")?).await?;
+    let result = post(&client, stoe.base_url(), &work_item("wi-quiet", "queued")?).await?;
     assert_eq!(result.status().as_u16(), 201);
     let mut state = String::new();
     for _ in 0..TRIES {
-        state = the_work_item(&client, sto.base_url()).await?.state;
+        state = the_work_item(&client, stoe.base_url()).await?.state;
         if state == "leased" {
             break;
         }
         tokio::time::sleep(PAUSE).await;
     }
     assert_eq!(state, "leased");
-    assert_eq!(sto.steps(), 1);
+    assert_eq!(stoe.steps(), 1);
 
     tokio::time::sleep(QUIET).await;
-    assert_eq!(sto.steps(), 1);
-    // Polling the sto is reading it, not stepping it.
+    assert_eq!(stoe.steps(), 1);
+    // Polling the stoe is reading it, not stepping it.
     assert_eq!(
-        the_work_item(&client, sto.base_url()).await?.state,
+        the_work_item(&client, stoe.base_url()).await?.state,
         "leased"
     );
-    assert_eq!(sto.steps(), 1);
+    assert_eq!(stoe.steps(), 1);
 
     Ok(())
 }
 
-/// **`STOE-host`.** The host's tasks belong to the running sto and are
-/// stopped by the sto's shutdown: `shutdown` returns once they and the
-/// server have ended, and the address replies no more. A sto that is
+/// **`STOE-host`.** The host's tasks belong to the running stoe and are
+/// stopped by the stoe's shutdown: `shutdown` returns once they and the
+/// server have ended, and the address replies no more. A stoe that is
 /// dropped stops the same way.
 #[tokio::test]
 async fn stoe_host_shutdown_stops_the_stepping_and_the_server() -> TestResult {
     let client = reqwest::Client::new();
 
-    let sto = dev(CONFIG).await?;
-    let base = sto.base_url().to_string();
+    let stoe = dev(CONFIG).await?;
+    let base = stoe.base_url().to_string();
     assert_eq!(
         post(&client, &base, &work_item("wi-stop", "queued")?)
             .await?
@@ -348,11 +348,11 @@ async fn stoe_host_shutdown_stops_the_stepping_and_the_server() -> TestResult {
             .as_u16(),
         201
     );
-    tokio::time::timeout(Duration::from_secs(10), sto.shutdown()).await?;
+    tokio::time::timeout(Duration::from_secs(10), stoe.shutdown()).await?;
     assert!(stops_replying(&client, &base).await);
 
-    let sto = dev(CONFIG).await?;
-    let base = sto.base_url().to_string();
+    let stoe = dev(CONFIG).await?;
+    let base = stoe.base_url().to_string();
     assert!(
         client
             .get(format!("{base}{MANIFEST_PATH}"))
@@ -360,14 +360,14 @@ async fn stoe_host_shutdown_stops_the_stepping_and_the_server() -> TestResult {
             .await
             .is_ok()
     );
-    drop(sto);
+    drop(stoe);
     assert!(stops_replying(&client, &base).await);
 
     Ok(())
 }
 
-/// When the one work item the sto at `base` holds entered its state, as
-/// the sto serves it.
+/// When the one work item the stoe at `base` holds entered its state, as
+/// the stoe serves it.
 async fn served_entry(client: &reqwest::Client, base: &str) -> Result<(String, u64), Failure> {
     let held = holds(client, base).await?;
     assert_eq!(held.len(), 1, "{held:?}");

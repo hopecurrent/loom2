@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use stoe_core::Transition;
-use stoe_engine::construct::{StoParts, Timeout};
+use stoe_engine::construct::{StoeParts, Timeout};
 use stoe_engine::define::Weave;
 use stoe_engine::failure::FailureKind;
 use stoe_engine::{Arrival, Defined, Held, place, step_record};
@@ -55,7 +55,7 @@ const DEPOT: &str = "http://depot.test";
 
 /// The parts of [`post`]. A posted parcel is placed at the start,
 /// `sorting`.
-fn parts() -> Result<StoParts<Parcel>, String> {
+fn parts() -> Result<StoeParts<Parcel>, String> {
     post().parts("post").map_err(|errors| format!("{errors:?}"))
 }
 
@@ -63,7 +63,7 @@ fn parts() -> Result<StoParts<Parcel>, String> {
 /// at the start of `parts`, and held under `p1` at `now`, as a store would
 /// hold it under the ID it handed out.
 fn placed(
-    parts: &StoParts<Parcel>,
+    parts: &StoeParts<Parcel>,
     arrival: &Arrival,
     now: u64,
 ) -> Result<Held<Parcel>, Box<dyn Error>> {
@@ -174,7 +174,7 @@ fn stoe_entry_the_state_sent_to_decides() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-entry`** / **`STOE-weave-reverify`.** A record the sto cannot
+/// **`STOE-entry`** / **`STOE-weave-reverify`.** A record the stoe cannot
 /// read is not placed: one that is not an object, and one that is not a
 /// parcel. Each is an input failure.
 #[test]
@@ -190,7 +190,7 @@ fn stoe_entry_unreadable_record_is_not_placed() -> TestResult {
         assert!(
             error
                 .to_string()
-                .starts_with("the record is not one this sto can read: "),
+                .starts_with("the record is not one this stoe can read: "),
             "{error}"
         );
     }
@@ -230,7 +230,7 @@ impl Serialize for Unprintable {
 #[test]
 fn stoe_verb_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
     #[rustfmt::skip]
-    let parts: StoParts<Unprintable> = Weave::new()
+    let parts: StoeParts<Unprintable> = Weave::new()
         .start("sorting")
         .state("sorting")
             .go("shelved")
@@ -273,10 +273,10 @@ fn stoe_timeout_one_that_has_passed_with_no_way_out_open_gives_no_wake() -> Test
             after: 20,
         },
     ];
-    let sto = Defined::new(&table).timing(&timeouts);
+    let stoe = Defined::new(&table).timing(&timeouts);
     let held = Held::new("p1", "held", parcel(), 100);
 
-    let wake_at = |now| step_record(&sto, held.clone(), now).map(|step| step.wake);
+    let wake_at = |now| step_record(&stoe, held.clone(), now).map(|step| step.wake);
     assert_eq!(wake_at(100)?, Some(110));
     assert_eq!(wake_at(110)?, Some(600));
     assert_eq!(wake_at(600)?, None);

@@ -6,7 +6,7 @@
 //! a request, a timer that fired or how a command ended, with the time, and
 //! says the reply, the commands to start, the events to deliver, the lines
 //! to log and when to wake it. A place is an adapter: it listens, keeps,
-//! runs, delivers and wakes. The laptop's is `stoe-server`'s `sto`, the
+//! runs, delivers and wakes. The laptop's is `stoe-server`'s `stoe`, the
 //! Cloudflare one `stoe-worker`'s `host`; `design/hosts.md` says how a third
 //! is added. What a host decides is written here and nowhere else, and every
 //! place passes the one contract in `tests/support/contract.rs`.

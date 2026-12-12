@@ -324,7 +324,7 @@ pub struct Threading {
     /// The address to listen on; left out, loopback.
     #[serde(default)]
     pub listen: Option<String>,
-    /// The file the sto's records are kept in.
+    /// The file the stoe's records are kept in.
     #[serde(default)]
     pub data: Option<PathBuf>,
     /// The leaf for each name a state's command line may be.
@@ -848,7 +848,7 @@ impl std::fmt::Debug for Token {
 }
 
 /// The path served to anyone, token or none: `GET /health`, the path the
-/// engine says a sto answers its health at.
+/// engine says a stoe answers its health at.
 pub const OPEN_PATH: &str = crate::serve::HEALTH_PATH;
 
 /// The header a request refused for want of the token is answered with,

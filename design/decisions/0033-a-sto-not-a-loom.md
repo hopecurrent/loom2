@@ -27,8 +27,8 @@ the word "loom".
 
 - The documents say "sto" from item 23.26: the README, AGENTS.md, the
   guide, the glossary, the seams, the handoff, the plan's living parts and
-  the specification. `specs/loom.md` is `specs/sto.md` and
-  `roadmap/loom.md` is `roadmap/sto.md`; 23.23 had kept both files.
+  the specification. `specs/loom.md` is `specs/stoe.md` and
+  `roadmap/loom.md` is `roadmap/stoe.md`; 23.23 had kept both files.
 - The names 23.23 kept are renamed by the same item: `Loom`, `LoomParts`
   and `LoomManifest` are `Sto`, `StoParts` and `StoManifest`;
   `crates/server/src/loom.rs` is `sto.rs`; the Worker's `LoomObject` and

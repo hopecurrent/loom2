@@ -15,7 +15,7 @@ use stoe_worker::http::Request;
 
 use support::{Post, Sqlite, carrying, dev};
 
-const ENDPOINT: &str = "https://sto.test";
+const ENDPOINT: &str = "https://stoe.test";
 
 /// A work item to post.
 fn work_item(id: &str) -> Result<Vec<u8>, serde_json::Error> {

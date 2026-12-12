@@ -3,7 +3,7 @@
 #
 # A host on a Worker has no shell, so it runs each command in a container
 # that exists only while the command runs. This is what that container
-# runs, and all an image needs of Stoe. It is the ENTRYPOINT of the base
+# runs, and all an image needs of stoe. It is the ENTRYPOINT of the base
 # image (containers/command/Dockerfile), which your image starts from.
 #
 # The contract with the command is the native host's, unchanged. It is run

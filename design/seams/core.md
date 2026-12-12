@@ -2,9 +2,9 @@
 
 **Question.** What are the pure pieces, and what must always be true of them?
 
-**Reply.** Core is the pure part of Stoe with zero IO dependencies. It defines
+**Reply.** Core is the pure part of stoe with zero IO dependencies. It defines
 types (`Transition`, `Guard`, `WayOut`, `Times`, `Envelope`,
-`StoManifest`, `Stateful`), the table's reader, `way_out()`, the standard
+`StoeManifest`, `Stateful`), the table's reader, `way_out()`, the standard
 guard combinators (`all`, `any`, `not`), and the
 expressions a weave's conditions are written in (`expr`). Nothing in core
 touches the network, the filesystem, or a clock: the times a guard reads are
@@ -16,7 +16,7 @@ This contract covers `way_out()` and the combinators. The rest of
 invariants below.
 
 **Requirement sources.** Invariants below quote `STOE-*` IDs from
-`specs/sto.md` §2.1–2.3. The same IDs
+`specs/stoe.md` §2.1–2.3. The same IDs
 head the tests in `crates/core/tests/`: `types.rs` and `guard.rs` hold the
 tests the invariants below name, beside the others.
 
@@ -94,7 +94,7 @@ tests the invariants below name, beside the others.
     invariant: the first fixes the field set, the second fixes the wire names.
 
 8. **`STOE-manifest` — all manifest fields survive JSON.** A
-    `StoManifest` constructed with `name`, `id`, `consumes`, `produces`,
+    `StoeManifest` constructed with `name`, `id`, `consumes`, `produces`,
     `gate`, and `endpoint` serializes and deserializes with all six values
     unchanged. Test: `stoe_manifest_serializes_all_fields` in
     `crates/core/tests/types.rs`.
@@ -117,7 +117,7 @@ definitions. They are compile-time facts, not runtime checks.
 | A guard that is not `'static` (borrows the caller's stack) | `Guard` is `Box<dyn Fn(..)>`, which defaults to `+ 'static`; combinators also state `R: 'static, P: 'static` | `crates/core/src/types.rs`, `crates/core/src/guard.rs` |
 | Calling a guard, or reading `guard`/`to`, without a matching record type | `Transition::guard` and `Transition::to` are only reachable through a `Transition<R, P>` produced for the same `R` that `way_out` is given | `crates/core/src/types.rs` |
 | An `Envelope` with a missing required field | None of its seven required fields is `Option` or has `#[serde(default)]`; struct literals must supply all fields and serde decoding rejects missing ones. `input` is optional and defaults to none | `crates/core/src/types.rs` |
-| A `StoManifest` with a missing field | All six fields are required `String`/`Vec<String>` values | `crates/core/src/types.rs` |
+| A `StoeManifest` with a missing field | All six fields are required `String`/`Vec<String>` values | `crates/core/src/types.rs` |
 | A record passed to `way_out` that has no state at all | `way_out<R: Stateful>` requires `R: Stateful`, hence a `state(&self) -> &str` implementation | `crates/core/src/walk.rs`, `crates/core/src/types.rs` |
 
 What the types do **not** prevent (these are legal values; see the failure
@@ -166,7 +166,7 @@ classes for detection):
   Evidence: `grep -rn "std::time\|Instant\|SystemTime" crates/core/src` returns
   nothing.
 - **Network and HTTP.** Core has no socket, client, or server (`grep -rn
-  "std::net" crates/core/src` returns nothing); `StoManifest::endpoint` is a
+  "std::net" crates/core/src` returns nothing); `StoeManifest::endpoint` is a
   string, not a listener. Serving `/.well-known/stoe.json` and the HTTP
   endpoints is server work (`STOE-http-*`). Evidence: `cargo tree -p
   stoe-core --edges normal --depth 1` lists exactly `serde` and `serde_json`.
@@ -178,8 +178,8 @@ classes for detection):
 - **Envelope production, polling, and ingestion.** `STOE-envelope-poll`'s
   timestamp filter, `STOE-http-submit`, and duplicate-ID idempotence are server
   behavior; core only defines the envelope shape.
-- **Manifest serving and weave discovery.** Core serializes `StoManifest`; it
-  does not serve it, register stos, discover peers, or reverify upstream
+- **Manifest serving and weave discovery.** Core serializes `StoeManifest`; it
+  does not serve it, register stoes, discover peers, or reverify upstream
   records (`STOE-weave-*`).
 - **Transition-table validation.** Core does not check that `to`/`from` names
   exist, that rows are reachable, that states have exits, or that effects are

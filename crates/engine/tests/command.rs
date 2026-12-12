@@ -1,12 +1,12 @@
 //! **`STOE-verb`.** A state carries at most one command, with its verb and
 //! its line. No builder word writes one yet: most of these tests build a
-//! sto's parts by hand, and push the command onto them; one reads them from
+//! stoe's parts by hand, and push the command onto them; one reads them from
 //! the JSON form.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use stoe_core::{Exited, Expr, Guard, Op, Times, Transition, all};
-use stoe_engine::construct::{ConstructionError, Sto, StoParts, Timeout};
+use stoe_engine::construct::{ConstructionError, Stoe, StoeParts, Timeout};
 use stoe_engine::define::Weave;
 use stoe_engine::failure::FailureKind;
 use stoe_engine::{
@@ -27,8 +27,8 @@ fn checks() -> Weave {
 }
 
 /// The parts [`checks`] makes, with an endpoint so they build.
-fn parts() -> Result<StoParts<Value>, String> {
-    let mut parts: StoParts<Value> = checks()
+fn parts() -> Result<StoeParts<Value>, String> {
+    let mut parts: StoeParts<Value> = checks()
         .parts("checks")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://checks.test".to_string();
@@ -57,7 +57,7 @@ fn after(exited: Exited, from: &str, to: &str) -> Transition<Value> {
 }
 
 /// **`STOE-verb`** / **`STOE-construct`.** Parts that give one state a
-/// command build, and the sto says which state has it: `checking` has the
+/// command build, and the stoe says which state has it: `checking` has the
 /// command it was given, and `queued` has none.
 #[test]
 fn stoe_verb_a_state_given_one_command_builds() -> Result<(), String> {
@@ -68,20 +68,20 @@ fn stoe_verb_a_state_given_one_command_builds() -> Result<(), String> {
     parts
         .table
         .push(after(Exited::Completed, "checking", "landing"));
-    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
 
     assert_eq!(
-        sto.command("checking"),
+        stoe.command("checking"),
         Some(&command("checking", Verb::Run, "./check"))
     );
-    assert_eq!(sto.command("queued"), None);
-    assert_eq!(sto.commands(), [command("checking", Verb::Run, "./check")]);
-    assert_eq!(sto.defined().commands, sto.commands());
+    assert_eq!(stoe.command("queued"), None);
+    assert_eq!(stoe.commands(), [command("checking", Verb::Run, "./check")]);
+    assert_eq!(stoe.defined().commands, stoe.commands());
     Ok(())
 }
 
 /// **`STOE-construct`** / **`STOE-exit`.** A weave read from JSON
-/// whose `checking` runs `./check` builds a sto with that one command, a
+/// whose `checking` runs `./check` builds a stoe with that one command, a
 /// completed row to `landing`, a failed row to `queued`, and a timeout.
 #[test]
 fn stoe_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<(), String> {
@@ -102,14 +102,14 @@ fn stoe_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<()
         }"#,
     )
     .map_err(|error| error.to_string())?;
-    let mut parts: StoParts<Value> = weave
+    let mut parts: StoeParts<Value> = weave
         .parts("checks")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://checks.test".to_string();
-    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
 
-    assert_eq!(sto.commands(), [command("checking", Verb::Run, "./check")]);
-    let rows: Vec<_> = sto
+    assert_eq!(stoe.commands(), [command("checking", Verb::Run, "./check")]);
+    let rows: Vec<_> = stoe
         .defined()
         .table
         .iter()
@@ -127,13 +127,13 @@ fn stoe_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<()
         state: "checking".to_string(),
         after: 1_800_000,
     };
-    assert_eq!(sto.defined().timeouts, [timeout]);
+    assert_eq!(stoe.defined().timeouts, [timeout]);
     Ok(())
 }
 
 /// The faults building `parts` reports, or none when it builds.
-fn faults(parts: StoParts<Value>) -> Vec<ConstructionError> {
-    Sto::new(parts).err().unwrap_or_default()
+fn faults(parts: StoeParts<Value>) -> Vec<ConstructionError> {
+    Stoe::new(parts).err().unwrap_or_default()
 }
 
 /// **`STOE-verb`** / **`STOE-construct`.** A state given two commands is
@@ -242,7 +242,7 @@ fn stoe_construct_command_faults_follow_the_table_faults() -> Result<(), String>
 
 /// [`checks`], built, with `./check` run in `checking`: when it passes the
 /// record goes to `landing`, and when it fails back to `queued`.
-fn commanded() -> Result<Sto<Value>, String> {
+fn commanded() -> Result<Stoe<Value>, String> {
     let mut parts = parts()?;
     parts
         .commands
@@ -253,7 +253,7 @@ fn commanded() -> Result<Sto<Value>, String> {
     parts
         .table
         .push(after(Exited::Failed, "checking", "queued"));
-    Sto::new(parts).map_err(|errors| format!("{errors:?}"))
+    Stoe::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 
 /// **`STOE-verb`** / **`STOE-effects`.** A record that moves into a state
@@ -263,10 +263,10 @@ fn commanded() -> Result<Sto<Value>, String> {
 /// and the record holds none (`STOE-exit`).
 #[test]
 fn stoe_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(), String> {
-    let sto = commanded()?;
+    let stoe = commanded()?;
     let queued = Held::new("w1", "queued", json!({ "sha": "abc" }), 5);
 
-    let step = step_record(&sto.defined(), queued, 10).map_err(|error| error.to_string())?;
+    let step = step_record(&stoe.defined(), queued, 10).map_err(|error| error.to_string())?;
 
     assert!(step.moved);
     assert_eq!(
@@ -290,11 +290,11 @@ fn stoe_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<()
 /// point 8).
 #[test]
 fn decision_0025_a_command_is_handed_the_record_without_its_state() -> Result<(), String> {
-    let sto = commanded()?;
+    let stoe = commanded()?;
     let sent = json!({ "state": "mine", "sha": "abc" });
     let queued = Held::new("w1", "queued", sent.clone(), 5);
 
-    let step = step_record(&sto.defined(), queued, 10).map_err(|error| error.to_string())?;
+    let step = step_record(&stoe.defined(), queued, 10).map_err(|error| error.to_string())?;
 
     let started = step.started.ok_or("no command started")?;
     assert_eq!(started.state, "checking");
@@ -307,13 +307,13 @@ fn decision_0025_a_command_is_handed_the_record_without_its_state() -> Result<()
 /// starts nothing again.
 #[test]
 fn stoe_verb_a_record_moved_into_a_state_with_no_command_starts_nothing() -> Result<(), String> {
-    let plain: Sto<Value> = Sto::new(parts()?).map_err(|errors| format!("{errors:?}"))?;
-    let sto = commanded()?;
+    let plain: Stoe<Value> = Stoe::new(parts()?).map_err(|errors| format!("{errors:?}"))?;
+    let stoe = commanded()?;
     let queued = Held::new("w1", "queued", json!({}), 5);
     let checking = Held::new("w2", "checking", json!({}), 5);
 
     let moved = step_record(&plain.defined(), queued, 10).map_err(|e| e.to_string())?;
-    let waits = step_record(&sto.defined(), checking, 10).map_err(|e| e.to_string())?;
+    let waits = step_record(&stoe.defined(), checking, 10).map_err(|e| e.to_string())?;
 
     assert!(moved.moved);
     assert_eq!(moved.started, None);
@@ -337,7 +337,7 @@ impl Serialize for Unprintable {
 /// nothing of the step is returned.
 #[test]
 fn stoe_verb_a_record_that_cannot_be_handed_to_its_command_is_an_error() -> Result<(), String> {
-    let mut parts: StoParts<Unprintable> = checks()
+    let mut parts: StoeParts<Unprintable> = checks()
         .parts("checks")
         .map_err(|errors| format!("{errors:?}"))?;
     parts
@@ -353,14 +353,14 @@ fn stoe_verb_a_record_that_cannot_be_handed_to_its_command_is_an_error() -> Resu
     Ok(())
 }
 
-/// An engine for `sto`, its records in memory.
-fn engine(sto: Sto<Value>) -> Engine<Value, MemoryStore<Value>> {
-    Engine::new(sto, MemoryStore::new())
+/// An engine for `stoe`, its records in memory.
+fn engine(stoe: Stoe<Value>) -> Engine<Value, MemoryStore<Value>> {
+    Engine::new(stoe, MemoryStore::new())
 }
 
 /// `parts`, built: a posted change is placed at the start, `queued`.
-fn built(parts: StoParts<Value>) -> Result<Sto<Value>, String> {
-    Sto::new(parts).map_err(|errors| format!("{errors:?}"))
+fn built(parts: StoeParts<Value>) -> Result<Stoe<Value>, String> {
+    Stoe::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 
 /// A change posted, with one field of its own. The store hands out the ID
@@ -746,7 +746,7 @@ fn when_green(row: Transition<Value>) -> Transition<Value> {
 }
 
 /// [`parts`], with `./check` run in `checking` and `rows` after it.
-fn checked_by(rows: Vec<Transition<Value>>) -> Result<StoParts<Value>, String> {
+fn checked_by(rows: Vec<Transition<Value>>) -> Result<StoeParts<Value>, String> {
     let mut parts = parts()?;
     parts
         .commands

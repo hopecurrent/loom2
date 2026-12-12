@@ -18,7 +18,7 @@
 //! [`SEND_LIMIT`]. An adapter that fails, is slow, hangs or is not there
 //! stops nothing and moves no record: each failure, and each event dropped
 //! because its queue is full, is one line on stderr. No event is kept: what
-//! is in a queue when the sto stops is lost.
+//! is in a queue when the stoe stops is lost.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -53,7 +53,7 @@ pub struct Events {
 
 impl Events {
     /// Deliver events to each of `adapters`, each drained by a task of its
-    /// own until `stopped` says stop. Replies with the tasks, for the sto to
+    /// own until `stopped` says stop. Replies with the tasks, for the stoe to
     /// wait for when it stops.
     pub fn start(
         adapters: Vec<Settled>,
@@ -82,7 +82,7 @@ impl Events {
                 queue.sender.try_send(Arc::clone(&body))
             {
                 eprintln!(
-                    "sto: adapter {}: its queue is full, and an event {} is dropped",
+                    "stoe: adapter {}: its queue is full, and an event {} is dropped",
                     queue.label,
                     delivery.event.kind.type_name()
                 );
@@ -129,7 +129,7 @@ async fn drain(
                 },
                 // Only a system with no TLS roots to load comes here.
                 Err(error) => {
-                    eprintln!("sto: adapter {name}: no event can be posted: {error}");
+                    eprintln!("stoe: adapter {name}: no event can be posted: {error}");
                     return;
                 }
             }
@@ -147,7 +147,7 @@ async fn drain(
         match sent {
             None => break,
             Some(Ok(())) => {}
-            Some(Err(why)) => eprintln!("sto: adapter {name}: an event was not sent: {why}"),
+            Some(Err(why)) => eprintln!("stoe: adapter {name}: an event was not sent: {why}"),
         }
     }
 }

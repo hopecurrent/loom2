@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# adapters/clickhouse/setup — make a ClickHouse ready for Stoe's events
+# adapters/clickhouse/setup — make a ClickHouse ready for stoe's events
 # (decision 0037). adapters/README.md, "Setting a ClickHouse up", says how
 # to run it.
 #
@@ -160,7 +160,7 @@ cmd_table() {
   connect
   major=${VERSION%%.*}; minor=${VERSION#*.}; minor=${minor%%.*}
   [ "$major" -gt "$OLDEST_MAJOR" ] || { [ "$major" = "$OLDEST_MAJOR" ] && [ "$minor" -ge "$OLDEST_MINOR" ]; } \
-    || die "Stoe's table needs ClickHouse $OLDEST_MAJOR.$OLDEST_MINOR or later; this is $VERSION"
+    || die "stoe's table needs ClickHouse $OLDEST_MAJOR.$OLDEST_MINOR or later; this is $VERSION"
 
   say "The migrations, by dbmate ($DBMATE_IMAGE)"
   dbmate --no-dump-schema up >&2

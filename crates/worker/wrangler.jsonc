@@ -1,7 +1,7 @@
-// The dev sto on a Worker. Each of its two commands, `work` and `check`,
+// The dev stoe on a Worker. Each of its two commands, `work` and `check`,
 // runs in a container that exists only while the command runs.
 //
-// Two Durable Object classes. `StoObject` is the sto: the Rust host, one
+// Two Durable Object classes. `StoeObject` is the stoe: the Rust host, one
 // object. `CommandObject` is where the host runs a state's command, having
 // no shell of its own: one object for each command, each with a container
 // of its own (runner/index.js).
@@ -12,7 +12,7 @@
 //
 //   STOE_TOKEN  the one shared token: every request but GET /health must
 //               carry `Authorization: Bearer <STOE_TOKEN>`, or is answered
-//               401. With none put, the sto is open to anyone, and says so
+//               401. With none put, the stoe is open to anyone, and says so
 //               in its log when it starts
 //   MODEL_KEY   the model API key, added to what a container asks of
 //               MODEL_ORIGIN
@@ -25,7 +25,7 @@
 // data, in the variable WEAVE, each time it is started or deployed,
 // from this directory, here the dev example:
 //
-//   npx wrangler deploy --var "WEAVE:$(cat ../../examples/weaves/dev.sto.json)"
+//   npx wrangler deploy --var "WEAVE:$(cat ../../examples/weaves/dev.stoe.json)"
 //
 // `wrangler dev` takes the same `--var`.
 {
@@ -53,7 +53,7 @@
     // container, in the image's working directory. Keep the limit of
     // `work` no longer than the 30 minutes `queued` waits for it.
     //
-    // Each event the sto says is posted to each of `adapters` that takes
+    // Each event the stoe says is posted to each of `adapters` that takes
     // its type, as on the laptop. A Worker has no shell: an adapter here
     // is a "url", and one that names a "command" stops the start. A
     // header's secret, and the address itself, is named, never written:
@@ -74,7 +74,7 @@
       }
     },
 
-    // Everything below is the deployment's, not the sto's: what a
+    // Everything below is the deployment's, not the stoe's: what a
     // container is given and what it may reach.
 
     // The variables a command is run with, as JSON. The agent will not
@@ -131,16 +131,18 @@
 
   "durable_objects": {
     "bindings": [
-      { "name": "STO_OBJECT", "class_name": "StoObject" },
+      { "name": "STOE_OBJECT", "class_name": "StoeObject" },
       { "name": "COMMAND_OBJECT", "class_name": "CommandObject" }
     ]
   },
 
   // Both classes keep what they know in the object's SQLite storage.
-  // v2 (decision 0033): the class `LoomObject` is `StoObject`. A Worker
-  // deployed before it keeps its object's storage under the new class.
+  // v2 (decision 0033): the class `LoomObject` was `StoObject`; v3 (decision
+  // 0041): it is `StoeObject`. A Worker deployed before either keeps its
+  // object's storage under the new class.
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["LoomObject", "CommandObject"] },
-    { "tag": "v2", "renamed_classes": [{ "from": "LoomObject", "to": "StoObject" }] }
+    { "tag": "v2", "renamed_classes": [{ "from": "LoomObject", "to": "StoObject" }] },
+    { "tag": "v3", "renamed_classes": [{ "from": "StoObject", "to": "StoeObject" }] }
   ]
 }

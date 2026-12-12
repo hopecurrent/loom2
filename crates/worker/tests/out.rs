@@ -64,7 +64,7 @@ fn a_request_to_at_goes_on_with_the_key() {
         Ok("https://memory.example.com/?q=1".to_string())
     );
     assert_eq!(
-        url("HTTP://Memory.Stoe.Internal/Path"),
+        url("HTTP://Memory.stoe.Internal/Path"),
         Ok("https://memory.example.com/Path".to_string())
     );
     // An address with a path of its own keeps it; spaces around a secret
@@ -199,7 +199,7 @@ fn ways_out_that_cannot_be_read_says_what_is_wrong() {
 
     // Read, an origin is lower case with no trailing slash.
     let read =
-        ways_out(r#"[{ "at": "https://Memory.Stoe.Internal/", "to": " A ", "bearer": "B" }]"#);
+        ways_out(r#"[{ "at": "https://Memory.stoe.Internal/", "to": " A ", "bearer": "B" }]"#);
     assert_eq!(
         read,
         Ok(vec![WayOut {

@@ -1,12 +1,12 @@
 //! A request read, and a response to send, with no type of any HTTP
 //! library in either.
 //!
-//! [`route`] reads what a request asks of a sto: its manifest, a record
-//! posted, or the records it holds. What the sto replies is
+//! [`route`] reads what a request asks of a stoe: its manifest, a record
+//! posted, or the records it holds. What the stoe replies is
 //! [`serve`](crate::serve)'s to decide; what is decided here is what a
 //! request asks, and how it is refused when it asks wrongly, so that the
 //! same request gets the same status from every host (decision 0035, point
-//! 4): a path the sto does not serve is 404, a method a path does not take
+//! 4): a path the stoe does not serve is 404, a method a path does not take
 //! is 405, a post that is not JSON is 415, a post's body past
 //! [`BODY_LIMIT`] is 413 ([`Response::too_large`]), JSON that does not parse
 //! is 400, and so is a record ID that is not UTF-8 once its escapes are
@@ -24,7 +24,7 @@ use serde_json::Value;
 /// more: that is the one reply, not a choice of its own.
 pub const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
-/// A request, as much of it as a sto reads.
+/// A request, as much of it as a stoe reads.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Request {
     /// The method, in capitals.
@@ -147,7 +147,7 @@ impl From<Reply> for Response {
     }
 }
 
-/// What a request asks of a sto.
+/// What a request asks of a stoe.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Route {
     /// `GET /.well-known/stoe.json`.
@@ -162,9 +162,9 @@ pub enum Route {
         /// `?state=`, percent-decoded; `None` sends it to the start.
         state: Option<String>,
     },
-    /// `GET /held`: every record the sto holds (`STOE-http-held`).
+    /// `GET /held`: every record the stoe holds (`STOE-http-held`).
     Held,
-    /// `GET /health`: that the sto is running, and what it is (decision
+    /// `GET /health`: that the stoe is running, and what it is (decision
     /// 0025).
     Health,
     /// `GET /records/{id}`: the record held under `id`, with its log
@@ -179,7 +179,7 @@ pub enum Route {
 ///
 /// # Errors
 ///
-/// The response to send when it asks nothing a sto serves, or asks it
+/// The response to send when it asks nothing a stoe serves, or asks it
 /// wrongly.
 pub fn route(request: &Request) -> Result<Route, Response> {
     let method = request.method.as_str();

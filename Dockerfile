@@ -16,21 +16,21 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 
 # --locked: fail instead of silently re-resolving Cargo.lock.
-# --bin:    ship the sto executable, not just the library.
+# --bin:    ship the stoe executable, not just the library.
 # strip:    drop debug symbols before the binary is copied.
 ENV RUSTFLAGS="-C strip=symbols"
-RUN cargo build --release --locked --bin sto
+RUN cargo build --release --locked --bin stoe
 
 # ---- runtime ---------------------------------------------------------------
 # Distroless: no shell, no package manager, no compiler.
 # :nonroot is the same base image, with USER nonroot (uid 65532) preset.
 FROM gcr.io/distroless/cc-debian12:nonroot
 
-COPY --from=builder /app/target/release/sto /usr/local/bin/sto
+COPY --from=builder /app/target/release/stoe /usr/local/bin/stoe
 
-# No host knows a weave by name: a sto is started from a weave
+# No host knows a weave by name: a stoe is started from a weave
 # file. The examples are here, so the image starts one as
-# `docker run <image> --weave /examples/weaves/dev.sto.json`; a weave
+# `docker run <image> --weave /examples/weaves/dev.stoe.json`; a weave
 # of your own is a file you mount.
 COPY examples/weaves /examples/weaves
 
@@ -41,4 +41,4 @@ EXPOSE 3000
 # Exec form: PID 1 is the server itself, never a shell.
 # --listen 0.0.0.0: a container's loopback is not reachable from outside the
 # container, and the host listens on loopback unless it is told.
-ENTRYPOINT ["/usr/local/bin/sto", "--listen", "0.0.0.0"]
+ENTRYPOINT ["/usr/local/bin/stoe", "--listen", "0.0.0.0"]

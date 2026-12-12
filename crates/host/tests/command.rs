@@ -5,7 +5,7 @@
 
 use serde_json::{Value, json};
 use stoe_core::{Exited, Expr, Guard, Op, Times, Transition, all};
-use stoe_engine::construct::{Sto, StoParts, Timeout};
+use stoe_engine::construct::{Stoe, StoeParts, Timeout};
 use stoe_engine::define::Weave;
 use stoe_engine::{Arrival, Command, Ended, Engine, Gone, MemoryStore, Started, Store, Verb};
 use stoe_host::serve;
@@ -24,8 +24,8 @@ fn checks() -> Weave {
 }
 
 /// The parts [`checks`] makes, with an endpoint so they build.
-fn parts() -> Result<StoParts<Value>, String> {
-    let mut parts: StoParts<Value> = checks()
+fn parts() -> Result<StoeParts<Value>, String> {
+    let mut parts: StoeParts<Value> = checks()
         .parts("checks")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://checks.test".to_string();
@@ -53,14 +53,14 @@ fn after(exited: Exited, from: &str, to: &str) -> Transition<Value> {
     }
 }
 
-/// An engine for `sto`, its records in memory.
-fn engine(sto: Sto<Value>) -> Engine<Value, MemoryStore<Value>> {
-    Engine::new(sto, MemoryStore::new())
+/// An engine for `stoe`, its records in memory.
+fn engine(stoe: Stoe<Value>) -> Engine<Value, MemoryStore<Value>> {
+    Engine::new(stoe, MemoryStore::new())
 }
 
 /// `parts`, built: a posted change is placed at the start, `queued`.
-fn built(parts: StoParts<Value>) -> Result<Sto<Value>, String> {
-    Sto::new(parts).map_err(|errors| format!("{errors:?}"))
+fn built(parts: StoeParts<Value>) -> Result<Stoe<Value>, String> {
+    Stoe::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 
 /// A change posted, with one field of its own. The store hands out the ID
@@ -229,7 +229,7 @@ fn when_green(row: Transition<Value>) -> Transition<Value> {
 }
 
 /// [`parts`], with `./check` run in `checking` and `rows` after it.
-fn checked_by(rows: Vec<Transition<Value>>) -> Result<StoParts<Value>, String> {
+fn checked_by(rows: Vec<Transition<Value>>) -> Result<StoeParts<Value>, String> {
     let mut parts = parts()?;
     parts
         .commands

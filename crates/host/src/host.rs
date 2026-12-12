@@ -1,9 +1,9 @@
-//! The host, written once: a sto's store, what it is told, and calls to
+//! The host, written once: a stoe's store, what it is told, and calls to
 //! `step` (decision 0035, point 1).
 //!
 //! [`Host`] is every choice a host makes, with no input or output and no
 //! clock: it is handed the time with everything it is handed. It is handed
-//! a weave's sto and a store ([`Keep`]); it names no table, no state and no
+//! a weave's stoe and a store ([`Keep`]); it names no table, no state and no
 //! record type (`STOE-host`). It chooses no transition and evaluates no
 //! guard: every one of those is the engine's `step`. It names no SQL, no
 //! process, no container and no Worker: a place to run carries out what it
@@ -30,7 +30,7 @@
 //! **Waking.** After every request and every ending the host says when it
 //! next needs waking, when that is sooner than the time it last said
 //! ([`Host::sooner`]); after it is woken it says the time to wake it next,
-//! or none ([`Host::alarm`]). A sto with no record due needs none, and is
+//! or none ([`Host::alarm`]). A stoe with no record due needs none, and is
 //! idle until something arrives. Nothing but the store decides the time,
 //! so a host started again over the same store says the right time on the
 //! next request. A store that fails is tried again a second on
@@ -67,8 +67,8 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use stoe_core::StoManifest;
-use stoe_engine::construct::{Sto, StoParts};
+use stoe_core::StoeManifest;
+use stoe_engine::construct::{Stoe, StoeParts};
 use stoe_engine::step::Ending;
 use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError, Stepped};
 
@@ -78,11 +78,11 @@ use crate::request::{Request, Response, Route, route};
 use crate::serve::{self, Exit, Reply, STDERR_TAIL, SubmitError, WeaveId};
 use crate::threading::{Adapter, CHALLENGE, RETRY_MS, Token, allows};
 
-/// What a host is told when it starts, beside its sto and its store. All
+/// What a host is told when it starts, beside its stoe and its store. All
 /// of it is data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Told {
-    /// The weave `GET /health` says the sto runs: its name, which is each
+    /// The weave `GET /health` says the stoe runs: its name, which is each
     /// event's `source`, and the SHA-256 of the weave as the host was
     /// handed it.
     pub weave: WeaveId,
@@ -97,19 +97,19 @@ pub struct Told {
     pub log_keep: usize,
 }
 
-/// The sto `parts` make, served at `endpoint`: the manifest's `id` is the
-/// sto's name and the address, and its `endpoint` the address.
+/// The stoe `parts` make, served at `endpoint`: the manifest's `id` is the
+/// stoe's name and the address, and its `endpoint` the address.
 ///
 /// # Errors
 ///
-/// Every reason the parts do not make a sto, on one line ([`reasons`]).
-pub fn placed<R>(mut parts: StoParts<R>, endpoint: &str) -> Result<Sto<R>, String> {
+/// Every reason the parts do not make a stoe, on one line ([`reasons`]).
+pub fn placed<R>(mut parts: StoeParts<R>, endpoint: &str) -> Result<Stoe<R>, String> {
     parts.manifest.id = format!("{}::{endpoint}", parts.manifest.name);
     parts.manifest.endpoint = endpoint.to_string();
-    Sto::new(parts).map_err(reasons)
+    Stoe::new(parts).map_err(reasons)
 }
 
-/// Each reason a weave is not a sto, on one line.
+/// Each reason a weave is not a stoe, on one line.
 #[must_use]
 pub fn reasons<E: ToString>(errors: Vec<E>) -> String {
     let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
@@ -229,7 +229,7 @@ struct Running {
     began: u64,
 }
 
-/// A sto, hosted: its engine over a store, and what the host has said and
+/// A stoe, hosted: its engine over a store, and what the host has said and
 /// not yet been asked for.
 pub struct Host<R, S> {
     engine: Engine<R, S>,
@@ -238,7 +238,7 @@ pub struct Host<R, S> {
     /// The token every request but `GET /health` must carry, when there is
     /// one.
     token: Option<Token>,
-    /// The weave `GET /health` says the sto runs.
+    /// The weave `GET /health` says the stoe runs.
     weave: WeaveId,
     /// The threading's adapters, as it writes them.
     adapters: Vec<Adapter>,
@@ -272,11 +272,11 @@ where
     R: Serialize + DeserializeOwned,
     S: Keep<R>,
 {
-    /// The host for `sto`, keeping its records in `store`, as `told`
+    /// The host for `stoe`, keeping its records in `store`, as `told`
     /// says. A store that already holds records is carried on with.
-    pub fn new(sto: Sto<R>, store: S, told: Told) -> Self {
+    pub fn new(stoe: Stoe<R>, store: S, told: Told) -> Self {
         Self {
-            engine: Engine::new(sto, store),
+            engine: Engine::new(stoe, store),
             armed: None,
             token: told.token,
             weave: told.weave,
@@ -295,9 +295,9 @@ where
 
     /// How many times the host has called `step`, a step that failed
     /// among them. A post whose key was handed to `step` before is not
-    /// stepped, and reading what is held is not stepping: a sto with
+    /// stepped, and reading what is held is not stepping: a stoe with
     /// nothing arriving and no record due is not stepped, so this stands
-    /// still while the sto is idle.
+    /// still while the stoe is idle.
     #[must_use]
     pub const fn steps(&self) -> u64 {
         self.steps
@@ -330,12 +330,12 @@ where
         )
     }
 
-    /// The manifest the sto serves.
-    pub fn manifest(&self) -> &StoManifest {
-        self.engine.sto().manifest()
+    /// The manifest the stoe serves.
+    pub fn manifest(&self) -> &StoeManifest {
+        self.engine.stoe().manifest()
     }
 
-    /// The store the sto's records are kept in.
+    /// The store the stoe's records are kept in.
     pub fn store(&self) -> &S {
         self.engine.store()
     }
@@ -406,7 +406,7 @@ where
         let key = serve::idempotency_key(key)?;
         // What a weave names of the record, as it was posted: what its
         // `posted` or `refused` carries (decision 0039, points 4 and 11).
-        let carried = self.engine.sto().carry().carried(&record, &[]);
+        let carried = self.engine.stoe().carry().carried(&record, &[]);
         let local = |error: S::Error| SubmitError::Local {
             message: format!("record store: {error}"),
         };
@@ -419,7 +419,7 @@ where
             Some(state) => Arrival::sent(record, state),
             None => Arrival::handed(record),
         };
-        let start = self.engine.sto().start().to_string();
+        let start = self.engine.stoe().start().to_string();
         let placed = state.unwrap_or(&start).to_string();
         // A record refused has no ID: it is called by the post's
         // `Idempotency-Key`, or by nothing.
@@ -495,7 +495,7 @@ where
     /// keep for `why`, to say again a second after `now`.
     fn owe(&mut self, number: u64, ran: &Ran, why: &str, now: u64) {
         self.log.push(format!(
-            "sto: command {number}: its ending was not kept, and is said again: {why}"
+            "stoe: command {number}: its ending was not kept, and is said again: {why}"
         ));
         self.owed.insert(number, ran.clone());
         self.again = Some(now.saturating_add(RETRY_MS));
@@ -519,7 +519,7 @@ where
     fn ended(&mut self, number: u64, ran: &Ran, now: u64) -> Result<(), String> {
         let said = ran.said();
         if !said.is_empty() {
-            self.log.push(format!("sto: command {number}: {said}"));
+            self.log.push(format!("stoe: command {number}: {said}"));
         }
         let ending = ran.ending(self.log_keep);
         let told = self.running.get(&number).map(|running| {
@@ -584,7 +584,7 @@ where
     /// The time to wake came: say again each ending owed whose time has
     /// come ([`command_ended`](Self::command_ended)), then call `step` at
     /// the time `now` with nothing, as one write ([`Keep::one_write`]), and
-    /// return when to wake the host next, or none: the sto is idle. When
+    /// return when to wake the host next, or none: the stoe is idle. When
     /// the store failed, nothing the step wrote is kept, and the host is
     /// woken a second on.
     pub fn alarm(&mut self, now: u64) -> Option<u64> {
@@ -630,8 +630,8 @@ where
     /// Say `event`, at the time `now`, to each adapter that takes its type.
     ///
     /// Its ID is the time this host first said an event and how many it
-    /// has said since, `<ms>-<n>`: unique to the sto, as a host started
-    /// again first says one later. Its `source` is the sto's name.
+    /// has said since, `<ms>-<n>`: unique to the stoe, as a host started
+    /// again first says one later. Its `source` is the stoe's name.
     fn say(&mut self, event: &Event, now: u64) {
         let to: Vec<usize> = self
             .adapters
@@ -660,7 +660,7 @@ where
     /// The events the step makes ([`Event::stepped`]) are said at the time
     /// `now`, in their order.
     fn stepped(&mut self, stepped: Stepped, now: u64) {
-        for event in Event::stepped(&stepped, self.engine.sto().carry()) {
+        for event in Event::stepped(&stepped, self.engine.stoe().carry()) {
             self.say(&event, now);
         }
         for started in stepped.started {

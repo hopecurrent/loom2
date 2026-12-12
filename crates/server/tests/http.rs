@@ -1,4 +1,4 @@
-//! The HTTP surface a sto is served on: its manifest, submitting and
+//! The HTTP surface a stoe is served on: its manifest, submitting and
 //! holding, over a real listener on port 0 (`STOE-http-manifest`,
 //! `STOE-http-held`, `STOE-http-submit`).
 
@@ -12,14 +12,14 @@ use serde_json::Value;
 use stoe_host::AsItStands;
 use stoe_server::command::Leaves;
 use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
-use stoe_server::sto::{self, HostConfig, RunningSto};
+use stoe_server::stoe::{self, HostConfig, RunningStoe};
 use stoe_server::threading;
 use support::Failing;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// What the dev example's sto is told here: its two commands run until the
-/// sto stops, so a record placed where one runs stays there.
+/// What the dev example's stoe is told here: its two commands run until the
+/// stoe stops, so a record placed where one runs stays there.
 fn config() -> HostConfig {
     HostConfig {
         leaves: Leaves::none()
@@ -29,13 +29,13 @@ fn config() -> HostConfig {
     }
 }
 
-/// The dev example's sto on `127.0.0.1:0`, its records in memory: the
-/// laptop's host, axum and all, as `sto` runs it (decision 0035, point 2).
-async fn start() -> Result<RunningSto, Box<dyn Error>> {
+/// The dev example's stoe on `127.0.0.1:0`, its records in memory: the
+/// laptop's host, axum and all, as `stoe` runs it (decision 0035, point 2).
+async fn start() -> Result<RunningStoe, Box<dyn Error>> {
     Ok(threading::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config()).await?)
 }
 
-/// The records the sto at `base` holds, as `GET /held` serves them.
+/// The records the stoe at `base` holds, as `GET /held` serves them.
 async fn held(base: &str) -> Result<Vec<AsItStands>, Box<dyn Error>> {
     Ok(reqwest::get(format!("{base}{HELD_PATH}"))
         .await?
@@ -43,7 +43,7 @@ async fn held(base: &str) -> Result<Vec<AsItStands>, Box<dyn Error>> {
         .await?)
 }
 
-/// A work item, `id`, as the dev example's sto reads one.
+/// A work item, `id`, as the dev example's stoe reads one.
 fn work_item(id: &str) -> serde_json::Value {
     example::work_item(id, "fix", &["weave-login"], &[])
 }
@@ -55,10 +55,10 @@ fn work_item(id: &str) -> serde_json::Value {
 
 #[tokio::test]
 async fn stoe_http_manifest_returns_200_with_every_manifest_field() -> TestResult {
-    let sto = start().await?;
+    let stoe = start().await?;
 
     let response = reqwest::Client::new()
-        .get(format!("{}{MANIFEST_PATH}", sto.base_url()))
+        .get(format!("{}{MANIFEST_PATH}", stoe.base_url()))
         .send()
         .await?;
 
@@ -66,9 +66,9 @@ async fn stoe_http_manifest_returns_200_with_every_manifest_field() -> TestResul
 
     let manifest: Value = serde_json::from_str(&response.text().await?)?;
     assert_eq!(manifest["name"], "dev");
-    assert_eq!(manifest["id"], format!("dev::{}", sto.base_url()));
-    assert_eq!(manifest["endpoint"], sto.base_url());
-    sto.shutdown().await;
+    assert_eq!(manifest["id"], format!("dev::{}", stoe.base_url()));
+    assert_eq!(manifest["endpoint"], stoe.base_url());
+    stoe.shutdown().await;
     Ok(())
 }
 
@@ -80,9 +80,9 @@ async fn stoe_http_held_a_store_that_cannot_be_read_replies_500() -> TestResult 
     let parts = example::weave("dev")?
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
-    let sto = sto::start_at(("127.0.0.1", 0), parts, Failing::unreadable(), config()).await?;
+    let stoe = stoe::start_at(("127.0.0.1", 0), parts, Failing::unreadable(), config()).await?;
     let response = reqwest::Client::new()
-        .get(format!("{}{HELD_PATH}", sto.base_url()))
+        .get(format!("{}{HELD_PATH}", stoe.base_url()))
         .send()
         .await?;
 
@@ -93,7 +93,7 @@ async fn stoe_http_held_a_store_that_cannot_be_read_replies_500() -> TestResult 
         body.get("error").and_then(|error| error.as_str()),
         Some("the disk failed")
     );
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(())
 }
 
@@ -105,13 +105,13 @@ async fn stoe_http_held_a_store_that_cannot_be_read_replies_500() -> TestResult 
 
 #[tokio::test]
 async fn stoe_http_submit_returns_201_and_duplicate_id_is_idempotent() -> TestResult {
-    let sto = start().await?;
+    let stoe = start().await?;
     let client = reqwest::Client::new();
     let body = serde_json::to_vec(&work_item("ev-001"))?;
 
     for _ in 0..2 {
         let response = client
-            .post(format!("{}{RECORDS_PATH}", sto.base_url()))
+            .post(format!("{}{RECORDS_PATH}", stoe.base_url()))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .header("Idempotency-Key", r#""ev-001""#)
             .body(body.clone())
@@ -125,26 +125,26 @@ async fn stoe_http_submit_returns_201_and_duplicate_id_is_idempotent() -> TestRe
         assert_eq!(submitted.get("id").and_then(|id| id.as_str()), Some("1"));
     }
 
-    let kept = held(sto.base_url()).await?;
+    let kept = held(stoe.base_url()).await?;
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].id, "1");
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(())
 }
 
-/// A sto that was posted nothing holds nothing.
+/// A stoe that was posted nothing holds nothing.
 #[tokio::test]
-async fn stoe_http_a_sto_posted_nothing_holds_nothing() -> TestResult {
-    let sto = start().await?;
+async fn stoe_http_a_stoe_posted_nothing_holds_nothing() -> TestResult {
+    let stoe = start().await?;
     let response = reqwest::Client::new()
-        .get(format!("{}{HELD_PATH}", sto.base_url()))
+        .get(format!("{}{HELD_PATH}", stoe.base_url()))
         .send()
         .await?;
 
     assert_eq!(response.status().as_u16(), 200);
     let held: Vec<AsItStands> = serde_json::from_str(&response.text().await?)?;
     assert!(held.is_empty());
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(())
 }
 
@@ -187,10 +187,10 @@ fn stoe_http_submit_gate_error_is_422_and_carries_the_message() {
 /// POST `body` with `key` and check it is refused as a shape error saying
 /// `said`, with nothing stored.
 async fn assert_shape_refusal(body: &str, key: Option<&str>, said: &str) -> TestResult {
-    let sto = start().await?;
+    let stoe = start().await?;
 
     let mut request = reqwest::Client::new()
-        .post(format!("{}{RECORDS_PATH}", sto.base_url()))
+        .post(format!("{}{RECORDS_PATH}", stoe.base_url()))
         .header(reqwest::header::CONTENT_TYPE, "application/json");
     if let Some(key) = key {
         request = request.header("Idempotency-Key", key);
@@ -204,8 +204,8 @@ async fn assert_shape_refusal(body: &str, key: Option<&str>, said: &str) -> Test
         Some(said)
     );
 
-    assert!(held(sto.base_url()).await?.is_empty());
-    sto.shutdown().await;
+    assert!(held(stoe.base_url()).await?.is_empty());
+    stoe.shutdown().await;
     Ok(())
 }
 
@@ -244,14 +244,14 @@ async fn stoe_http_submit_a_key_not_a_string_replies_400_in_words() -> TestResul
 
 #[tokio::test]
 async fn stoe_http_unknown_path_returns_404() -> TestResult {
-    let sto = start().await?;
+    let stoe = start().await?;
     let response = reqwest::Client::new()
-        .get(format!("{}/not-a-sto-path", sto.base_url()))
+        .get(format!("{}/not-a-stoe-path", stoe.base_url()))
         .send()
         .await?;
 
     assert_eq!(response.status().as_u16(), 404);
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(())
 }
 
@@ -262,17 +262,17 @@ async fn stoe_http_unknown_path_returns_404() -> TestResult {
 
 /// **`STOE-side-channel`** / **`STOE-http-submit`.** On the native host, a
 /// post with `?state=` lands in that state, its value percent-decoded; a
-/// post with none lands at the start; a post to a state the sto does not
+/// post with none lands at the start; a post to a state the stoe does not
 /// have is 422, names the state, and nothing is held for it. The dev
-/// example's two commands here run until the sto stops, so a record placed
+/// example's two commands here run until the stoe stops, so a record placed
 /// where one runs stays there.
 #[tokio::test]
 async fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
-    let sto = start().await?;
+    let stoe = start().await?;
     let client = reqwest::Client::new();
     let post = |query: &str, id: &str| {
         client
-            .post(format!("{}{RECORDS_PATH}{query}", sto.base_url()))
+            .post(format!("{}{RECORDS_PATH}{query}", stoe.base_url()))
             .json(&work_item(id))
             .send()
     };
@@ -292,10 +292,10 @@ async fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
     let refused = post("?state=nowhere", "wi-nowhere").await?;
     assert_eq!(refused.status().as_u16(), 422);
     let body: serde_json::Value = refused.json().await?;
-    assert_eq!(body["error"], "\"nowhere\" is not a state the sto has");
+    assert_eq!(body["error"], "\"nowhere\" is not a state the stoe has");
 
     let held: Vec<AsItStands> = client
-        .get(format!("{}{HELD_PATH}", sto.base_url()))
+        .get(format!("{}{HELD_PATH}", stoe.base_url()))
         .send()
         .await?
         .json()
@@ -315,22 +315,22 @@ async fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
             ("3".to_string(), "queued".to_string()),
         ]
     );
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(())
 }
 
 /// **`STOE-entry`** / **`STOE-start`** / **`STOE-http-held`.** On the
 /// native host a post needs no `type`, and its type is not read: a record
-/// posted with none, or with one the sto was never told of, is placed at
+/// posted with none, or with one the stoe was never told of, is placed at
 /// the start as a work item is (R13). `GET /held` serves every record the
-/// sto holds, each as it stands, with its ID and its state;
+/// stoe holds, each as it stands, with its ID and its state;
 /// `GET /held/{anything}` is 404. **`STOE-no-produce`.** Nothing produced
 /// is served: `GET /records/{anything}` is 404 too.
 #[tokio::test]
 async fn stoe_http_held_serves_every_record_and_a_post_needs_no_type() -> TestResult {
-    let sto = start().await?;
+    let stoe = start().await?;
     let client = reqwest::Client::new();
-    let base = sto.base_url();
+    let base = stoe.base_url();
     let mut typed = work_item("wi-typed");
     typed["type"] = "work-item".into();
     let mut weather = work_item("wi-weather");
@@ -378,7 +378,7 @@ async fn stoe_http_held_serves_every_record_and_a_post_needs_no_type() -> TestRe
             .await?;
         assert_eq!(response.status().as_u16(), 404, "{by_type}");
     }
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(())
 }
 
@@ -425,10 +425,10 @@ async fn asked(
 /// body of 3 MiB follows, and of that body only `sent`: the reply's
 /// status, its `content-type` and its body.
 ///
-/// A sto that answers before it has read the whole body closes the
+/// A stoe that answers before it has read the whole body closes the
 /// connection, and a byte it never read makes that close a reset, which
 /// can come before the reply is read (findings 128 and 139). So no more is
-/// sent than the sto reads before it answers: none of a body it does not
+/// sent than the stoe reads before it answers: none of a body it does not
 /// read, and of one past the limit, one byte past it.
 async fn partly_sent(
     base: &str,
@@ -486,8 +486,8 @@ async fn partly_sent(
 
 #[tokio::test]
 async fn stoe_http_the_laptop_refuses_a_request_as_route_does() -> TestResult {
-    let sto = start().await?;
-    let base = sto.base_url();
+    let stoe = start().await?;
+    let base = stoe.base_url();
     let text = Some("text/plain; charset=utf-8".to_string());
     let json = Some("application/json");
 
@@ -566,6 +566,6 @@ async fn stoe_http_the_laptop_refuses_a_request_as_route_does() -> TestResult {
     );
     let head = asked(base, "HEAD", MANIFEST_PATH, None, String::new()).await?;
     assert_eq!((head.0, head.3), (200, String::new()));
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(())
 }

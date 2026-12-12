@@ -24,9 +24,9 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 type Hosted = Host<Value, MemoryStore<Value>>;
 
-const ENDPOINT: &str = "https://sto.test";
+const ENDPOINT: &str = "https://stoe.test";
 
-/// The document of a dev sto: a work item is placed at the start,
+/// The document of a dev stoe: a work item is placed at the start,
 /// `queued`, and leased at once; a lease that runs out, after thirty
 /// minutes, puts it back in the queue.
 fn dev() -> String {
@@ -42,7 +42,7 @@ fn dev() -> String {
     .to_json()
 }
 
-/// The document of a ci sto: a candidate is queued, then tested, and is
+/// The document of a ci stoe: a candidate is queued, then tested, and is
 /// admitted when its merge, type and lint checks are all green, or else
 /// rejected.
 fn ci() -> String {
@@ -64,7 +64,7 @@ fn ci() -> String {
     .to_json()
 }
 
-/// The document of a sto whose start, `waiting`, lets a record go on to
+/// The document of a stoe whose start, `waiting`, lets a record go on to
 /// `done` a minute after it entered.
 fn minute() -> String {
     Weave::from(
@@ -78,7 +78,7 @@ fn minute() -> String {
     .to_json()
 }
 
-/// The document of a sto whose start, `checking`, runs `./check`: it goes
+/// The document of a stoe whose start, `checking`, runs `./check`: it goes
 /// to `landing` when the command passed and to `queued` when it failed.
 fn checks() -> String {
     json!({
@@ -96,7 +96,7 @@ fn checks() -> String {
     .to_string()
 }
 
-/// What a host is told of the sto called `name`, with `adapters`.
+/// What a host is told of the stoe called `name`, with `adapters`.
 fn told(name: &str, weave: &str, adapters: Vec<Adapter>) -> Told {
     Told {
         weave: WeaveId::of(name, weave.as_bytes()),
@@ -106,20 +106,20 @@ fn told(name: &str, weave: &str, adapters: Vec<Adapter>) -> Told {
     }
 }
 
-/// The host for the sto the document `weave` makes, called `name`, as
+/// The host for the stoe the document `weave` makes, called `name`, as
 /// `told` says, over a store in memory.
 fn host_told(name: &str, weave: &str, told: Told) -> Result<Hosted, Box<dyn Error>> {
     let parts = Weave::from_json(weave)?
         .parts::<Value, ()>(name)
         .map_err(reasons)?;
-    let sto = placed(parts, ENDPOINT)?;
-    Ok(Host::new(sto, MemoryStore::new(), told))
+    let stoe = placed(parts, ENDPOINT)?;
+    Ok(Host::new(stoe, MemoryStore::new(), told))
 }
 
-/// The host for the sto `sto`, `dev` or `ci`, told nothing more.
-fn host(sto: &str) -> Result<Hosted, Box<dyn Error>> {
-    let weave = if sto == "ci" { ci() } else { dev() };
-    host_told(sto, &weave, told(sto, &weave, Vec::new()))
+/// The host for the stoe `stoe`, `dev` or `ci`, told nothing more.
+fn host(stoe: &str) -> Result<Hosted, Box<dyn Error>> {
+    let weave = if stoe == "ci" { ci() } else { dev() };
+    host_told(stoe, &weave, told(stoe, &weave, Vec::new()))
 }
 
 /// `POST /records` of `record`, with the key `key`, as a Structured Field
@@ -170,9 +170,9 @@ fn states(host: &mut Hosted) -> Result<Vec<String>, Box<dyn Error>> {
 // ---------------------------------------------------------------------------
 
 /// **`STOE-http-manifest`.** The manifest is the weave's, with where
-/// the sto runs filled in.
+/// the stoe runs filled in.
 #[test]
-fn stoe_http_manifest_names_the_sto_and_where_it_is() -> TestResult {
+fn stoe_http_manifest_names_the_stoe_and_where_it_is() -> TestResult {
     let mut host = host("dev")?;
 
     let (response, _) = host.fetch(&Request::get("/.well-known/stoe.json"), 0);
@@ -181,9 +181,9 @@ fn stoe_http_manifest_names_the_sto_and_where_it_is() -> TestResult {
     assert_eq!(response.content_type, Some("application/json"));
     let manifest = body(&response)?;
     assert_eq!(manifest["name"], "dev");
-    assert_eq!(manifest["id"], "dev::https://sto.test");
+    assert_eq!(manifest["id"], "dev::https://stoe.test");
     assert_eq!(manifest["endpoint"], ENDPOINT);
-    // **`STOE-manifest`.** A sto says nothing of what it consumes.
+    // **`STOE-manifest`.** A stoe says nothing of what it consumes.
     assert_eq!(manifest.get("consumes"), None);
     assert_eq!(host.manifest().name, "dev");
     Ok(())
@@ -215,7 +215,7 @@ fn stoe_http_submit_posted_record_is_stepped_and_served() -> TestResult {
 /// **`STOE-http-submit`.** What is wrong with a post is replied to as the
 /// native host replies to it: 400, in words, for a body that is not a JSON
 /// object or an `Idempotency-Key` that is not a Structured Field String
-/// (decision 0025, the standing rule), and 422 for a state the sto does
+/// (decision 0025, the standing rule), and 422 for a state the stoe does
 /// not have. A record needs no `type`: a `weather` record is placed at the
 /// start as a work item is (R13).
 #[test]
@@ -263,7 +263,7 @@ fn stoe_http_submit_shape_and_gate_errors() -> TestResult {
     let (refused, _) = host.fetch(&nowhere, 2_000);
     assert_eq!(
         (refused.status, body(&refused)?["error"].clone()),
-        (422, json!("\"nowhere\" is not a state the sto has"))
+        (422, json!("\"nowhere\" is not a state the stoe has"))
     );
     assert!(held(&mut host)?.is_empty());
     let (weather, _) = host.fetch(&post("x", &json!({ "type": "weather" })), 2_000);
@@ -308,7 +308,7 @@ fn stoe_arrival_a_post_with_no_key_is_always_new() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-http-held`.** What a sto holds is read whole at `/held`, each
+/// **`STOE-http-held`.** What a stoe holds is read whole at `/held`, each
 /// record with its ID, with no `since`; `/held/{type}` is not served.
 /// **`STOE-no-produce`.** Nothing produced is served: `GET /records/x` is
 /// 404.
@@ -340,11 +340,11 @@ fn stoe_http_held_is_read_whole_and_nothing_is_produced() -> TestResult {
 }
 
 /// The dev example's weave, as a place is handed it.
-const DEV: &str = include_str!("../../../examples/weaves/dev.sto.json");
+const DEV: &str = include_str!("../../../examples/weaves/dev.stoe.json");
 
 /// **`STOE-side-channel`** / **`STOE-http-submit`.** A post with `?state=`
 /// lands in that state; a post with none lands at the start; a post to a
-/// state the sto does not have is 422, names the state, and nothing is held
+/// state the stoe does not have is 422, names the state, and nothing is held
 /// for it. A record placed where the dev example runs a command stays there
 /// until the command is said to end.
 #[test]
@@ -370,7 +370,7 @@ fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
     assert_eq!(refused.status, 422);
     assert_eq!(
         body(&refused)?["error"],
-        "\"nowhere\" is not a state the sto has"
+        "\"nowhere\" is not a state the stoe has"
     );
 
     let (response, _) = host.fetch(&Request::get("/held"), 2_000);
@@ -396,8 +396,8 @@ fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
 
 /// **`STOE-entry`** / **`STOE-start`** / **`STOE-http-held`.** A post
 /// needs no `type`, and its type is not read: a record posted with none,
-/// or with one the sto was never told of, is placed at the start as a work
-/// item is (R13). `GET /held` serves every record the sto holds, each as
+/// or with one the stoe was never told of, is placed at the start as a work
+/// item is (R13). `GET /held` serves every record the stoe holds, each as
 /// it stands, with its ID and its state; `GET /held/{anything}` is 404.
 #[test]
 fn stoe_http_held_serves_every_record_and_a_post_needs_no_type() -> TestResult {
@@ -552,10 +552,10 @@ fn stoe_step_post_sets_the_alarm_and_the_alarm_moves_the_record() -> TestResult 
     Ok(())
 }
 
-/// **`STOE-step`.** An idle sto needs no waking: none before anything
+/// **`STOE-step`.** An idle stoe needs no waking: none before anything
 /// arrives, and none once nothing it holds can move.
 #[test]
-fn stoe_step_idle_sto_leaves_no_alarm_set() -> TestResult {
+fn stoe_step_idle_stoe_leaves_no_alarm_set() -> TestResult {
     let mut host = host("ci")?;
 
     let (_, untouched) = host.fetch(&Request::get("/records/candidate"), 1_000);
@@ -627,7 +627,7 @@ fn finding_126_a_refused_post_keeps_the_moves_of_records_due() -> TestResult {
         .collect();
     assert_eq!(kinds, [Kind::Refused, Kind::Moved]);
     // The key of the post refused was not kept: sent again to a state the
-    // sto has, it is held, under the next ID.
+    // stoe has, it is held, under the next ID.
     let (again, _) = host.fetch(&post("b", &json!({ "id": "b" })), 62_000);
     assert_eq!(again.status, 201);
     assert_eq!(body(&again)?, json!({ "id": "2" }));
@@ -673,7 +673,7 @@ fn stoe_exit_ending_moves_the_record_and_is_delivered() -> TestResult {
     assert_eq!(kept, Ok(()));
     assert_eq!(alarm, None);
     assert_eq!(states(&mut host)?, ["landing"]);
-    assert_eq!(host.log(), [format!("sto: command {number}: all green")]);
+    assert_eq!(host.log(), [format!("stoe: command {number}: all green")]);
     let deliveries = host.deliveries();
     let said: Vec<(Kind, Vec<usize>)> = deliveries
         .iter()
@@ -742,7 +742,7 @@ fn stoe_exit_an_ending_with_no_status_has_failed() -> TestResult {
         } else {
             message
         };
-        assert_eq!(host.log(), [format!("sto: command {number}: {said}")]);
+        assert_eq!(host.log(), [format!("stoe: command {number}: {said}")]);
         let deliveries = host.deliveries();
         let ended: Value = serde_json::from_str(&deliveries[0].body)?;
         assert_eq!(ended["type"], "stoelzl.command.ended", "{ended}");

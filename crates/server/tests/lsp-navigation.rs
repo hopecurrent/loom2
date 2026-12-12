@@ -1,4 +1,4 @@
-//! `sto lsp` goes to a state, renames one, and says on hover what one
+//! `stoe lsp` goes to a state, renames one, and says on hover what one
 //! does, driven through its own stdio as an editor drives it (decision
 //! 0026, point 7; plan item 24.9).
 
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The document every test opens.
-const URI: &str = "file:///weaves/dev.sto.json";
+const URI: &str = "file:///weaves/dev.stoe.json";
 
 /// A weave written over lines: `queued` is the start and takes work,
 /// `checking` runs a command written as a list, `done` is an end, and
@@ -36,7 +36,7 @@ const WEAVE: &str = r#"{
   }
 }"#;
 
-/// `sto lsp` as a child, spoken to over its stdin and stdout.
+/// `stoe lsp` as a child, spoken to over its stdin and stdout.
 struct Server {
     child: Child,
     input: ChildStdin,
@@ -47,9 +47,9 @@ struct Server {
 }
 
 impl Server {
-    /// Start `sto lsp`, initialize it, and open `text` at [`URI`].
+    /// Start `stoe lsp`, initialize it, and open `text` at [`URI`].
     fn open(text: &str) -> Result<Self, Box<dyn Error>> {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_sto"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_stoe"))
             .arg("lsp")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -236,7 +236,7 @@ fn lsp_0026_nothing_to_go_to() -> TestResult {
     let elsewhere = server.request(
         "textDocument/definition",
         &json!({
-            "textDocument": { "uri": "file:///other.sto.json" },
+            "textDocument": { "uri": "file:///other.stoe.json" },
             "position": { "line": 0, "character": 0 }
         }),
     )?;

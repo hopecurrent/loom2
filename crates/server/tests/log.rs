@@ -1,5 +1,5 @@
 //! The laptop host keeps each record's log and serves it at
-//! `GET /records/{id}`: a sto started from a threading, talked to over
+//! `GET /records/{id}`: a stoe started from a threading, talked to over
 //! HTTP, its commands real shell lines.
 //!
 //! The spec has no requirement id for the log yet: each test cites
@@ -92,8 +92,8 @@ async fn a_record_keeps_its_log_on_the_laptop() -> TestResult {
     let host = threading::settle_with(document, |name| {
         (name == "LOG_TOKEN").then(|| "t0ken".to_string())
     })?;
-    let sto = host.start().await?;
-    let base = sto.base_url().to_string();
+    let stoe = host.start().await?;
+    let base = stoe.base_url().to_string();
     let client = reqwest::Client::new();
 
     let mut ids = Vec::new();
@@ -211,6 +211,6 @@ async fn a_record_keeps_its_log_on_the_laptop() -> TestResult {
         .send()
         .await?;
     assert_eq!(response.status().as_u16(), 401);
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(())
 }

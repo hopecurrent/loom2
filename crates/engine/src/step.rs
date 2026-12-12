@@ -8,7 +8,7 @@
 //! **`STOE-no-produce`.** Nothing is produced. It reads and writes records only
 //! through the [`Store`] it was built with.
 //!
-//! Stepping a sto is [`step_record`] applied to each record that arrived,
+//! Stepping a stoe is [`step_record`] applied to each record that arrived,
 //! and to each record whose wake time has passed. All of it, as decision 0014 writes it:
 //!
 //! ```c
@@ -43,7 +43,7 @@ use serde::{Deserialize, Serialize};
 use stoe_core::{Exited, Opened};
 
 use crate::carry::{Carried, Carry};
-use crate::construct::{Line, Sto, Verb};
+use crate::construct::{Line, Stoe, Verb};
 use crate::record::{
     Arrival, Entry, Held, RecordStep, Unreadable, Unwritable, came_back, place, step_after,
     step_record, taken, wake_of,
@@ -56,7 +56,7 @@ pub use crate::record::Started;
 /// by its number, and how it ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ended {
-    /// The command's number: the `number` of its [`Started`]. The sto
+    /// The command's number: the `number` of its [`Started`]. The stoe
     /// handed it out and reads it back; the host only passes it on. The
     /// ending counts for the stay that started the command, and for no
     /// other.
@@ -133,13 +133,13 @@ pub enum Outcome {
     /// ID the store handed out, which this carries for the host to tell the
     /// sender.
     Accepted(String),
-    /// The gate's error: the arrival was sent to a state the sto does not
+    /// The gate's error: the arrival was sent to a state the stoe does not
     /// have (`STOE-side-channel`). Nothing is held for it.
     Refused {
         /// Why the gate refused it.
         reason: String,
     },
-    /// The arrival's record is one this sto cannot read. Nothing is held
+    /// The arrival's record is one this stoe cannot read. Nothing is held
     /// for it.
     Unreadable(Unreadable),
 }
@@ -265,7 +265,7 @@ pub struct Stepped {
     /// shown to nothing is not here.
     pub shown: Vec<Shown>,
     /// When `step` next needs to be called, in Unix milliseconds: the
-    /// earliest wake time among the sto's records. `None` when no record
+    /// earliest wake time among the stoe's records. `None` when no record
     /// needs looking at until something arrives.
     pub wake: Option<u64>,
 }
@@ -292,10 +292,10 @@ impl<E: fmt::Display> fmt::Display for StepError<E> {
 
 impl<E: std::error::Error> std::error::Error for StepError<E> {}
 
-/// A sto that can be stepped: a validated weave and the store its
+/// A stoe that can be stepped: a validated weave and the store its
 /// records live in.
 pub struct Engine<R, S> {
-    sto: Sto<R>,
+    stoe: Stoe<R>,
     store: S,
 }
 
@@ -304,17 +304,17 @@ where
     R: Serialize + DeserializeOwned,
     S: Store<R>,
 {
-    /// The engine for `sto`, keeping its records in `store`.
-    pub fn new(sto: Sto<R>, store: S) -> Self {
-        Self { sto, store }
+    /// The engine for `stoe`, keeping its records in `store`.
+    pub fn new(stoe: Stoe<R>, store: S) -> Self {
+        Self { stoe, store }
     }
 
-    /// The sto being stepped.
-    pub fn sto(&self) -> &Sto<R> {
-        &self.sto
+    /// The stoe being stepped.
+    pub fn stoe(&self) -> &Stoe<R> {
+        &self.stoe
     }
 
-    /// The store the sto's records live in.
+    /// The store the stoe's records live in.
     pub fn store(&self) -> &S {
         &self.store
     }
@@ -330,14 +330,14 @@ where
     }
 
     /// **`STOE-step`.** Take what arrived and the time now; place and move
-    /// the sto's records; return the commands to start and when to wake
+    /// the stoe's records; return the commands to start and when to wake
     /// next.
     ///
     /// Each arrival gets an outcome, in order. One whose record cannot be
     /// read is [`Outcome::Unreadable`]. None costs the step the arrivals
     /// beside it (`STOE-weave-reverify`).
     ///
-    /// **`STOE-side-channel`.** An arrival sent to a state the sto does
+    /// **`STOE-side-channel`.** An arrival sent to a state the stoe does
     /// not have ([`Arrival::state`]) is [`Outcome::Refused`] with a reason
     /// that names the state, and nothing is held for it.
     ///
@@ -360,7 +360,7 @@ where
     /// for the host to run. Nothing is run here. The command is given a
     /// number by the store ([`Store::number`]), kept with the record as
     /// [`Held::command`](crate::Held::command) for as long as it stays: the
-    /// number is the sto's, and the host only passes it back. A record
+    /// number is the stoe's, and the host only passes it back. A record
     /// that moves drops its number, and entering a state with a command
     /// takes a new one.
     ///
@@ -435,7 +435,7 @@ where
         ended: &[Ended],
         now: u64,
     ) -> Result<Stepped, StepError<S::Error>> {
-        let sto = self.sto.defined();
+        let stoe = self.stoe.defined();
         let mut started = Vec::new();
         let mut outcomes = Vec::with_capacity(arrivals.len());
         let mut gone = Vec::new();
@@ -446,19 +446,19 @@ where
         let mut stepped: HashSet<String> = HashSet::new();
 
         for arrival in arrivals {
-            // A state the sender names is placed in only when the sto has
+            // A state the sender names is placed in only when the stoe has
             // it; else the arrival is refused, and nothing is held.
             if let Some(named) = &arrival.state
-                && !self.sto.states().contains(named)
+                && !self.stoe.states().contains(named)
             {
                 outcomes.push(Outcome::Refused {
-                    reason: format!("{named:?} is not a state the sto has"),
+                    reason: format!("{named:?} is not a state the stoe has"),
                 });
                 continue;
             }
             // Sent to a state, a record is placed there; sent to none, it is
             // placed at the start.
-            let state = arrival.state.as_deref().unwrap_or(self.sto.start());
+            let state = arrival.state.as_deref().unwrap_or(self.stoe.start());
             // Placed twice, which is reading it twice: once to be saved
             // and once to be stepped.
             let placed = || place::<R>(&arrival.record);
@@ -479,7 +479,7 @@ where
             stepped.insert(id.clone());
             // Being placed is entering: an entry state with a command
             // starts it, whether or not the record moves on at once.
-            let began = Started::of(&sto, state, &as_placed).map_err(StepError::Unwritable)?;
+            let began = Started::of(&stoe, state, &as_placed).map_err(StepError::Unwritable)?;
             if let Some(mut began) = began {
                 began.number = self.store.number().map_err(StepError::Store)?;
                 as_placed.command = Some(began.number);
@@ -490,11 +490,11 @@ where
             // host finds the record in its entry state, entered at `now`.
             // Stepped before it is saved, so a record that cannot be
             // written is not held either.
-            let mut step = step_record(&sto, held, now).map_err(StepError::Unwritable)?;
-            let wake = wake_of(&sto, &as_placed, now);
+            let mut step = step_record(&stoe, held, now).map_err(StepError::Unwritable)?;
+            let wake = wake_of(&stoe, &as_placed, now);
             self.store.save(as_placed, wake).map_err(StepError::Store)?;
             if step.moved {
-                moved.extend(Moved::logged(state, &mut step, sto.carry, now, None));
+                moved.extend(Moved::logged(state, &mut step, stoe.carry, now, None));
                 started.extend(save(&mut self.store, step).map_err(StepError::Store)?);
             }
             outcomes.push(Outcome::Accepted(id));
@@ -510,7 +510,7 @@ where
             stepped.insert(held.id().to_string());
             let from = held.state.clone();
             let mut exited = end.exited;
-            let command = sto
+            let command = stoe
                 .commands
                 .iter()
                 .find(|command| command.state == held.state);
@@ -535,9 +535,9 @@ where
                     Some(Verb::Run) | None => {}
                 }
             }
-            let mut step = step_after(&sto, held, exited, brought.as_ref(), now)
+            let mut step = step_after(&stoe, held, exited, brought.as_ref(), now)
                 .map_err(StepError::Unwritable)?;
-            let record = sto.carry.of(step.held.record(), &[]);
+            let record = stoe.carry.of(step.held.record(), &[]);
             shown.push(Shown {
                 number: end.number,
                 record: record.clone(),
@@ -560,7 +560,7 @@ where
                 line,
                 ending: &end.ending,
             };
-            moved.extend(Moved::logged(&from, &mut step, sto.carry, now, Some(ran)));
+            moved.extend(Moved::logged(&from, &mut step, stoe.carry, now, Some(ran)));
             // A record no exit moved or replaced is as it was: there is
             // nothing to save.
             if step.moved || replaced {
@@ -573,8 +573,8 @@ where
                 continue;
             }
             let from = held.state.clone();
-            let mut step = step_record(&sto, held, now).map_err(StepError::Unwritable)?;
-            moved.extend(Moved::logged(&from, &mut step, sto.carry, now, None));
+            let mut step = step_record(&stoe, held, now).map_err(StepError::Unwritable)?;
+            moved.extend(Moved::logged(&from, &mut step, stoe.carry, now, None));
             started.extend(save(&mut self.store, step).map_err(StepError::Store)?);
         }
 

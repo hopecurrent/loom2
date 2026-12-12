@@ -34,7 +34,7 @@ fn host() -> Result<(Hosted, Breaker), Box<dyn Error>> {
     let parts = Weave::from_json(contract::WEAVE)?
         .parts::<Value, ()>(contract::NAME)
         .map_err(reasons)?;
-    let sto = placed(parts, contract::ENDPOINT)?;
+    let stoe = placed(parts, contract::ENDPOINT)?;
     let told = Told {
         weave: WeaveId::of(contract::NAME, contract::WEAVE.as_bytes()),
         token: None,
@@ -42,7 +42,7 @@ fn host() -> Result<(Hosted, Breaker), Box<dyn Error>> {
         log_keep: LOG_KEEP,
     };
     let breaker = Breaker::default();
-    Ok((Host::new(sto, Flaky::new(breaker.clone()), told), breaker))
+    Ok((Host::new(stoe, Flaky::new(breaker.clone()), told), breaker))
 }
 
 /// A record posted to `completes` at [`T0`], and the number of the command
@@ -102,7 +102,7 @@ fn finding_130_an_ending_not_kept_is_said_again_until_it_is() -> TestResult {
     assert_eq!(host.alarm(again), Some(again + RETRY_MS));
     assert_eq!(states(&mut host, again)?, ["completes"]);
 
-    // Kept: nothing is owed, and the sto is idle.
+    // Kept: nothing is owed, and the stoe is idle.
     assert_eq!(host.alarm(again + RETRY_MS), None);
     assert_eq!(states(&mut host, again + RETRY_MS)?, ["done"]);
     let not_kept = host

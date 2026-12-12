@@ -1,5 +1,5 @@
 {
-  "weave": "intake.sto.json",
+  "weave": "intake.stoe.json",
   "port": 4250,
   "data": "intake.journal"
 }

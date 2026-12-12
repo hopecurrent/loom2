@@ -2,11 +2,11 @@
 //! Docker.
 //!
 //! No requirement id names the script: each test cites decision 0037. The
-//! proof that the table takes Stoe's events is here, not on a service: a
+//! proof that the table takes stoe's events is here, not on a service: a
 //! ClickHouse is started for the test and removed after it, the script
 //! makes the table and the users, every event of `adapters/examples.jsonl`
 //! is posted as a writer and read back as a reader, what a weave named of
-//! a record (decision 0039) with it, and `sto dash` reads them as the
+//! a record (decision 0039) with it, and `stoe dash` reads them as the
 //! reader and is refused as the writer. The test that needs
 //! Docker is skipped, and says so, when `docker` cannot be run; the
 //! pipeline's runner has it.
@@ -188,10 +188,10 @@ async fn start(client: &reqwest::Client) -> Result<ClickHouse, Failure> {
     Err("the ClickHouse did not answer in two minutes".into())
 }
 
-/// What `sto dash` says of ClickHouse's history for a sto of the issues
-/// weave whose adapter posts to `address` as `writer`, `sto dash` told the
+/// What `stoe dash` says of ClickHouse's history for a stoe of the issues
+/// weave whose adapter posts to `address` as `writer`, `stoe dash` told the
 /// reader `reader` in `CLICKHOUSE_READER_USER` and `CLICKHOUSE_READER_KEY`,
-/// or neither when `None`: the history, and all `sto dash` wrote and
+/// or neither when `None`: the history, and all `stoe dash` wrote and
 /// served, for the test to look for what must not be there.
 async fn dash_reads(
     address: &str,
@@ -199,7 +199,7 @@ async fn dash_reads(
     reader: Option<(&str, &str)>,
 ) -> Result<(Value, String), Failure> {
     use tokio::io::AsyncBufReadExt;
-    let weave = adapters().join("../examples/issues/issues.sto.json");
+    let weave = adapters().join("../examples/issues/issues.stoe.json");
     let nothing = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = nothing.local_addr()?.port();
     drop(nothing);
@@ -220,7 +220,7 @@ async fn dash_reads(
         reader.map_or("none", |reader| reader.0)
     ));
     std::fs::write(&path, threading.to_string())?;
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_sto"));
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_stoe"));
     command
         .arg("dash")
         .arg(&path)
@@ -251,11 +251,11 @@ async fn dash_reads(
             break url.to_string();
         }
     };
-    let body = reqwest::get(format!("{url}/stos")).await?.text().await?;
+    let body = reqwest::get(format!("{url}/stoes")).await?.text().await?;
     drop(process);
     let _ = std::fs::remove_file(&path);
-    let stos: Value = serde_json::from_str(&body)?;
-    let history = stos[0]["history"][0].clone();
+    let stoes: Value = serde_json::from_str(&body)?;
+    let history = stoes[0]["history"][0].clone();
     assert_eq!(history["adapter"], "clickhouse", "{body}");
     assert_eq!(history["at"], "ClickHouse", "{body}");
     Ok((history, format!("{said}{body}")))
@@ -406,7 +406,7 @@ async fn decision_0037_setup_makes_a_clickhouse_take_every_event() -> TestResult
         json!({ "model": "m", "tokens_in": 5000, "answers": 2 })
     );
 
-    // `sto dash` reads them as the reader its two variables hold, newest
+    // `stoe dash` reads them as the reader its two variables hold, newest
     // first; as the writer, which the adapter's headers name, it is
     // refused; with neither variable set, it says so by their names.
     // Neither the address, its port nor a key is in what it says.
@@ -511,7 +511,7 @@ async fn decision_0037_setup_makes_a_clickhouse_take_every_event() -> TestResult
 
     // `intended`: the source is a parameter, so a quote in it is only a
     // name no event has.
-    let weave = adapters().join("../examples/issues/issues.sto.json");
+    let weave = adapters().join("../examples/issues/issues.stoe.json");
     let weave = weave.to_str().ok_or("a path that is not UTF-8")?;
     let said = setup_ok(endpoint, admin, &["intended", weave, "issues"])?;
     assert!(

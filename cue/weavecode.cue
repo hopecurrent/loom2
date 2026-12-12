@@ -1,15 +1,15 @@
-// The shape of a weave: one file of weavecode (decision 0022), as the sto
+// The shape of a weave: one file of weavecode (decision 0022), as the stoe
 // reads it today. A mirror of the reader, not a second authority: when this
 // file and the Rust disagree, the Rust is right and this file is the bug.
 //
 // The reader is crates/engine/src/define/document.rs, its expressions
-// crates/core/src/expr.rs, and the checks a weave must pass before a sto
+// crates/core/src/expr.rs, and the checks a weave must pass before a stoe
 // is built crates/engine/src/define.rs (`faults`) and
-// crates/engine/src/construct.rs (`Sto::new`). The fixtures in
+// crates/engine/src/construct.rs (`Stoe::new`). The fixtures in
 // cue/testdata are read by both, so the two cannot drift unseen.
 //
-//   cue vet -d '#Weave'       cue/ examples/intake/intake.sto.json
-//   cue vet -d '#StrictWeave' cue/ examples/intake/intake.sto.json
+//   cue vet -d '#Weave'       cue/ examples/intake/intake.stoe.json
+//   cue vet -d '#StrictWeave' cue/ examples/intake/intake.stoe.json
 //
 // Or cue/check, which picks the weave for each file.
 package stoe
@@ -20,7 +20,7 @@ import (
 	"struct"
 )
 
-// #Name is a state's name: any string but the empty one, which the sto
+// #Name is a state's name: any string but the empty one, which the stoe
 // refuses as an empty `from` or `to`.
 #Name: string & !=""
 
@@ -32,7 +32,7 @@ import (
 // program and each argument, never empty (decision 0020, point 7).
 #Line: string | [string, ...string]
 
-// #Weave is a weave as the sto reads it.
+// #Weave is a weave as the stoe reads it.
 #Weave: {
 	// Where an editor finds this file's JSON Schema, set aside (decision 0032).
 	"$schema"?: string
@@ -43,7 +43,7 @@ import (
 	// The fields of the record every event about it carries (decision 0039).
 	event?: #Carried
 	// Each state, its command and its ways out. A state that a way out
-	// goes to is a state of the sto even when it is not written here.
+	// goes to is a state of the stoe even when it is not written here.
 	// A state's name is any string but the empty one, held here by a
 	// regular expression and not by #Name, so that the JSON Schema made
 	// from this file (schema/make) keeps each state's shape: `cue def --out
@@ -72,7 +72,7 @@ import (
 
 	_targets: [for _, rows in _rows for w in rows {w.to}]
 
-	// The checks the sto makes before it is built (STOE-construct),
+	// The checks the stoe makes before it is built (STOE-construct),
 	// worded as it words them.
 	_faults: [
 		if len(_targets) == 0 {"the table has no rows: no state has a way out"},
@@ -81,7 +81,7 @@ import (
 		},
 		// UnknownStart.
 		if state[start] == _|_ && !list.Contains(_targets, start) {
-			"the start \"\(start)\" is not a state the sto has"
+			"the start \"\(start)\" is not a state the stoe has"
 		},
 		// DeadWayOut: written after a way out of its state with no condition.
 		for s, rows in _rows for i, w in rows
@@ -127,10 +127,10 @@ import (
 	}
 }
 
-// #StrictWeave is a #Weave that also says no to what the sto accepts but
+// #StrictWeave is a #Weave that also says no to what the stoe accepts but
 // is most likely a typo: a way out to a state the weave never writes under
-// `state`. The sto makes such a state, with no way out, and a record that
-// reaches it waits there for ever. Not a rule of the sto; ask for it.
+// `state`. The stoe makes such a state, with no way out, and a record that
+// reaches it waits there for ever. Not a rule of the stoe; ask for it.
 #StrictWeave: #Weave & {_strict: true}
 
 _verbs: ["run", "take", "query"]

@@ -11,12 +11,12 @@ type Failure = Box<dyn Error + Send + Sync>;
 
 /// The example weaves, by the paths of their files from this crate's
 /// directory, where a test runs. No host knows them by name.
-const DEV: &str = "../../examples/weaves/dev.sto.json";
-const INTAKE: &str = "../../examples/intake/intake.sto.json";
+const DEV: &str = "../../examples/weaves/dev.stoe.json";
+const INTAKE: &str = "../../examples/intake/intake.stoe.json";
 /// The dev weave by an absolute path, for a document written elsewhere.
 const DEV_ABSOLUTE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../examples/weaves/dev.sto.json"
+    "/../../examples/weaves/dev.stoe.json"
 );
 
 /// A queued work item, as a sender hands one to the dev example.
@@ -54,12 +54,12 @@ fn cli(weave: Option<&str>) -> Cli {
     }
 }
 
-/// **`STOE-construct`.** A sto is not built without a weave: with
-/// no `--weave` the binary refuses before it starts a sto. The ready
+/// **`STOE-construct`.** A stoe is not built without a weave: with
+/// no `--weave` the binary refuses before it starts a stoe. The ready
 /// shutdown future means a run that did proceed would return here, so
 /// `Err` is the flag being absent, not the server failing.
 #[test]
-fn run_refuses_without_a_sto() {
+fn run_refuses_without_a_stoe() {
     assert!(run(cli(None), |_| async {}).is_err());
 }
 
@@ -68,7 +68,7 @@ fn run_refuses_without_a_sto() {
 /// instead of serving forever, so the binary's whole body is reachable
 /// from a test.
 #[test]
-fn run_accepts_the_dev_sto() {
+fn run_accepts_the_dev_stoe() {
     assert!(run(cli(Some(DEV)), |_| async {}).is_ok());
 }
 
@@ -81,21 +81,21 @@ fn run_accepts_the_dev_sto() {
 /// one either.
 #[test]
 fn cli_reads_its_flags() {
-    assert!(Cli::try_parse_from(["sto", "--weave", "dev"]).is_ok());
-    assert!(Cli::try_parse_from(["sto", "--weave", "weaves/club.json"]).is_ok());
-    let alone = Cli::try_parse_from(["sto", "weaves/club.json"]).map(|cli| cli.document());
+    assert!(Cli::try_parse_from(["stoe", "--weave", "dev"]).is_ok());
+    assert!(Cli::try_parse_from(["stoe", "--weave", "weaves/club.json"]).is_ok());
+    let alone = Cli::try_parse_from(["stoe", "weaves/club.json"]).map(|cli| cli.document());
     assert_eq!(
         alone.ok().and_then(|document| document.weave).as_deref(),
         Some("weaves/club.json")
     );
-    assert!(Cli::try_parse_from(["sto", "--weave", "dev", "weaves/club.json"]).is_err());
-    assert!(Cli::try_parse_from(["sto", "--table", "dev"]).is_err());
-    assert!(Cli::try_parse_from(["sto", "--weave", "dev", "--tick-ms", "5"]).is_err());
-    assert!(Cli::try_parse_from(["sto", "--weave", "dev", "--poll-ms", "250"]).is_err());
+    assert!(Cli::try_parse_from(["stoe", "--weave", "dev", "weaves/club.json"]).is_err());
+    assert!(Cli::try_parse_from(["stoe", "--table", "dev"]).is_err());
+    assert!(Cli::try_parse_from(["stoe", "--weave", "dev", "--tick-ms", "5"]).is_err());
+    assert!(Cli::try_parse_from(["stoe", "--weave", "dev", "--poll-ms", "250"]).is_err());
     // Item 23.16: the flag spells the threading's key, which is `weave`.
-    assert!(Cli::try_parse_from(["sto", "--loom", "dev"]).is_err());
+    assert!(Cli::try_parse_from(["stoe", "--loom", "dev"]).is_err());
     // Item 23.23a: `--draft` is told what to write.
-    let old = Cli::try_parse_from(["sto", "--draft", "weaves/club.json"])
+    let old = Cli::try_parse_from(["stoe", "--draft", "weaves/club.json"])
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default();
@@ -106,11 +106,11 @@ fn cli_reads_its_flags() {
 }
 
 /// **`STOE-construct`.** A `--weave` that is not a weave's document
-/// is refused by `run`, which starts no sto with no weave behind
+/// is refused by `run`, which starts no stoe with no weave behind
 /// it. No name is known: `--weave dev` is the file `dev`, and the error
 /// names the file it could not read.
 #[test]
-fn run_refuses_an_unknown_sto() {
+fn run_refuses_an_unknown_stoe() {
     for name in ["bogus", "dev"] {
         let error = run(cli(Some(name)), |_| async {})
             .err()
@@ -126,11 +126,11 @@ fn run_refuses_an_unknown_sto() {
 /// default, stands.
 #[test]
 fn flags_build_the_threading_they_spell() -> Result<(), Failure> {
-    let nothing = Cli::try_parse_from(["sto"])?;
+    let nothing = Cli::try_parse_from(["stoe"])?;
     assert_eq!(nothing.document(), Threading::default());
 
     let all = Cli::try_parse_from([
-        "sto",
+        "stoe",
         "--weave",
         DEV,
         "--port",
@@ -144,7 +144,7 @@ fn flags_build_the_threading_they_spell() -> Result<(), Failure> {
     ])?;
     let mut written = Threading::from_json(
         r#"{
-            "weave": "../../examples/weaves/dev.sto.json",
+            "weave": "../../examples/weaves/dev.stoe.json",
             "port": 3000,
             "listen": "0.0.0.0",
             "data": "dev.journal",
@@ -156,7 +156,7 @@ fn flags_build_the_threading_they_spell() -> Result<(), Failure> {
     assert_eq!(all.document(), written);
 
     // **`STOE-entry`.** No flag binds a source to an entry state.
-    assert!(Cli::try_parse_from(["sto", "--upstream", "http://127.0.0.1:1"]).is_err());
+    assert!(Cli::try_parse_from(["stoe", "--upstream", "http://127.0.0.1:1"]).is_err());
     Ok(())
 }
 
@@ -166,12 +166,12 @@ fn flags_build_the_threading_they_spell() -> Result<(), Failure> {
 #[test]
 fn listen_flag_stands_over_the_documents_listen() -> Result<(), Failure> {
     let document = Threading::from_json(
-        r#"{ "weave": "../../examples/weaves/dev.sto.json", "listen": "127.0.0.1" }"#,
+        r#"{ "weave": "../../examples/weaves/dev.stoe.json", "listen": "127.0.0.1" }"#,
     )?;
-    let flags = Cli::try_parse_from(["sto", "--listen", "0.0.0.0"])?.document();
+    let flags = Cli::try_parse_from(["stoe", "--listen", "0.0.0.0"])?.document();
     assert_eq!(threading::settle(flags.over(document))?.listen, "0.0.0.0");
 
-    let untold = Cli::try_parse_from(["sto", "--weave", DEV])?.document();
+    let untold = Cli::try_parse_from(["stoe", "--weave", DEV])?.document();
     assert_eq!(threading::settle(untold)?.listen, "127.0.0.1");
     Ok(())
 }
@@ -194,22 +194,22 @@ impl Drop for Written {
     }
 }
 
-/// The manifest the sto at `url` serves.
-async fn manifest_at(url: String) -> Result<stoe_core::StoManifest, Failure> {
+/// The manifest the stoe at `url` serves.
+async fn manifest_at(url: String) -> Result<stoe_core::StoeManifest, Failure> {
     let path = stoe_server::http::MANIFEST_PATH;
     Ok(reqwest::get(format!("{url}{path}")).await?.json().await?)
 }
 
 /// **`STOE-http-manifest`** / **`STOE-host`.** A weave has no name
-/// (decision 0020): the sto is named where it is started. Started with
+/// (decision 0020): the stoe is named where it is started. Started with
 /// `--name`, its manifest carries that name; started without, its
-/// weave's file name without `.sto.json` (decision 0026, point 8) or
+/// weave's file name without `.stoe.json` (decision 0026, point 8) or
 /// `.json`.
 #[test]
-fn name_flag_names_the_sto_and_the_file_names_it_otherwise() -> Result<(), Failure> {
+fn name_flag_names_the_stoe_and_the_file_names_it_otherwise() -> Result<(), Failure> {
     let cat = ["--run", "work=cat", "--run", "check=cat"];
     let named = Cli::try_parse_from(
-        ["sto", "--port", "0", "--name", "intake-desk", DEV]
+        ["stoe", "--port", "0", "--name", "intake-desk", DEV]
             .iter()
             .chain(&cat),
     )?;
@@ -217,25 +217,28 @@ fn name_flag_names_the_sto_and_the_file_names_it_otherwise() -> Result<(), Failu
     assert_eq!(served.name, "intake-desk");
     assert!(served.id.starts_with("intake-desk::"), "{}", served.id);
 
-    let unnamed = Cli::try_parse_from(["sto", "--port", "0", DEV].iter().chain(&cat))?;
+    let unnamed = Cli::try_parse_from(["stoe", "--port", "0", DEV].iter().chain(&cat))?;
     assert_eq!(unnamed.name, None);
     let served = run(unnamed, manifest_at)??;
     assert_eq!(served.name, "dev");
     assert_eq!(
-        threading::name_of(Path::new("weaves/club.sto.json")),
+        threading::name_of(Path::new("weaves/club.stoe.json")),
         "club"
     );
     assert_eq!(threading::name_of(Path::new("weaves/club.json")), "club");
     assert_eq!(threading::name_of(Path::new("weaves/club")), "club");
-    assert_eq!(threading::name_of(Path::new("weaves/club.sto")), "club.sto");
+    assert_eq!(
+        threading::name_of(Path::new("weaves/club.stoe")),
+        "club.stoe"
+    );
     assert_eq!(threading::name_of(Path::new("club.weave")), "club.weave");
     Ok(())
 }
 
 /// **`STOE-host`.** `--host` names a threading, and the binary runs
-/// what it says with no other flag: here the dev sto, with the leaf for
+/// what it says with no other flag: here the dev stoe, with the leaf for
 /// the command of its start. A flag given beside the document stands over
-/// it: `--weave` with the intake example's file serves the intake sto from
+/// it: `--weave` with the intake example's file serves the intake stoe from
 /// the same document. A document with a
 /// key it does not know is refused, and the error names the file and the
 /// key; so is a file that is not there.
@@ -257,7 +260,7 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
     )?;
     let from_file = |more: &[&str]| {
         let file = document.0.to_string_lossy().into_owned();
-        let mut arguments = vec!["sto", "--host", file.as_str()];
+        let mut arguments = vec!["stoe", "--host", file.as_str()];
         arguments.extend(more);
         Cli::try_parse_from(arguments)
     };
@@ -265,14 +268,14 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
     let served = run(from_file(&[])?, manifest_at)??;
     assert_eq!(served.name, "dev");
 
-    // The intake sto has no command `work`, and a leaf for one it does
+    // The intake stoe has no command `work`, and a leaf for one it does
     // not name is no fault.
     let overridden = run(from_file(&["--weave", INTAKE])?, manifest_at)??;
     assert_eq!(overridden.name, "intake");
 
     let misspelt = Written::new(
         "misspelt",
-        r#"{ "weave": "../../examples/weaves/dev.sto.json", "prot": 3000 }"#,
+        r#"{ "weave": "../../examples/weaves/dev.stoe.json", "prot": 3000 }"#,
     )?;
     let mut wrong = cli(None);
     wrong.host = Some(misspelt.0.clone());
@@ -295,12 +298,12 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
 
 /// **`STOE-effects`.** `--run` gives the host the command for an effect,
 /// and may be given more than once; one with no `=` is rejected at parse
-/// time. The dev example's start takes `work`, and the sto starts with
+/// time. The dev example's start takes `work`, and the stoe starts with
 /// the command the flag gives for it.
 #[test]
 fn run_flag_gives_the_host_the_command_for_its_effect() {
     let parsed = Cli::try_parse_from([
-        "sto",
+        "stoe",
         "--weave",
         DEV,
         "--run",
@@ -311,7 +314,7 @@ fn run_flag_gives_the_host_the_command_for_its_effect() {
     let expected = [("work", "scripts/work"), ("tell", "mail -s done")]
         .map(|(effect, command)| (effect.to_string(), command.to_string()));
     assert_eq!(parsed.map(|cli| cli.run).ok(), Some(expected.to_vec()));
-    assert!(Cli::try_parse_from(["sto", "--weave", DEV, "--run", "work"]).is_err());
+    assert!(Cli::try_parse_from(["stoe", "--weave", DEV, "--run", "work"]).is_err());
 
     let mut with_command = cli(Some(DEV));
     with_command.run = vec![("work".to_string(), "cat".to_string())];
@@ -347,7 +350,7 @@ async fn main_is_told_to_stop_by_a_request_to_terminate() -> Result<(), Failure>
     Ok(())
 }
 
-/// Post a work item under each of `ids` to the sto at `url`.
+/// Post a work item under each of `ids` to the stoe at `url`.
 async fn post_work_items(url: String, ids: [&str; 3]) -> Result<(), Failure> {
     let client = reqwest::Client::new();
     for id in ids {
@@ -361,7 +364,7 @@ async fn post_work_items(url: String, ids: [&str; 3]) -> Result<(), Failure> {
     Ok(())
 }
 
-/// The ID of each work item the sto at `url` serves.
+/// The ID of each work item the stoe at `url` serves.
 async fn work_items(url: String) -> Result<Vec<String>, Failure> {
     let held: Vec<AsItStands> = reqwest::Client::new()
         .get(format!("{url}{HELD_PATH}"))
@@ -372,10 +375,10 @@ async fn work_items(url: String) -> Result<Vec<String>, Failure> {
     Ok(held.into_iter().map(|held| held.id).collect())
 }
 
-/// **`STOE-host`.** `--data` names the file the sto keeps its records
-/// in. A sto started with it, posted three records and stopped has
+/// **`STOE-host`.** `--data` names the file the stoe keeps its records
+/// in. A stoe started with it, posted three records and stopped has
 /// written the file; started again with the same flag it serves the
-/// three. Without the flag, the second sto would hold nothing.
+/// three. Without the flag, the second stoe would hold nothing.
 #[test]
 fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> {
     let file = std::env::temp_dir().join(format!("stoe-main-{}.jsonl", std::process::id()));
@@ -408,7 +411,7 @@ fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> 
     Ok(())
 }
 
-/// **`STOE-start`.** With no threading the sto starts, and a posted
+/// **`STOE-start`.** With no threading the stoe starts, and a posted
 /// record is placed at the start.
 #[test]
 fn run_places_a_posted_record_at_the_start_with_no_threading() -> Result<(), Failure> {
@@ -426,26 +429,26 @@ fn run_places_a_posted_record_at_the_start_with_no_threading() -> Result<(), Fai
     Ok(())
 }
 
-/// Decision 0026, item 24.1: `sto check <weave>` is a subcommand beside
+/// Decision 0026, item 24.1: `stoe check <weave>` is a subcommand beside
 /// serving: it parses to `check`, a weave alone still parses as the
 /// weave to serve, and a serving flag is not given with `check`.
 #[test]
 fn check_0026_is_a_subcommand_beside_serving() -> Result<(), Failure> {
-    let checked = Cli::try_parse_from(["sto", "check", "weave.json"])?;
+    let checked = Cli::try_parse_from(["stoe", "check", "weave.json"])?;
     assert!(
         matches!(&checked.tool, Some(Tool::Check { weave: Some(weave), host: None, json: false }) if weave == "weave.json"),
         "{checked:?}"
     );
     assert!(matches!(
-        Cli::try_parse_from(["sto", "check", "-"])?.tool,
+        Cli::try_parse_from(["stoe", "check", "-"])?.tool,
         Some(Tool::Check { weave: Some(weave), host: None, .. }) if weave == "-"
     ));
 
-    let served = Cli::try_parse_from(["sto", "weaves/club.json"])?;
+    let served = Cli::try_parse_from(["stoe", "weaves/club.json"])?;
     assert!(served.tool.is_none());
     assert_eq!(served.weave_alone.as_deref(), Some("weaves/club.json"));
 
-    assert!(Cli::try_parse_from(["sto", "--port", "3000", "check", "weave.json"]).is_err());
-    assert!(Cli::try_parse_from(["sto", "check"]).is_err());
+    assert!(Cli::try_parse_from(["stoe", "--port", "3000", "check", "weave.json"]).is_err());
+    assert!(Cli::try_parse_from(["stoe", "check"]).is_err());
     Ok(())
 }

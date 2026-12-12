@@ -1,4 +1,4 @@
-# Getting ready for Stoe's first release
+# Getting ready for stoe's first release
 
 Written 2026-12-11, for the session that cuts it. The owner asked for it:
 "get ready to cut a release. write a report on what needs to be done and
@@ -17,9 +17,9 @@ The owner, 2026-12-11, in this order (decision 0040 reads them):
 - "get ready to cut a release"
 - "I think we're ready for a release cut now. the release will start doing deployments, etc off main and see what needs to be brought back in"
 - "no just get all doc etc ready that you can"
-- after the design loop weave was brought onto Stoe's `main`: "ok. after that it's release candidate time"
+- after the design loop weave was brought onto stoe's `main`: "ok. after that it's release candidate time"
 - offered builders for a leaf that is a request (section 29) before the candidate: "no, i'll try and get that working inside weavecode. that's the whole point after all, to replace claude"
-- "the weaves and sto don't use github at all while running. least not the first i'll test"
+- "the weaves and stoe don't use github at all while running. least not the first i'll test"
 - of publishing a weave's image through GitHub's registry: "not even sold on doing this through github, but it might be nice."
 
 Earlier the same day, in the weaves' session (#283), the owner answered
@@ -69,7 +69,7 @@ the first writing's questions:
 - **Section 29 is not built**, and is left for the design loop to build
   (decision 0040). The notes say so under "Decided and not built".
 - **The documents say what is true**: `README.md` (#292), `guides/`,
-  `roadmap/sto.md`, `design/handoff.md` and the candidate's notes.
+  `roadmap/stoe.md`, `design/handoff.md` and the candidate's notes.
 - **No address and no secret in the tree.** A search of the whole tree
   and its history, done 2026-12-11 against `main` before #283, for IPv4
   addresses, hostnames on `fly.dev`, `workers.dev`, `clickhouse.cloud`,
@@ -92,8 +92,8 @@ session that wrote this. The session that cuts the candidate runs them,
 from a checkout of `main` at that commit with nothing changed:
 
 ```sh
-git tag -a v0.1.0-rc.1 -m "Stoe 0.1.0-rc.1" && git push origin v0.1.0-rc.1
-gh release create v0.1.0-rc.1 --repo hopecurrent/stoe --verify-tag --prerelease --title "Stoe 0.1.0-rc.1" --notes-file design/releases/v0.1.0-rc.1.md
+git tag -a v0.1.0-rc.1 -m "stoe 0.1.0-rc.1" && git push origin v0.1.0-rc.1
+gh release create v0.1.0-rc.1 --repo hopecurrent/stoe --verify-tag --prerelease --title "stoe 0.1.0-rc.1" --notes-file design/releases/v0.1.0-rc.1.md
 ```
 
 Before them: `git log origin/main` names the commit, and
@@ -121,7 +121,7 @@ written before `v0.1.0` is its own plan item, not yet in the plan.
   `weave-template`, `weave-code` and `weave-breakdown` pin `cd56549`,
   before weavecode 0.1, and their weaves say `"weavecode": 1`, which the
   candidate refuses.
-- `hopecurrent/infra` reads Stoe's adapter files at the tag, not at
+- `hopecurrent/infra` reads stoe's adapter files at the tag, not at
   `main`.
 
 ## What the org's spec says of a release
@@ -129,7 +129,7 @@ written before `v0.1.0` is its own plan item, not yet in the plan.
 `spec/` is pinned at `e5c4b11`. These of its rules name a release or a
 repository that ships, read from `spec/WORKING.md` and `spec/README.md`
 on 2026-12-11 and held against `main` at `df703b0`. Whether each binds
-Stoe, which is installed on no device, is the owner's to say; none is
+stoe, which is installed on no device, is the owner's to say; none is
 made up here.
 
 | rule | what it asks | main today |
@@ -141,24 +141,24 @@ made up here.
 | `test-end-to-end-marked-release-only` | a test that runs the whole program as a person does is marked, and runs at release, not at merge | no mark and no release run: every test runs in `./check` |
 | `git-code-signed-release` | a build machine signs each release it builds | nothing builds or signs; the spec says "Not yet checked" |
 | `git-sbom` | a build writes what it contains, in SPDX or CycloneDX, beside the release | nothing writes one; "Not yet checked" |
-| `git-install-from-build-artifact` | an install is a copy of a build, never a checkout | a weave's pipeline checks Stoe out at a commit and builds it; "Not yet checked", and the spec says the owner has not confirmed the reading |
+| `git-install-from-build-artifact` | an install is a copy of a build, never a checkout | a weave's pipeline checks stoe out at a commit and builds it; "Not yet checked", and the spec says the owner has not confirmed the reading |
 
 The last three matter only if something is built for a release; the
 candidate builds nothing. The first three are small and hold whatever is
 shipped; the candidate does not wait for them.
 
-## Where Stoe stands, read on 2026-12-11 at `df703b0`
+## Where stoe stands, read on 2026-12-11 at `df703b0`
 
 - **Never released.** No tag, no GitHub release, no published image or
   binary. `Cargo.toml` says `0.1.0` and `publish = false`.
-- **The repository is public.** Its description on GitHub: "A sto
-  checks one thing. Several stos together move work from start to
+- **The repository is public.** Its description on GitHub: "A stoe
+  checks one thing. Several stoes together move work from start to
   finish."
 - **The pipeline has one job**, `check` (`.github/workflows/check.yml`),
   on pull requests, pushes and the merge queue. Nothing builds a binary
   or an image for anyone else, and nothing runs on a tag.
 - **Nothing is deployed.** Every proof is on a laptop: `./check`,
-  `wrangler dev`, Docker. 13.8 (the first deployed sto) is open.
+  `wrangler dev`, Docker. 13.8 (the first deployed stoe) is open.
 - **Merged unread.** None of the 259 merged pull requests carries a
   review on GitHub. The changes at a boundary that want a second reader:
   `crates/worker/src/out.rs`, `crates/worker/src/git.rs`,
@@ -170,13 +170,14 @@ shipped; the candidate does not wait for them.
 ## Never proven, by the reports of the workers that built them
 
 - The Durable Object rename: `wrangler.jsonc` renames `LoomObject` to
-  `StoObject` in a migration `v2` (#250). Wrangler and Cloudflare have
+  `StoObject` in a migration `v2` (#250) and that to `StoeObject` in `v3`
+  (decision 0041). Wrangler and Cloudflare have
   never read it.
 - Wrangler builds for amd64 only (finding 111), which the owner's Mac
   does not run: no emulated containers.
 - `scripts/deploy` has made dry runs only. `scripts/test-fly-image`
   passed on arm64; the host image has not been run on amd64.
-- Mermaid and DOT from `sto graph` have never been rendered by their own
+- Mermaid and DOT from `stoe graph` have never been rendered by their own
   tools. The SVG of the design loop's weave is far wider than it is tall
   (finding 116).
 - Nothing in `./check` fails on a retired word in prose, so "loom" or
@@ -185,8 +186,8 @@ shipped; the candidate does not wait for them.
   server. The design loop's `scripts/first-run` and
   `scripts/compare --free` are the first contact and have not been run.
 
-There are four weave repositories, each pinning Stoe by commit in
-`versions` and in a `$schema` URL, and each building Stoe from source in
+There are four weave repositories, each pinning stoe by commit in
+`versions` and in a `$schema` URL, and each building stoe from source in
 its pipeline: `weave-template`, `weave-design-loop`, `weave-code` and
 `weave-breakdown`. All four are private on GitHub's free plan, which
 refuses branch protection there, so nothing but the builder's care holds
@@ -199,7 +200,7 @@ their `main`.
   tagged build. Read from `crates/host/src/serve.rs`, `release_id`: the
   workspace's version, then `+` and twelve characters of `GITHUB_SHA` or
   `WORKERS_CI_COMMIT_SHA` as the build saw it. In a weave's pipeline
-  `GITHUB_SHA` is the weave's commit, not Stoe's. Every build between two
+  `GITHUB_SHA` is the weave's commit, not stoe's. Every build between two
   releases says `0.1.0`, the candidate's included.
 - How far Fly.io and Cloudflare deploys work for real: no deploy has been
   made.

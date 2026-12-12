@@ -1,4 +1,4 @@
-//! Core types shared across every sto. No domain knowledge here.
+//! Core types shared across every stoe. No domain knowledge here.
 
 use serde::{Deserialize, Serialize};
 
@@ -164,13 +164,13 @@ pub enum WayOut {
     Stays,
 }
 
-/// A sto's public declaration — served at `/.well-known/stoe.json`.
+/// A stoe's public declaration — served at `/.well-known/stoe.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StoManifest {
-    /// Human-readable name, e.g. "dev-sto".
+pub struct StoeManifest {
+    /// Human-readable name, e.g. "dev-stoe".
     pub name: String,
-    /// Unique instance ID, e.g. "dev-sto::dawn-macbook".
+    /// Unique instance ID, e.g. "dev-stoe::dawn-macbook".
     pub id: String,
-    /// URL where this sto is reachable.
+    /// URL where this stoe is reachable.
     pub endpoint: String,
 }

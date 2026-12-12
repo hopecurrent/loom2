@@ -7,7 +7,7 @@
 //! server and a dashboard all draw the same thing. A weave with a fault
 //! is not drawn, and its faults are the ones [`refused`] finds, as
 //! `check`'s are; one without is read from the [`Weave`] alone, and no
-//! sto is built to draw it (decision 0034, point 4).
+//! stoe is built to draw it (decision 0034, point 4).
 //!
 //! - The start has an edge from `[*]`, and each state with no way out an
 //!   edge to `[*]`.

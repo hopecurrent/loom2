@@ -1,7 +1,7 @@
 //! The laptop's HTTP: axum carries each request to the host and its reply
 //! back (decision 0035, point 2, "listen").
 //!
-//! What a request asks, how one is refused, the token and what the sto
+//! What a request asks, how one is refused, the token and what the stoe
 //! replies are the host's, written once for every place ([`stoe_host`]):
 //! axum here reads a request's bytes into a [`request::Request`], hands it
 //! to the host (`Fetch`), and sends back the [`request::Response`] it

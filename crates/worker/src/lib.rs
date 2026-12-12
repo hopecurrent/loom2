@@ -1,6 +1,6 @@
 //! stoe-worker — the place on Cloudflare: one Durable Object.
 //!
-//! A sto on a Worker is one Durable Object (decision 0002). The host is
+//! A stoe on a Worker is one Durable Object (decision 0002). The host is
 //! `stoe-host`'s, written once (decision 0035); this crate is the adapter
 //! that carries out what it says, and decides nothing. It listens with the
 //! object's fetch handler, keeps in the object's SQLite, runs each command

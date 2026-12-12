@@ -1,17 +1,17 @@
-# What Stoe learns from Kubernetes and Step Functions
+# What stoe learns from Kubernetes and Step Functions
 
 Date: 2026-12-10. Notes from one session with the owner. What the owner
 decided is in decisions 0022 and 0023; this file holds the reasoning
 around them, and a proposal for the plan at the end. The proposal is not
-the plan: `roadmap/sto.md` is.
+the plan: `roadmap/stoe.md` is.
 
 What is said here of Kubernetes and of AWS Step Functions is from memory,
 not from a fresh read of their documents. Check a detail before building
 on it.
 
-## What Stoe is
+## What stoe is
 
-A weave says where a record may go next. A sto holds records and obeys
+A weave says where a record may go next. A stoe holds records and obeys
 the weave. It decides nothing itself: the agents, the scripts and the
 people are the clever parts.
 
@@ -26,7 +26,7 @@ Two things happen as a record moves, and both do work:
 **Waiting is a place.** Most real work waits on the outside world: a
 person, a build, a reply. The owner: "it's such an important place. means
 we're just waiting on the outside world, which is often the happy place."
-Stoe lets a record sit in a state for as long as it takes, and answers
+stoe lets a record sit in a state for as long as it takes, and answers
 "what is waiting here" at `GET /held`. Step Functions has no such view.
 
 ## Against Kubernetes
@@ -47,8 +47,8 @@ Stoe lets a record sit in a state for as long as it takes, and answers
 - A version on every file.
 - A reply that says the process is running and what it is.
 - What the system knows of a thing kept apart from what the sender wrote.
-  Kubernetes calls the halves `spec` and `status`. In Stoe the split is
-  only for Stoe's own facts; a command may still change the record.
+  Kubernetes calls the halves `spec` and `status`. In stoe the split is
+  only for stoe's own facts; a command may still change the record.
 
 **Different, and put off**
 
@@ -57,7 +57,7 @@ Stoe lets a record sit in a state for as long as it takes, and answers
 
 **Different on purpose**
 
-- Kubernetes pushes the world toward a wished-for state, for ever. Stoe
+- Kubernetes pushes the world toward a wished-for state, for ever. stoe
   moves a record once for each outcome and stops.
 
 ## Against Step Functions
@@ -78,13 +78,13 @@ state, named states, and each state says where to go next.
 Not taken: its rules for which part of the data a state sees, and
 branches that run side by side.
 
-Where Stoe differs: a record may wait in a state for as long as it takes,
+Where stoe differs: a record may wait in a state for as long as it takes,
 may be posted straight into any state, and may be listed by where it is.
-Stoe runs on a laptop with nothing else installed.
+stoe runs on a laptop with nothing else installed.
 
-## What people hate, and what Stoe does about each
+## What people hate, and what stoe does about each
 
-| what people hate | where it comes from | what Stoe does |
+| what people hate | where it comes from | what stoe does |
 |---|---|---|
 | A typo is accepted and does nothing | Kubernetes long ignored a field it did not know | An unknown word in a weave is a read error that says what to write. The owner: "this seems good to try and prevent." Keep it so for every new word, and for a threading |
 | "OK" that is not OK | Applying a file only records a wish. Something else acts on it later, so the command says "created" while the thing it made cannot start | See below |
@@ -93,7 +93,7 @@ Stoe runs on a laptop with nothing else installed.
 | Too much to learn before the first thing runs | Many ideas, all needed at once | A weave of three states runs with one command |
 | Rules for which data a state sees | Step Functions has four settings that overlap | A command is handed the whole record |
 | It cannot be run on a laptop | Step Functions is a service | The laptop host is the one the tests run |
-| A small limit on the size of the data | A service's limit | Say Stoe's limits where they are met. Not checked today |
+| A small limit on the size of the data | A service's limit | Say stoe's limits where they are met. Not checked today |
 | Files that worked are broken by an upgrade | Old versions are retired | The version in a weave: an old weave is read as its version says, or refused in words |
 | Granting each part leave to reach the others | A cloud of many services | One process, one port. Who may post is not built |
 
@@ -105,11 +105,11 @@ found not to start: the program it names does not exist, or cannot be
 fetched. The person who made the mistake has moved on, and nothing tells
 them.
 
-In Stoe the same disease would look like this, and each has a cure:
+In stoe the same disease would look like this, and each has a cure:
 
 - **A weave names a command that is not there.** If that is found only
   when a record reaches the state, it is the Kubernetes mistake. The cure:
-  a sto refuses to start when a command its weave names cannot be found.
+  a stoe refuses to start when a command its weave names cannot be found.
   Whether the hosts do this today was not checked.
 - **A way out goes to a state the weave does not have.** Refused when the
   weave is read.
@@ -131,7 +131,7 @@ failing is not the fault. The fault is in how it is reported:
   or in an event that is deleted after an hour.
 - Trying again by itself hides the first failure under the later ones.
 
-What Stoe does:
+What stoe does:
 
 - Every command's exit status and what it wrote to stderr stay with the
   record, in order, for as long as the record lives: its whole log
@@ -143,12 +143,12 @@ What Stoe does:
 
 ## Events, adapters and watching
 
-Stoe moves the records, so Stoe knows when one moves, and people want to
+stoe moves the records, so stoe knows when one moves, and people want to
 know. The owner: "events first, I agree. but - no list. adapters."
 
-- A sto says what happens as events: a record was posted, a record
+- A stoe says what happens as events: a record was posted, a record
   moved, a command started, a command ended, a record was refused.
-- Stoe keeps no list of events and serves none. An adapter takes them and
+- stoe keeps no list of events and serves none. An adapter takes them and
   does what it likes: the simplest is a script that appends each to a
   file. The first real one writes to ClickHouse.
 - An adapter may ask for only some kinds of event.
@@ -163,7 +163,7 @@ both hosts.
 **Watching.** It is not discouraged: Kubernetes is built on it. The lesson
 from there is that a watch is a quicker way to hear news and never the
 only way, because a connection drops and the watcher must ask what it
-missed. With no list in Stoe, the place to ask is wherever an adapter put
+missed. With no list in stoe, the place to ask is wherever an adapter put
 the events. A Claude Code session cannot hold a connection open between
 turns, so it would read that place too.
 
@@ -176,14 +176,14 @@ Not taken:
   and secrets differ in each.
 - A weave may come from someone else. It should not say which programs
   run on your machine.
-- A sto is already handed one file, the threading, and it names the
+- A stoe is already handed one file, the threading, and it names the
   weave.
 
 ## Health
 
 The owner: "minimal though. process is running. possibly version,
 capabilities? … probably that I just deployed what I thought I did". One
-sto runs one weave. The reply says: running; which build of Stoe; the
+stoe runs one weave. The reply says: running; which build of stoe; the
 weave's name and a fingerprint of its file. No capabilities until
 something needs them.
 
@@ -210,7 +210,7 @@ would be worth doing. Sizes are guesses.
 | C | A weave says its weavecode version; the store says its format; an old one is refused in words | S |
 | D | The health reply | XS |
 | E | The laptop host saves a record and its post's ID in one write, so a crash between them cannot place a record twice | XS |
-| F | A sto refuses to start when a command its weave names cannot be found | XS |
+| F | A stoe refuses to start when a command its weave names cannot be found | XS |
 | G | The Worker is run on a laptop, and what breaks is fixed | M |
 | H | One script deploys; a button on GitHub runs it. Needs the owner's word to add a file under `.github/` | S |
 
@@ -220,17 +220,17 @@ will be looked for.
 
 | item | what | size |
 |---|---|---|
-| U.1 | A sto refuses to start when a command its weave names cannot be found. Check first what the hosts do today | XS |
+| U.1 | A stoe refuses to start when a command its weave names cannot be found. Check first what the hosts do today | XS |
 | U.2 | An unknown word in a threading is a read error that says what to write, as in a weave. Check first what is done today | XS |
-| U.3 | `sto check`: read a weave and its threading and say everything wrong with them, without starting. For a person, a script, or an agent that wrote the weave | S |
+| U.3 | `stoe check`: read a weave and its threading and say everything wrong with them, without starting. For a person, a script, or an agent that wrote the weave | S |
 | U.4 | A record keeps its log: every command's exit status and stderr, in order (decision 0024). After I | M |
-| U.5 | Stoe's limits are written down and said in words where they are met: the size of a record, of a log, of a post | S |
+| U.5 | stoe's limits are written down and said in words where they are met: the size of a record, of a log, of a post | S |
 
 **Later**
 
 | item | what | size |
 |---|---|---|
-| I | Stoe's facts sit beside the record: its ID, state, when it arrived, its log, the tries. U.4 needs it, so it may come sooner | M |
+| I | stoe's facts sit beside the record: its ID, state, when it arrived, its log, the tries. U.4 needs it, so it may come sooner | M |
 | J | `retry` in weavecode. After I, which keeps the count | S |
 | K | A weave may carry a comment | XS |
 | L | Watching, and labels | not sized |

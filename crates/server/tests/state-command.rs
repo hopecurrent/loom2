@@ -4,9 +4,9 @@
 //! A line is run with `sh -c`, and a list as the program and each
 //! argument, with no shell; either is handed what it is given on its standard
 //! input, for no longer than its limit, and how it ended is read as a way
-//! out reads it: status 0 passed, any other end failed. A sto whose start
+//! out reads it: status 0 passed, any other end failed. A stoe whose start
 //! has a command is served, and its host runs the command for each record
-//! placed there and tells `step` how command N ended. The sto's parts are
+//! placed there and tells `step` how command N ended. The stoe's parts are
 //! built by hand, so that each test says only its command.
 
 mod support;
@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use stoe_core::{Exited, Transition};
-use stoe_engine::construct::StoParts;
+use stoe_engine::construct::StoeParts;
 use stoe_engine::define::Weave;
 use stoe_engine::{Command, Engine, Held, Line, MemoryStore, Stepped, Store, Verb};
 use stoe_host::AsItStands;
@@ -28,7 +28,7 @@ use stoe_host::keep::{self, Keep, Work};
 use stoe_host::threading::Adapter;
 use stoe_server::command::{Leaf, Leaves, run_line, run_list};
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::sto::{self, HostConfig, RunningSto};
+use stoe_server::stoe::{self, HostConfig, RunningStoe};
 use support::Failing;
 
 type Failure = Box<dyn Error + Send + Sync>;
@@ -44,8 +44,8 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// A change is placed in `checking`, the start, whose command is `line`
 /// run with `run`: it goes to `landing` when the command passed and to
 /// `queued` when it failed.
-fn parts(line: Line) -> Result<StoParts<Value>, Failure> {
-    let mut parts: StoParts<Value> = Weave::new()
+fn parts(line: Line) -> Result<StoeParts<Value>, Failure> {
+    let mut parts: StoeParts<Value> = Weave::new()
         .start("checking")
         .state("checking")
         .state("landing")
@@ -74,7 +74,7 @@ fn after(exited: Exited, to: &str) -> Transition<Value> {
     }
 }
 
-/// The sto [`parts`] makes for `line`, kept in `store`, on a random
+/// The stoe [`parts`] makes for `line`, kept in `store`, on a random
 /// localhost port, its host given `leaves` and `leaves/` looked for in
 /// `folder`.
 async fn serve<S>(
@@ -82,7 +82,7 @@ async fn serve<S>(
     store: S,
     leaves: Leaves,
     folder: &Path,
-) -> Result<RunningSto, Failure>
+) -> Result<RunningStoe, Failure>
 where
     S: Keep<Value> + Send + 'static,
 {
@@ -99,17 +99,17 @@ where
     serve_as(line, store, config).await
 }
 
-/// The sto [`parts`] makes for `line`, kept in `store`, on a random
+/// The stoe [`parts`] makes for `line`, kept in `store`, on a random
 /// localhost port, its host told `config`.
 async fn serve_as<S>(
     line: impl Into<Line>,
     store: S,
     config: HostConfig,
-) -> Result<RunningSto, Failure>
+) -> Result<RunningStoe, Failure>
 where
     S: Keep<Value> + Send + 'static,
 {
-    Ok(sto::start_at(("127.0.0.1", 0), parts(line.into())?, store, config).await?)
+    Ok(stoe::start_at(("127.0.0.1", 0), parts(line.into())?, store, config).await?)
 }
 
 /// A folder in the temporary directory, of its own in this process,
@@ -170,7 +170,7 @@ async fn post(client: &reqwest::Client, base: &str, change: &Value) -> TestResul
     Ok(())
 }
 
-/// The state of each change the sto at `base` holds, by its ID.
+/// The state of each change the stoe at `base` holds, by its ID.
 async fn states(client: &reqwest::Client, base: &str) -> Result<Vec<(String, String)>, Failure> {
     let held: Vec<AsItStands> = client
         .get(format!("{base}{HELD_PATH}"))
@@ -199,7 +199,7 @@ where
     Err("it never came to pass".into())
 }
 
-/// Post one change to a sto whose start runs `line`, with `leaves` and
+/// Post one change to a stoe whose start runs `line`, with `leaves` and
 /// the leaves folder in `scratch`, and wait for it to leave `checking`:
 /// the state it went to.
 async fn moved(
@@ -207,16 +207,16 @@ async fn moved(
     leaves: Leaves,
     scratch: &Scratch,
 ) -> Result<String, Failure> {
-    let sto = serve(line, MemoryStore::new(), leaves, &scratch.0).await?;
+    let stoe = serve(line, MemoryStore::new(), leaves, &scratch.0).await?;
     let client = reqwest::Client::new();
-    let base = sto.base_url().to_string();
+    let base = stoe.base_url().to_string();
     post(&client, &base, &change("c-1")).await?;
     let held = wait_until(
         || states(&client, &base),
         |held| held.len() == 1 && held[0].1 != "checking",
     )
     .await?;
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(held[0].1.clone())
 }
 
@@ -250,9 +250,9 @@ async fn stoe_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> Test
         folder: Some(scratch.0.clone()),
         ..HostConfig::default()
     };
-    let sto = sto::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), config).await?;
+    let stoe = stoe::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), config).await?;
     let client = reqwest::Client::new();
-    let base = sto.base_url().to_string();
+    let base = stoe.base_url().to_string();
 
     post(&client, &base, &change("c-1")).await?;
     wait_until(|| states(&client, &base), Vec::is_empty).await?;
@@ -263,7 +263,7 @@ async fn stoe_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> Test
     assert!(states(&client, &base).await?.is_empty());
     let other = sent(&client, &base, &change("c-2")).send().await?;
     assert_eq!(other.json::<Value>().await?, json!({ "id": "2" }));
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(())
 }
 
@@ -448,7 +448,7 @@ async fn stoe_host_same_command_started_twice_runs_once() -> TestResult {
         scratch.at("ran").display(),
         gate.display()
     );
-    let sto = serve(
+    let stoe = serve(
         line,
         OneNumber(MemoryStore::new()),
         Leaves::none(),
@@ -456,7 +456,7 @@ async fn stoe_host_same_command_started_twice_runs_once() -> TestResult {
     )
     .await?;
     let client = reqwest::Client::new();
-    let base = sto.base_url().to_string();
+    let base = stoe.base_url().to_string();
 
     // Both are placed while the first command waits at its gate.
     post(&client, &base, &change("c-1")).await?;
@@ -472,7 +472,7 @@ async fn stoe_host_same_command_started_twice_runs_once() -> TestResult {
     assert_eq!(ran.lines().count(), 1, "{ran}");
     let checking = held.iter().filter(|(_, state)| state == "checking").count();
     assert_eq!(checking, 1, "{held:?}");
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(())
 }
 
@@ -488,9 +488,9 @@ async fn decision_0035_an_ending_the_store_could_not_keep_is_said_again() -> Tes
     // The post is the store's first write, and the command's ending its
     // second, which fails.
     let store = Failing::writes(&[2]);
-    let sto = serve(line, store, Leaves::none(), &scratch.0).await?;
+    let stoe = serve(line, store, Leaves::none(), &scratch.0).await?;
     let client = reqwest::Client::new();
-    let base = sto.base_url().to_string();
+    let base = stoe.base_url().to_string();
 
     let began = Instant::now();
     post(&client, &base, &change("c-1")).await?;
@@ -507,7 +507,7 @@ async fn decision_0035_an_ending_the_store_could_not_keep_is_said_again() -> Tes
     );
     let ran = scratch.read("ran").unwrap_or_default();
     assert_eq!(ran.lines().count(), 1, "{ran}");
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(())
 }
 
@@ -526,9 +526,9 @@ async fn decision_0035_a_post_refused_when_its_write_fails_is_said_refused() -> 
         adapters: vec![written.settle(|_| None)?],
         ..HostConfig::default()
     };
-    let sto = serve_as("true", Failing::writes(&[1]), config).await?;
+    let stoe = serve_as("true", Failing::writes(&[1]), config).await?;
     let client = reqwest::Client::new();
-    let base = sto.base_url().to_string();
+    let base = stoe.base_url().to_string();
 
     let posted = client
         .post(format!("{base}{RECORDS_PATH}?state=nowhere"))
@@ -550,29 +550,29 @@ async fn decision_0035_a_post_refused_when_its_write_fails_is_said_refused() -> 
     assert_eq!(event["subject"], "c-1");
     assert_eq!(
         event["data"]["message"],
-        "\"nowhere\" is not a state the sto has"
+        "\"nowhere\" is not a state the stoe has"
     );
     assert!(states(&client, &base).await?.is_empty());
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(())
 }
 
-/// **`STOE-host`.** A command still running when the sto stops is
+/// **`STOE-host`.** A command still running when the stoe stops is
 /// killed: stopping waits for no command, and `step` is told nothing of
 /// it, so the record stays where it was.
 #[tokio::test]
-async fn stoe_host_command_running_when_the_sto_stops_is_killed() -> TestResult {
+async fn stoe_host_command_running_when_the_stoe_stops_is_killed() -> TestResult {
     let scratch = Scratch::new("stop")?;
     let line = format!("echo > '{}'; sleep 600", scratch.at("began").display());
-    let sto = serve(line, MemoryStore::new(), Leaves::none(), &scratch.0).await?;
+    let stoe = serve(line, MemoryStore::new(), Leaves::none(), &scratch.0).await?;
     let client = reqwest::Client::new();
-    let base = sto.base_url().to_string();
+    let base = stoe.base_url().to_string();
 
     post(&client, &base, &change("c-1")).await?;
     wait_until(|| async { Ok(scratch.read("began")) }, Option::is_some).await?;
     let held = states(&client, &base).await?;
     assert_eq!(held, [("1".to_string(), "checking".to_string())]);
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(())
 }
 

@@ -1,37 +1,37 @@
-//! Construction — a sto that cannot be one is not built.
+//! Construction — a stoe that cannot be one is not built.
 //!
-//! **`STOE-construct`.** A sto MUST NOT start when its table, manifest, or
+//! **`STOE-construct`.** A stoe MUST NOT start when its table, manifest, or
 //! effect set is internally inconsistent. It MUST report every inconsistency.
 //!
 //! Each way a weave can be wrong is one [`ConstructionError`] variant,
 //! carrying what made it wrong. Every one is
-//! [`FailureKind::Construction`]: there is no sto to carry on with.
+//! [`FailureKind::Construction`]: there is no stoe to carry on with.
 //!
 //! Everything here is pure: no network, no filesystem, no clock.
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
-use stoe_core::{Exited, StoManifest, Transition};
+use stoe_core::{Exited, StoeManifest, Transition};
 
 use crate::carry::Carry;
 use crate::failure::FailureKind;
 use crate::record::Defined;
 
-/// Everything a sto is built from, as plain data.
+/// Everything a stoe is built from, as plain data.
 ///
-/// Nothing here is checked: any value can be written down. [`Sto::new`] is
-/// what decides whether the parts make a sto.
-pub struct StoParts<R, P = ()> {
-    /// The sto's public declaration. It is an input, checked against the
+/// Nothing here is checked: any value can be written down. [`Stoe::new`] is
+/// what decides whether the parts make a stoe.
+pub struct StoeParts<R, P = ()> {
+    /// The stoe's public declaration. It is an input, checked against the
     /// rest; construction does not derive it.
-    pub manifest: StoManifest,
-    /// The transitions the sto allows, in order; first match wins.
+    pub manifest: StoeManifest,
+    /// The transitions the stoe allows, in order; first match wins.
     pub table: Vec<Transition<R, P>>,
     /// **`STOE-start`.** The start: the state a record that comes in is
     /// placed in when nothing places it elsewhere (decision 0018, point 2).
     pub start: String,
-    /// Every state the sto has, each once: the start, each state the
+    /// Every state the stoe has, each once: the start, each state the
     /// weave opens, and each state a way out goes to.
     pub states: Vec<String>,
     /// Each timeout of the table: a state, and how long a record is in it
@@ -40,11 +40,11 @@ pub struct StoParts<R, P = ()> {
     pub timeouts: Vec<Timeout>,
     /// Each state's command, at most one for a state (`STOE-verb`).
     pub commands: Vec<Command>,
-    /// What the sto's events carry of a record (decision 0039).
+    /// What the stoe's events carry of a record (decision 0039).
     pub carry: Carry,
 }
 
-impl<R, P> StoParts<R, P> {
+impl<R, P> StoeParts<R, P> {
     /// What a step reads of these parts.
     #[must_use]
     pub fn defined(&self) -> Defined<'_, R, P> {
@@ -166,12 +166,12 @@ pub struct Timeout {
     pub after: u64,
 }
 
-/// A sto whose parts have been checked against each other.
+/// A stoe whose parts have been checked against each other.
 ///
-/// Every field is private and [`Sto::new`] is the only way to obtain one, so
-/// a `Sto` that exists has passed every check.
-pub struct Sto<R, P = ()> {
-    manifest: StoManifest,
+/// Every field is private and [`Stoe::new`] is the only way to obtain one, so
+/// a `Stoe` that exists has passed every check.
+pub struct Stoe<R, P = ()> {
+    manifest: StoeManifest,
     table: Vec<Transition<R, P>>,
     start: String,
     states: Vec<String>,
@@ -180,8 +180,8 @@ pub struct Sto<R, P = ()> {
     carry: Carry,
 }
 
-impl<R, P> Sto<R, P> {
-    /// Build a sto from its parts, or say every reason it cannot be built.
+impl<R, P> Stoe<R, P> {
+    /// Build a stoe from its parts, or say every reason it cannot be built.
     ///
     /// **`STOE-construct`.** Every fault is reported, not only the first:
     /// table faults in row order, then each state given more than one
@@ -198,8 +198,8 @@ impl<R, P> Sto<R, P> {
     /// # Errors
     ///
     /// One [`ConstructionError`] for each fault found, in the order above.
-    pub fn new(parts: StoParts<R, P>) -> Result<Self, Vec<ConstructionError>> {
-        let StoParts {
+    pub fn new(parts: StoeParts<R, P>) -> Result<Self, Vec<ConstructionError>> {
+        let StoeParts {
             manifest,
             table,
             start,
@@ -226,13 +226,13 @@ impl<R, P> Sto<R, P> {
         })
     }
 
-    /// The sto's public declaration.
+    /// The stoe's public declaration.
     #[must_use]
-    pub fn manifest(&self) -> &StoManifest {
+    pub fn manifest(&self) -> &StoeManifest {
         &self.manifest
     }
 
-    /// The transitions the sto allows, in order.
+    /// The transitions the stoe allows, in order.
     #[must_use]
     pub fn table(&self) -> &[Transition<R, P>] {
         &self.table
@@ -245,7 +245,7 @@ impl<R, P> Sto<R, P> {
         &self.start
     }
 
-    /// Every state the sto has, as its parts give them.
+    /// Every state the stoe has, as its parts give them.
     #[must_use]
     pub fn states(&self) -> &[String] {
         &self.states
@@ -270,14 +270,14 @@ impl<R, P> Sto<R, P> {
         self.commands.iter().find(|command| command.state == state)
     }
 
-    /// What the sto's events carry of a record, as its weave says
+    /// What the stoe's events carry of a record, as its weave says
     /// (decision 0039).
     #[must_use]
     pub fn carry(&self) -> &Carry {
         &self.carry
     }
 
-    /// What a step reads of this sto.
+    /// What a step reads of this stoe.
     #[must_use]
     pub fn defined(&self) -> Defined<'_, R, P> {
         Defined::new(&self.table)
@@ -289,7 +289,7 @@ impl<R, P> Sto<R, P> {
 }
 
 /// **`STOE-construct`.** Every fault of the table and the commands, in the
-/// order [`Sto::new`] documents: the table's, then the commands', then each
+/// order [`Stoe::new`] documents: the table's, then the commands', then each
 /// way out beside a command. Everything but the manifest, whose address is
 /// the caller's: [`Weave::parts`](crate::define::Weave::parts)
 /// runs this too, so a weave with faults of its own says these as well.
@@ -455,7 +455,7 @@ fn check_beside_commands<R, P>(
 }
 
 /// Add the manifest's own faults to `errors`: its name, then its endpoint.
-fn check_manifest(manifest: &StoManifest, errors: &mut Vec<ConstructionError>) {
+fn check_manifest(manifest: &StoeManifest, errors: &mut Vec<ConstructionError>) {
     let name = &manifest.name;
     let named = !name.is_empty()
         && name
@@ -478,7 +478,7 @@ fn is_http(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }
 
-/// One reason a sto cannot be built.
+/// One reason a stoe cannot be built.
 ///
 /// A row is named by its index in the table, counted from zero, so a reason
 /// points at the row that has to change.
@@ -526,7 +526,7 @@ pub enum ConstructionError {
         /// The state the way out goes to.
         to: String,
     },
-    /// **`STOE-start`.** The start is a state the sto does not have: the
+    /// **`STOE-start`.** The start is a state the stoe does not have: the
     /// weave never opens it and no way out leads to it.
     UnknownStart {
         /// The start, as the weave gives it.
@@ -607,7 +607,7 @@ impl fmt::Display for ConstructionError {
                 "state {state:?}: the way out to {to:?} can never be taken, it is written after a way out with no condition"
             ),
             Self::UnknownStart { state } => {
-                write!(f, "the start {state:?} is not a state the sto has")
+                write!(f, "the start {state:?} is not a state the stoe has")
             }
             Self::TwoCommands { state } => write!(
                 f,

@@ -1,4 +1,4 @@
-//! `sto check --host <threading>`, run as a process (decision 0026, point
+//! `stoe check --host <threading>`, run as a process (decision 0026, point
 //! 2; plan item 24.3).
 //!
 //! Given a threading, `check` checks the weave the threading names, and
@@ -69,9 +69,9 @@ impl Folder {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
     }
 
-    /// `sto <args>`, run in this folder.
-    fn sto(&self, args: &[&str]) -> std::io::Result<Output> {
-        Command::new(env!("CARGO_BIN_EXE_sto"))
+    /// `stoe <args>`, run in this folder.
+    fn stoe(&self, args: &[&str]) -> std::io::Result<Output> {
+        Command::new(env!("CARGO_BIN_EXE_stoe"))
             .args(args)
             .current_dir(&self.0)
             .output()
@@ -103,7 +103,7 @@ fn check_0026_says_each_command_it_cannot_find_at_its_key() -> TestResult {
     folder.write("weaves/weave.json", WEAVE)?;
     folder.write("threading.json", r#"{ "weave": "weaves/weave.json" }"#)?;
 
-    let output = folder.sto(&["check", "--host", "threading.json"])?;
+    let output = folder.stoe(&["check", "--host", "threading.json"])?;
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
@@ -125,7 +125,7 @@ fn check_0026_finds_the_weave_beside_the_threading_from_another_folder() -> Test
     folder.write("wdl/weave.json", WEAVE)?;
     folder.write("wdl/threading.json", r#"{ "weave": "weave.json" }"#)?;
 
-    let output = folder.sto(&["check", "--host", "wdl/threading.json"])?;
+    let output = folder.stoe(&["check", "--host", "wdl/threading.json"])?;
 
     assert_eq!(
         text(&output.stdout),
@@ -153,7 +153,7 @@ fn check_0026_says_why_a_command_found_cannot_run() -> TestResult {
         r#"{ "weave": "weaves/weave.json", "leaves": { "check": { "command": "nowhere --at-all" } } }"#,
     )?;
 
-    let output = folder.sto(&["check", "--host", "threading.json"])?;
+    let output = folder.stoe(&["check", "--host", "threading.json"])?;
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
@@ -165,7 +165,7 @@ fn check_0026_says_why_a_command_found_cannot_run() -> TestResult {
     folder.script("weaves/leaves/work")?;
     std::fs::remove_dir(folder.path().join("bin/ask"))?;
     folder.script("bin/ask")?;
-    let output = folder.sto(&["check", "--host", "threading.json"])?;
+    let output = folder.stoe(&["check", "--host", "threading.json"])?;
 
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(text(&output.stdout), "");
@@ -185,8 +185,8 @@ fn check_0026_says_what_the_host_refuses_to_start_with() -> TestResult {
         r#"{ "weave": "weaves/weave.json", "port": 0 }"#,
     )?;
 
-    let checked = folder.sto(&["check", "--host", "threading.json"])?;
-    let started = folder.sto(&["--host", "threading.json"])?;
+    let checked = folder.stoe(&["check", "--host", "threading.json"])?;
+    let started = folder.stoe(&["--host", "threading.json"])?;
 
     let said = "state \"checking\": command \"check\": weaves/leaves/check: there is no such file";
     assert_eq!(
@@ -210,8 +210,8 @@ fn check_0026_checks_the_weave_the_threading_names() -> TestResult {
     )?;
     folder.write("threading.json", r#"{ "weave": "weave.json" }"#)?;
 
-    let threaded = folder.sto(&["check", "--host", "threading.json"])?;
-    let alone = folder.sto(&["check", "weave.json"])?;
+    let threaded = folder.stoe(&["check", "--host", "threading.json"])?;
+    let alone = folder.stoe(&["check", "weave.json"])?;
 
     assert_eq!(threaded.status.code(), Some(1));
     assert!(text(&threaded.stdout).starts_with("weave.json:1:21: "));
@@ -232,9 +232,9 @@ fn check_0026_a_faulty_threading_is_said_in_its_own_file() -> TestResult {
     folder.write("broken.json", "{\n  \"weave\": \"d.json\",\n}\n")?;
     folder.write("none.json", "{}\n")?;
 
-    let unknown = folder.sto(&["check", "--host", "unknown.json"])?;
-    let broken = folder.sto(&["check", "--host", "broken.json"])?;
-    let none = folder.sto(&["check", "--host", "none.json"])?;
+    let unknown = folder.stoe(&["check", "--host", "unknown.json"])?;
+    let broken = folder.stoe(&["check", "--host", "broken.json"])?;
+    let none = folder.stoe(&["check", "--host", "none.json"])?;
 
     assert_eq!(unknown.status.code(), Some(1));
     let said = text(&unknown.stdout);
@@ -260,15 +260,15 @@ fn check_0026_a_threading_or_weave_that_cannot_be_read_exits_2() -> TestResult {
     let folder = Folder::new("unread")?;
     folder.write("threading.json", r#"{ "weave": "no/such.json" }"#)?;
 
-    let no_threading = folder.sto(&["check", "--host", "nothing.json"])?;
-    let no_weave = folder.sto(&["check", "--host", "threading.json"])?;
+    let no_threading = folder.stoe(&["check", "--host", "nothing.json"])?;
+    let no_weave = folder.stoe(&["check", "--host", "threading.json"])?;
 
     assert_eq!(no_threading.status.code(), Some(2));
     assert_eq!(text(&no_threading.stdout), "");
-    assert!(text(&no_threading.stderr).starts_with("sto: nothing.json: "));
+    assert!(text(&no_threading.stderr).starts_with("stoe: nothing.json: "));
     assert_eq!(no_weave.status.code(), Some(2));
     assert_eq!(text(&no_weave.stdout), "");
-    assert!(text(&no_weave.stderr).starts_with("sto: no/such.json: "));
+    assert!(text(&no_weave.stderr).starts_with("stoe: no/such.json: "));
     Ok(())
 }
 
@@ -278,7 +278,7 @@ fn check_0026_a_threading_or_weave_that_cannot_be_read_exits_2() -> TestResult {
 fn check_0026_a_weave_and_a_threading_together_are_refused() -> TestResult {
     let folder = Folder::new("both")?;
 
-    let output = folder.sto(&["check", "weave.json", "--host", "threading.json"])?;
+    let output = folder.stoe(&["check", "weave.json", "--host", "threading.json"])?;
 
     assert_eq!(output.status.code(), Some(2));
     assert!(text(&output.stderr).contains("cannot be used with"));
@@ -298,9 +298,9 @@ fn check_0026_json_says_a_missing_command_as_a_fault() -> TestResult {
     folder.write("threading.json", r#"{ "weave": "weaves/weave.json" }"#)?;
     folder.write("none.json", "{}")?;
 
-    let missing = folder.sto(&["check", "--json", "--host", "threading.json"])?;
-    let none = folder.sto(&["check", "--json", "--host", "none.json"])?;
-    let unread = folder.sto(&["check", "--json", "--host", "nothing.json"])?;
+    let missing = folder.stoe(&["check", "--json", "--host", "threading.json"])?;
+    let none = folder.stoe(&["check", "--json", "--host", "none.json"])?;
+    let unread = folder.stoe(&["check", "--json", "--host", "nothing.json"])?;
 
     assert_eq!(missing.status.code(), Some(1));
     let said: serde_json::Value = serde_json::from_slice(&missing.stdout)?;

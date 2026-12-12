@@ -9,7 +9,7 @@
 //! [`ConstructionError`] building it returns, each placed at the key it is
 //! about.
 //!
-//! A weave names no sto and no address (decision 0020): those are the
+//! A weave names no stoe and no address (decision 0020): those are the
 //! host's. [`refused`] builds the weave under a name and an address that
 //! pass, so a fault it says is the weave's; the drawing asks it too.
 //!
@@ -30,16 +30,16 @@ use std::fmt;
 use serde::Serialize;
 use serde_json::error::Category;
 
-use stoe_engine::construct::{ConstructionError, Sto};
+use stoe_engine::construct::{ConstructionError, Stoe};
 use stoe_engine::define::Weave;
 
-/// The name a weave is built under: one [`Sto::new`] takes.
+/// The name a weave is built under: one [`Stoe::new`] takes.
 const NAME: &str = "weave";
 
-/// The address a weave is built at: one [`Sto::new`] takes.
+/// The address a weave is built at: one [`Stoe::new`] takes.
 const ADDRESS: &str = "http://127.0.0.1";
 
-/// One fault in a weave, and where in its text it is. As data (`sto
+/// One fault in a weave, and where in its text it is. As data (`stoe
 /// check --json`) it is `{"line", "column", "path", "code", "message"}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Fault {
@@ -185,10 +185,10 @@ pub fn check(text: &str) -> Vec<Fault> {
 }
 
 /// Every fault building `weave` finds, in the order the host finds them:
-/// what [`Weave::parts`] and [`Sto::new`] refuse it for. None when the
+/// what [`Weave::parts`] and [`Stoe::new`] refuse it for. None when the
 /// host would start it.
 ///
-/// A weave names no sto and no address (decision 0020), so it is built
+/// A weave names no stoe and no address (decision 0020), so it is built
 /// under a name and an address that pass, made up here and nowhere else,
 /// and every fault said is the weave's (decision 0034, point 4). [`check`]
 /// places each in the weave's text, and the drawing draws no weave that
@@ -198,7 +198,7 @@ pub fn refused(weave: &Weave) -> Vec<ConstructionError> {
     match weave.clone().parts::<serde_json::Value, ()>(NAME) {
         Ok(mut parts) => {
             parts.manifest.endpoint = ADDRESS.to_string();
-            Sto::new(parts).err().unwrap_or_default()
+            Stoe::new(parts).err().unwrap_or_default()
         }
         Err(errors) => errors,
     }
@@ -210,7 +210,7 @@ pub fn refused(weave: &Weave) -> Vec<ConstructionError> {
 ///
 /// One for each way out to a state the weave does not write under `state`,
 /// code `unwritten-state`, placed at its entry under `move` as [`check`]
-/// places a way out's fault: the sto makes such a state, with no way out,
+/// places a way out's fault: the stoe makes such a state, with no way out,
 /// so a record that takes the way out stays there.
 ///
 /// Then one for each state written under `state` that is not the start and
@@ -257,7 +257,7 @@ pub fn warnings(text: &str) -> Vec<Fault> {
                 path: pointer(&path),
                 code: "unwritten-state",
                 message: format!(
-                    "state \"{from}\": the way out to \"{to}\" goes to a state the weave does not write under \"state\"; the sto makes it a state with no way out"
+                    "state \"{from}\": the way out to \"{to}\" goes to a state the weave does not write under \"state\"; the stoe makes it a state with no way out"
                 ),
             }
         })

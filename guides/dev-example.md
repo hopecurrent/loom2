@@ -1,13 +1,13 @@
 # The dev example: work done by an agent
 
-[`examples/weaves/dev.sto.json`](../examples/weaves/dev.sto.json) takes a
+[`examples/weaves/dev.stoe.json`](../examples/weaves/dev.stoe.json) takes a
 piece of work, has an agent do it, and checks what came back. Its start,
 `queued`, takes `work`; `checking` runs `check`; a piece of work still in
 `queued` after thirty minutes is `abandoned`. From the root of the
 repository:
 
 ```bash
-STOE_AGENT='your-agent-command' cargo run --bin sto -- --host examples/dev.json
+STOE_AGENT='your-agent-command' cargo run --bin stoe -- --host examples/dev.json
 ```
 
 Then post a piece of work:
@@ -85,7 +85,7 @@ capability dropped, no new privileges, and a limit on memory, CPUs and
 processes. It is removed when it ends, and it ends when the script outside
 does, however that ends: the leaf's `limit` reaching it included.
 
-`scripts/work` reads these from the environment of the sto's host:
+`scripts/work` reads these from the environment of the stoe's host:
 
 | variable | what it says | when it is left out |
 |---|---|---|
@@ -107,7 +107,7 @@ pi -p --no-session --no-approve --model openrouter/deepseek/deepseek-v4.1-flash-
 ```
 
 pi reads its OpenRouter key from `OPENROUTER_API_KEY`, so with that set in
-the terminal the sto is started from, `cargo run --bin sto -- --host
+the terminal the stoe is started from, `cargo run --bin stoe -- --host
 examples/dev.json` is all it takes. That agent costs money: each piece of
 work is a request to a model you pay for.
 

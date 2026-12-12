@@ -1,16 +1,16 @@
-//! The store a sto's records live in, as the engine sees it.
+//! The store a stoe's records live in, as the engine sees it.
 //!
 //! **`STOE-step-record`.** The engine asks a store for four things: an ID
 //! to hold an arriving record under; a number for a command; the record a
 //! command's ending is about, found by that number; and the records whose
 //! wake time has passed.
-//! It never asks for every record, so a sto with a great many parked
+//! It never asks for every record, so a stoe with a great many parked
 //! records costs nothing to step. It saves each record it stepped with the
 //! time the record next needs looking at, and asks for the earliest wake
 //! time saved, which is what `step` returns. Nothing produced is kept
 //! (**`STOE-no-produce`**).
 //!
-//! Everything a sto knows is in its store (decision 0012): a host that
+//! Everything a stoe knows is in its store (decision 0012): a host that
 //! stops at any moment starts again from the store alone.
 //!
 //! [`MemoryStore`] is the store kept in memory. A host that needs its
@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::record::Held;
 
-/// What the engine needs of the place a sto's records are kept.
+/// What the engine needs of the place a stoe's records are kept.
 pub trait Store<R> {
     /// Why the store could not do what it was asked.
     type Error: std::error::Error;
@@ -39,7 +39,7 @@ pub trait Store<R> {
     fn id(&mut self) -> Result<String, Self::Error>;
 
     /// **`STOE-exit`.** A new number for a command: one this store has
-    /// never handed out before, also across a reopen. The sto hands it
+    /// never handed out before, also across a reopen. The stoe hands it
     /// out and reads it back; the host only passes it on.
     ///
     /// # Errors
@@ -99,7 +99,7 @@ struct Kept<R> {
     wake: Option<u64>,
 }
 
-/// A sto's records, kept in memory.
+/// A stoe's records, kept in memory.
 ///
 /// The whole store reads and writes as JSON, times of entry and wake times
 /// included, so a host that stores it gets back what it stored.
@@ -150,7 +150,7 @@ impl<R> MemoryStore<R> {
     }
 
     /// Hold `record` as it is, in `state`, which it entered at `since`, in
-    /// Unix milliseconds: a record the sto starts with,
+    /// Unix milliseconds: a record the stoe starts with,
     /// which did not arrive and so was not placed. It is due at once, so the
     /// first step looks at it. Replies with the ID the store handed out for
     /// it, as [`Store::id`] does.

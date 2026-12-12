@@ -1,8 +1,8 @@
 //! The contract every place passes, run against the laptop's adapter
 //! (decision 0035, point 5).
 //!
-//! **`STOE-host`.** The place here is the laptop as `sto` runs it: a sto
-//! started on a free local port ([`sto::start_at`]), asked over real HTTP,
+//! **`STOE-host`.** The place here is the laptop as `stoe` runs it: a stoe
+//! started on a free local port ([`stoe::start_at`]), asked over real HTTP,
 //! with real time and real processes. Each leaf of the contract's
 //! threading is run with `sh -c`, as it is written, after a line that says
 //! what it was handed; the program that is not there is run as a list, and
@@ -25,7 +25,7 @@ use stoe_host::host::reasons;
 use stoe_host::serve::WeaveId;
 use stoe_host::threading::{Adapter, Token};
 use stoe_server::command::{Leaf, Leaves};
-use stoe_server::sto::{self, HostConfig, RunningSto};
+use stoe_server::stoe::{self, HostConfig, RunningStoe};
 
 use contract::{Asked, Breaker, Case, Flaky, Place, Sent};
 
@@ -77,9 +77,9 @@ impl Drop for Scratch {
     }
 }
 
-/// The laptop serving the contract's sto, and where it writes.
+/// The laptop serving the contract's stoe, and where it writes.
 struct Laptop {
-    sto: RunningSto,
+    stoe: RunningStoe,
     client: reqwest::Client,
     breaker: Breaker,
     scratch: Scratch,
@@ -119,9 +119,9 @@ impl Laptop {
             .map_err(reasons)?;
         let breaker = Breaker::default();
         let store = Flaky::new(breaker.clone());
-        let sto = sto::start_at(("127.0.0.1", 0), parts, store, config).await?;
+        let stoe = stoe::start_at(("127.0.0.1", 0), parts, store, config).await?;
         Ok(Self {
-            sto,
+            stoe,
             client: reqwest::Client::new(),
             breaker,
             scratch,
@@ -153,7 +153,7 @@ impl Place for Laptop {
     async fn send(&mut self, asked: &Asked) -> Result<Sent, String> {
         let method = reqwest::Method::from_bytes(asked.method.as_bytes())
             .map_err(|error| error.to_string())?;
-        let url = format!("{}{}", self.sto.base_url(), asked.target);
+        let url = format!("{}{}", self.stoe.base_url(), asked.target);
         let mut request = self.client.request(method, url);
         if let Some(content_type) = asked.content_type {
             request = request.header(reqwest::header::CONTENT_TYPE, content_type);
@@ -237,7 +237,7 @@ async fn check(name: &str) -> TestResult {
     let case = contract::case(name)?;
     let mut place = Laptop::open(&case).await?;
     let ran = contract::run(&mut place, &case).await;
-    place.sto.shutdown().await;
+    place.stoe.shutdown().await;
     ran?;
     Ok(())
 }

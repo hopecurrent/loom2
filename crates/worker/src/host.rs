@@ -43,13 +43,13 @@ use crate::store::SqlStore;
 /// What a host is told when it starts. All of it is data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
-    /// The sto's weave, as its JSON document.
+    /// The stoe's weave, as its JSON document.
     pub weave: String,
-    /// The sto's name, which its manifest carries. A weave has no
-    /// name (decision 0020): [`Config::read`] names the sto after its
+    /// The stoe's name, which its manifest carries. A weave has no
+    /// name (decision 0020): [`Config::read`] names the stoe after its
     /// endpoint ([`name_of`]).
     pub name: String,
-    /// The address the sto is reached at, with no trailing slash.
+    /// The address the stoe is reached at, with no trailing slash.
     pub endpoint: String,
     /// The leaf for each name a state's command line may be: the command
     /// it names, and its limit.
@@ -87,11 +87,11 @@ impl Config {
 
     /// What a Worker's variables say.
     ///
-    /// `weave` is the sto's weave, as its JSON document: the
+    /// `weave` is the stoe's weave, as its JSON document: the
     /// Worker knows no weave by name, and is handed the one it serves
     /// as data. It is read when the host starts ([`Host::start`]).
     /// `endpoint` is the address the Worker is reached at. A posted record
-    /// is placed at the start, or in the state its sender names. The sto
+    /// is placed at the start, or in the state its sender names. The stoe
     /// is named after `endpoint` ([`name_of`]).
     #[must_use]
     pub fn read(weave: &str, endpoint: &str) -> Self {
@@ -107,7 +107,7 @@ impl Config {
     }
 
     /// What a threading says, for a Worker reached at `endpoint` that
-    /// serves `weave`, the sto's weave as its JSON document: the
+    /// serves `weave`, the stoe's weave as its JSON document: the
     /// same threading a native host is started with (`--host`), and
     /// every key of it.
     ///
@@ -167,11 +167,11 @@ impl Config {
     }
 }
 
-/// The name of the sto a Worker reached at `endpoint` serves: the first
+/// The name of the stoe a Worker reached at `endpoint` serves: the first
 /// label of the endpoint's host. A Worker reached at workers.dev is reached
 /// at the name its configuration gives it, so the Worker configured as
 /// `stoe-dev` and reached at `https://stoe-dev.example.workers.dev` serves
-/// the sto `stoe-dev`.
+/// the stoe `stoe-dev`.
 #[must_use]
 pub fn name_of(endpoint: &str) -> String {
     let endpoint = endpoint.trim();
@@ -189,11 +189,11 @@ pub fn name_of(endpoint: &str) -> String {
 pub enum Alarm {
     /// Set it to this time, in Unix milliseconds.
     At(u64),
-    /// Leave none set: the sto is idle.
+    /// Leave none set: the stoe is idle.
     None,
 }
 
-/// A sto, hosted on a Worker: the shared host over a store in SQLite, and
+/// A stoe, hosted on a Worker: the shared host over a store in SQLite, and
 /// what the Worker makes of what it says.
 ///
 /// What the Worker takes from the host as the host says it, it reaches
@@ -213,10 +213,10 @@ pub struct Host<Q: Sql> {
 }
 
 impl<Q: Sql> Host<Q> {
-    /// The host for the sto `config` describes, keeping its records in
+    /// The host for the stoe `config` describes, keeping its records in
     /// `sql`.
     ///
-    /// The manifest's `id` is the sto's name and the address, and its
+    /// The manifest's `id` is the stoe's name and the address, and its
     /// `endpoint` the address.
     ///
     /// A database that already holds records is carried on with.
@@ -224,13 +224,13 @@ impl<Q: Sql> Host<Q> {
     /// # Errors
     ///
     /// Every reason the host cannot start: the weave is not one, it
-    /// does not make a sto, or the store's tables could not be made.
+    /// does not make a stoe, or the store's tables could not be made.
     pub fn start(config: &Config, sql: Q) -> Result<Self, String> {
         let weave = Weave::from_json(&config.weave).map_err(|error| format!("weave: {error}"))?;
         let parts = weave
             .parts::<Value, ()>(&config.name)
             .map_err(shared::reasons)?;
-        let sto = shared::placed(parts, &config.endpoint)?;
+        let stoe = shared::placed(parts, &config.endpoint)?;
         let store = SqlStore::open(sql).map_err(|error| format!("record store: {error}"))?;
         let told = Told {
             weave: WeaveId::of(&config.name, config.weave.as_bytes()),
@@ -243,7 +243,7 @@ impl<Q: Sql> Host<Q> {
             log_keep: config.log_keep,
         };
         Ok(Self {
-            host: shared::Host::new(sto, store, told),
+            host: shared::Host::new(stoe, store, told),
             lines: config.leaves.clone(),
             addresses: config.adapters.clone(),
         })
@@ -395,7 +395,7 @@ impl Post {
             None => why.to_string(),
         };
         format!(
-            "sto: adapter {}: an event was not posted: {why}",
+            "stoe: adapter {}: an event was not posted: {why}",
             self.label()
         )
     }

@@ -1,8 +1,8 @@
-//! Decision 0026, point 6, item 24.14: `sto dash` shows what happened to
-//! each sto, read from where its adapters wrote the events, never from the
-//! sto (decision 0023, point 3): the file `adapters/append-to-file`
+//! Decision 0026, point 6, item 24.14: `stoe dash` shows what happened to
+//! each stoe, read from where its adapters wrote the events, never from the
+//! stoe (decision 0023, point 3): the file `adapters/append-to-file`
 //! appends to, and ClickHouse's `stoe_events`. Run as a user runs it, as a
-//! process, beside stos started here and a stand-in for ClickHouse; no
+//! process, beside stoes started here and a stand-in for ClickHouse; no
 //! spec id names the dashboard yet, so each test names the decision.
 
 use std::error::Error;
@@ -16,7 +16,7 @@ use axum::http::{HeaderMap, StatusCode};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
-use stoe_server::sto::RunningSto;
+use stoe_server::stoe::RunningStoe;
 use stoe_server::threading::{self, Threading};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
@@ -44,7 +44,7 @@ const SECRET: &str = "dash-history-s3cret";
 const VARIABLE: &str = "DASH_HISTORY_TOKEN";
 const KEY: &str = "dash-history-clickhouse-k3y";
 const KEY_VARIABLE: &str = "DASH_HISTORY_CLICKHOUSE_KEY";
-/// The reader `sto dash` reads ClickHouse as, held where it runs in
+/// The reader `stoe dash` reads ClickHouse as, held where it runs in
 /// `CLICKHOUSE_READER_USER` and `CLICKHOUSE_READER_KEY` (finding 134).
 const READER: &str = "stoe_reader_a";
 const READER_KEY: &str = "dash-history-reader-k3y";
@@ -79,14 +79,14 @@ fn append_to_file() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters/append-to-file")
 }
 
-/// A sto started here from [`DESK`] in `scratch`, guarded by [`SECRET`],
+/// A stoe started here from [`DESK`] in `scratch`, guarded by [`SECRET`],
 /// telling `adapters`, and the threading that says where it is; named
 /// `name` when given, as `--name` names it.
-async fn sto(
+async fn stoe(
     scratch: &Scratch,
     adapters: &Value,
     name: Option<&str>,
-) -> Result<(RunningSto, PathBuf), Failure> {
+) -> Result<(RunningStoe, PathBuf), Failure> {
     let weave = scratch.write("desk.json", DESK)?;
     let mut document = json!({
         "weave": weave,
@@ -105,7 +105,7 @@ async fn sto(
     Ok((running, threading))
 }
 
-/// A threading in `scratch` for a sto at a port nothing listens on, whose
+/// A threading in `scratch` for a stoe at a port nothing listens on, whose
 /// weave is `desk.json` there, telling `adapters`.
 async fn away(scratch: &Scratch, adapters: &Value) -> Result<PathBuf, Failure> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -118,27 +118,27 @@ async fn away(scratch: &Scratch, adapters: &Value) -> Result<PathBuf, Failure> {
     )?)
 }
 
-/// `sto dash`, running, and the address it serves on.
+/// `stoe dash`, running, and the address it serves on.
 struct Dash {
     process: Child,
     url: String,
 }
 
 impl Dash {
-    /// `sto dash` started with `threadings` and `more`, the variables of
+    /// `stoe dash` started with `threadings` and `more`, the variables of
     /// the token, of the adapter's key and of ClickHouse's reader set.
     async fn start(threadings: &[&PathBuf], more: &[&str]) -> Result<Self, Failure> {
         Self::start_as(threadings, more, true).await
     }
 
-    /// `sto dash` started as [`Dash::start`] starts it, the reader's two
+    /// `stoe dash` started as [`Dash::start`] starts it, the reader's two
     /// variables set only when `reader`.
     async fn start_as(
         threadings: &[&PathBuf],
         more: &[&str],
         reader: bool,
     ) -> Result<Self, Failure> {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_sto"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_stoe"));
         command
             .arg("dash")
             .args(threadings)
@@ -167,9 +167,9 @@ impl Dash {
         Ok(Self { process, url })
     }
 
-    /// `GET /stos`, which never holds a token or a key.
-    async fn stos(&self) -> Result<Vec<Value>, Failure> {
-        let text = reqwest::get(format!("{}/stos", self.url))
+    /// `GET /stoes`, which never holds a token or a key.
+    async fn stoes(&self) -> Result<Vec<Value>, Failure> {
+        let text = reqwest::get(format!("{}/stoes", self.url))
             .await?
             .text()
             .await?;
@@ -188,10 +188,10 @@ impl Dash {
     }
 }
 
-/// Post `record` to `sto` with the token, and say its ID.
-async fn post(sto: &RunningSto, record: &Value) -> Result<String, Failure> {
+/// Post `record` to `stoe` with the token, and say its ID.
+async fn post(stoe: &RunningStoe, record: &Value) -> Result<String, Failure> {
     let reply: Value = reqwest::Client::new()
-        .post(format!("{}/records", sto.base_url()))
+        .post(format!("{}/records", stoe.base_url()))
         .bearer_auth(SECRET)
         .json(record)
         .send()
@@ -228,11 +228,11 @@ fn event(id: &str, source: &str, kind: &str, subject: &str, data: &Value) -> Str
     .to_string()
 }
 
-/// Decision 0026, point 6, item 24.14. For a sto whose threading lists
+/// Decision 0026, point 6, item 24.14. For a stoe whose threading lists
 /// the file adapter, with `STOE_EVENTS_FILE` set in its entry, `GET
-/// /stos` says the events the adapter wrote to that file, the newest
+/// /stoes` says the events the adapter wrote to that file, the newest
 /// first, each with its ID, type, time, subject and data; each links to
-/// its record, as the sto still holds it.
+/// its record, as the stoe still holds it.
 #[tokio::test]
 async fn dash_shows_what_happened_from_the_file_adapter() -> TestResult {
     let scratch = Scratch::new("file")?;
@@ -242,14 +242,14 @@ async fn dash_shows_what_happened_from_the_file_adapter() -> TestResult {
         file.display(),
         append_to_file().display()
     );
-    let (running, threading) = sto(&scratch, &json!([{ "command": line }]), None).await?;
+    let (running, threading) = stoe(&scratch, &json!([{ "command": line }]), None).await?;
     let good = post(&running, &json!({ "title": "t" })).await?;
     // posted, command started, command ended, moved.
     let written = lines(&file, 4).await?;
 
     let dash = Dash::start(&[&threading], &[]).await?;
-    let stos = dash.stos().await?;
-    let history = stos[0]["history"].as_array().ok_or("no history")?;
+    let stoes = dash.stoes().await?;
+    let history = stoes[0]["history"].as_array().ok_or("no history")?;
     assert_eq!(history.len(), 1, "{history:?}");
     assert_eq!(history[0]["adapter"], "file");
     assert_eq!(history[0]["at"], json!(file.display().to_string()));
@@ -272,8 +272,8 @@ async fn dash_shows_what_happened_from_the_file_adapter() -> TestResult {
 
 /// Decision 0026, point 6, item 24.14. With no `STOE_EVENTS_FILE` in the
 /// entry, the file is `events.jsonl` beside the threading. Only the
-/// sto's own events are said, its source the weave's name, which, while
-/// the sto is down, is its file's name; an event whose record the sto
+/// stoe's own events are said, its source the weave's name, which, while
+/// the stoe is down, is its file's name; an event whose record the stoe
 /// does not hold links to nothing.
 #[tokio::test]
 async fn the_file_is_beside_the_threading_when_its_entry_names_none() -> TestResult {
@@ -301,9 +301,9 @@ async fn the_file_is_beside_the_threading_when_its_entry_names_none() -> TestRes
         .join("\n"),
     )?;
     let dash = Dash::start(&[&threading], &[]).await?;
-    let stos = dash.stos().await?;
-    assert_eq!(stos[0]["health"]["up"], false);
-    let history = stos[0]["history"].as_array().ok_or("no history")?;
+    let stoes = dash.stoes().await?;
+    assert_eq!(stoes[0]["health"]["up"], false);
+    let history = stoes[0]["history"].as_array().ok_or("no history")?;
     assert_eq!(history.len(), 1, "{history:?}");
     assert_eq!(
         history[0]["at"],
@@ -347,7 +347,7 @@ async fn events_stands_over_the_file_the_threading_names() -> TestResult {
     )?;
 
     let dash = Dash::start(&[&threading], &[]).await?;
-    let history = dash.stos().await?[0]["history"].clone();
+    let history = dash.stoes().await?[0]["history"].clone();
     assert_eq!(
         history[0]["at"],
         json!(scratch.0.join("named.jsonl").display().to_string())
@@ -356,14 +356,14 @@ async fn events_stands_over_the_file_the_threading_names() -> TestResult {
     dash.stop().await?;
 
     let dash = Dash::start(&[&threading], &["--events", &over.display().to_string()]).await?;
-    let history = dash.stos().await?[0]["history"].clone();
+    let history = dash.stoes().await?[0]["history"].clone();
     assert_eq!(history.as_array().map(Vec::len), Some(1));
     assert_eq!(history[0]["events"][0]["id"], "3");
     dash.stop().await?;
 
     let missing = scratch.0.join("missing.jsonl");
     let dash = Dash::start(&[&threading], &["--events", &missing.display().to_string()]).await?;
-    let history = dash.stos().await?[0]["history"].clone();
+    let history = dash.stoes().await?[0]["history"].clone();
     assert_eq!(history[0]["events"], json!([]));
     assert!(
         history[0]["error"]
@@ -417,7 +417,7 @@ const ROWS: &str = r#"{"id":"e2","type":"stoelzl.record.moved","ms":"17653572055
 {"id":"e1","type":"stoelzl.record.posted","ms":1765357200000,"subject":"gone-one","data":{"to":"posted","reason":"Posted"}}
 "#;
 
-/// Decision 0026, point 6, item 24.14. For a sto whose threading lists
+/// Decision 0026, point 6, item 24.14. For a stoe whose threading lists
 /// the ClickHouse adapter, the dashboard asks that adapter's host over
 /// HTTP, as the reader its two variables hold and never with the
 /// adapter's headers, a writer's (decision 0037, finding 134), for the
@@ -434,12 +434,12 @@ async fn dash_shows_what_happened_from_clickhouse() -> TestResult {
     let refused = away(&there, &clickhouse_adapter(refusing)).await?;
 
     let dash = Dash::start(&[&threading, &refused], &[]).await?;
-    let stos = dash.stos().await?;
-    let text = serde_json::to_string(&stos)?;
+    let stoes = dash.stoes().await?;
+    let text = serde_json::to_string(&stoes)?;
     for address in [port, refusing] {
         assert!(!text.contains(&format!(":{address}")), "{text}");
     }
-    let history = &stos[0]["history"];
+    let history = &stoes[0]["history"];
     assert_eq!(history[0]["adapter"], "clickhouse");
     assert_eq!(history[0]["at"], "ClickHouse");
     let events = history[0]["events"].as_array().ok_or("no events")?;
@@ -450,14 +450,14 @@ async fn dash_shows_what_happened_from_clickhouse() -> TestResult {
         events[0]["data"],
         json!({ "from": "posted", "to": "rejected", "reason": "Failed" })
     );
-    assert_eq!(events[0]["held"], false, "the sto is down");
+    assert_eq!(events[0]["held"], false, "the stoe is down");
     assert_eq!(events[1]["time"], "2025-12-10T09:00:00.000Z");
     assert!(
-        stos[1]["history"][0]["error"]
+        stoes[1]["history"][0]["error"]
             .as_str()
             .is_some_and(|error| error.contains("403") && error.contains("ACCESS_DENIED")),
         "{}",
-        stos[1]["history"]
+        stoes[1]["history"]
     );
 
     let asked = asked.lock().map_err(|error| error.to_string())?.clone();
@@ -484,7 +484,7 @@ async fn dash_shows_what_happened_from_clickhouse() -> TestResult {
 }
 
 /// Decision 0037, finding 134. With the reader's variables not set,
-/// ClickHouse is not asked, and the sto's ClickHouse history says which
+/// ClickHouse is not asked, and the stoe's ClickHouse history says which
 /// variables, by name; the file's history beside it, and the rest of the
 /// page, are as ever. No address and no key reaches the page.
 #[tokio::test]
@@ -511,10 +511,10 @@ async fn with_no_reader_the_clickhouse_history_says_which_variable() -> TestResu
     )?;
     let threading = away(&scratch, &adapters).await?;
     let dash = Dash::start_as(&[&threading], &[], false).await?;
-    let stos = dash.stos().await?;
-    let text = serde_json::to_string(&stos)?;
+    let stoes = dash.stoes().await?;
+    let text = serde_json::to_string(&stoes)?;
     assert!(!text.contains(&format!(":{port}")), "{text}");
-    let history = &stos[0]["history"];
+    let history = &stoes[0]["history"];
     assert_eq!(history[0]["adapter"], "file");
     assert_eq!(history[0]["events"][0]["id"], "f1", "{history}");
     assert_eq!(history[1]["adapter"], "clickhouse");
@@ -526,23 +526,23 @@ async fn with_no_reader_the_clickhouse_history_says_which_variable() -> TestResu
         ),
         "{error}"
     );
-    assert!(stos[0]["drawing"]["svg"].is_string(), "{}", stos[0]);
+    assert!(stoes[0]["drawing"]["svg"].is_string(), "{}", stoes[0]);
     assert!(asked.lock().map_err(|error| error.to_string())?.is_empty());
     dash.stop().await?;
     Ok(())
 }
 
-/// Decision 0026, point 6, item 24.14. A sto that is up is asked of
+/// Decision 0026, point 6, item 24.14. A stoe that is up is asked of
 /// ClickHouse by the name its health says, which `--name` may have given
 /// it, not its weave file's.
 #[tokio::test]
-async fn clickhouse_is_asked_for_the_running_sto_by_its_name() -> TestResult {
+async fn clickhouse_is_asked_for_the_running_stoe_by_its_name() -> TestResult {
     let scratch = Scratch::new("named")?;
     let (port, asked) = clickhouse(200, "").await?;
-    let (running, threading) = sto(&scratch, &clickhouse_adapter(port), Some("issues")).await?;
+    let (running, threading) = stoe(&scratch, &clickhouse_adapter(port), Some("issues")).await?;
     let dash = Dash::start(&[&threading], &[]).await?;
-    let stos = dash.stos().await?;
-    assert_eq!(stos[0]["history"][0]["events"], json!([]));
+    let stoes = dash.stoes().await?;
+    assert_eq!(stoes[0]["history"][0]["events"], json!([]));
     let asked = asked.lock().map_err(|error| error.to_string())?.clone();
     let (query, _) = asked.first().ok_or("ClickHouse was not asked")?;
     assert!(
@@ -556,10 +556,10 @@ async fn clickhouse_is_asked_for_the_running_sto_by_its_name() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, point 6, item 24.14. A sto with no adapter the
+/// Decision 0026, point 6, item 24.14. A stoe with no adapter the
 /// dashboard can read has no history, and the page says so in one line.
 #[tokio::test]
-async fn a_sto_with_no_adapter_dash_reads_says_so() -> TestResult {
+async fn a_stoe_with_no_adapter_dash_reads_says_so() -> TestResult {
     let scratch = Scratch::new("none")?;
     let threading = away(
         &scratch,
@@ -567,7 +567,7 @@ async fn a_sto_with_no_adapter_dash_reads_says_so() -> TestResult {
     )
     .await?;
     let dash = Dash::start(&[&threading], &[]).await?;
-    assert_eq!(dash.stos().await?[0]["history"], json!([]));
+    assert_eq!(dash.stoes().await?[0]["history"], json!([]));
     let page = reqwest::get(format!("{}/", dash.url)).await?.text().await?;
     assert!(
         page.contains("what happened: no adapter dash reads (append-to-file or ClickHouse)"),
