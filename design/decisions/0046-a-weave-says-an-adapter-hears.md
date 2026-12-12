@@ -141,13 +141,15 @@ The owner may change any of these.
     way out says is its own message. A weave with no `says` says each of
     the six as it did before 0039.
 
-12. **`hears` names `trace`, one of the six types, or a name the weave
-    defines.** `stol.record.moved` and the other five types each name part
-    of the trace, so what `events` did (decision 0025, point 2) is still
-    written: `"hears": ["stol.record.moved"]`. The key `events` is refused,
-    in words that say to write `hears`. A name an adapter hears that is
-    none of these is a fault at the stol's start and in
-    `stol check --host`. A name a way out says that no adapter hears is a
+12. **`hears` names `trace`, one of the six types, or a name a way out of
+    the weave says.** `stol.record.moved` and the other five types each
+    name part of the trace, so what `events` did (decision 0025, point 2)
+    is still written: `"hears": ["stol.record.moved"]`. The key `events` is
+    refused, in words that say to write `hears`. A name an adapter hears
+    that is none of these, one the weave never says, is a fault at the
+    stol's start and in `stol check --host`: it would never be told
+    anything by it. A name `says` defines and no way out says is one the
+    weave never says. A name a way out says that no adapter hears is a
     warning in `stol check --host`, and not a fault: a weave may say what
     one deployment of it does not hear.
 
