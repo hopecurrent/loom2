@@ -1,10 +1,10 @@
-// The dev stol on a Worker. Each of its two commands, `work` and `check`,
-// runs in a container that exists only while the command runs.
+// A stol on a Worker: the Rust host in this crate, one Durable Object.
 //
-// Two Durable Object classes. `StolObject` is the stol: the Rust host, one
-// object. `CommandObject` is where the host runs a state's command, having
-// no shell of its own: one object for each command, each with a container
-// of its own (runner/index.js).
+// A Worker is like a web page: it makes requests and runs no command
+// (decision 0045). It serves only a weave whose every state's leaf is a request;
+// a weave with a state that runs a command does not start here, and its
+// reason lists each such state. Deploy such a weave to a place that runs
+// commands: a container (Fly.io) or a laptop.
 //
 // Nothing here names an account, and no secret is here. `wrangler deploy`
 // asks who is logged in, and the secrets are put with
@@ -14,136 +14,67 @@
 //               carry `Authorization: Bearer <STOL_TOKEN>`, or is answered
 //               401. With none put, the stol is open to anyone, and says so
 //               in its log when it starts
-//   MODEL_KEY   the model API key, added to what a container asks of
-//               MODEL_ORIGIN
-//   GIT_TOKEN   a token that may read and write the repositories worked on,
-//               added to what a container is allowed to ask of GIT_ORIGIN
-//   and the two each way out in WAYS_OUT names, below: the address it
-//   leads to and its key
 //
 // The Worker knows no weave by name. It is handed the one it serves as
-// data, in the variable WEAVE, each time it is started or deployed,
-// from this directory, here the dev example:
+// data, in the variable WEAVE, each time it is started or deployed, from
+// this directory:
 //
-//   npx wrangler deploy --var "WEAVE:$(cat ../../examples/weaves/dev.stol.json)"
+//   npx wrangler deploy --var "WEAVE:$(cat <weave>.stol.json)"
 //
-// `wrangler dev` takes the same `--var`.
+// `wrangler dev` takes the same `--var`. scripts/deploy is the one way in.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "stol-dev",
-  "main": "runner/index.js",
+  "name": "stol",
+  "main": "build/index.js",
   "compatibility_date": "2026-12-01",
 
-  // Builds this crate for WebAssembly and writes `build/`, which
-  // runner/index.js exports from.
+  // Builds this crate for WebAssembly and writes `build/`.
   "build": {
     "command": "cargo install -q \"worker-build@^0.9\" && worker-build --release"
   },
 
   "vars": {
     // The address this Worker is reached at, with no trailing slash. It is
-    // the manifest's `endpoint`. Set it to the Worker's own address before
-    // deploying.
-    "ENDPOINT": "https://stol-dev.example.workers.dev",
+    // the manifest's `endpoint`. scripts/deploy hands the deployed one,
+    // STOL_ENDPOINT, in its place.
+    "ENDPOINT": "https://stol.example.workers.dev",
 
     // The threading: the one a native host is started with, key for
-    // key (examples/dev.json). Its `weave` is not read here: the weave
-    // is WEAVE. A posted work item is placed at the start. Each
-    // command is found by its name, as anywhere: here it is run in a
-    // container, in the image's working directory. Keep the limit of
-    // `work` no longer than the 30 minutes `queued` waits for it.
+    // key. Its `weave` is not read: the weave is WEAVE. A Worker runs no
+    // command, so its `leaves`, `image` and `variables` say nothing here.
     //
     // Each event the stol says is posted to each of `adapters` that takes
-    // its type, as on the laptop. A Worker has no shell: an adapter here
-    // is a "url", and one that names a "command" stops the start. A
-    // header's secret, and the address itself, is named, never written:
-    // { "env": "NAME" } is the Worker's secret NAME (`wrangler secret put
-    // NAME`), or else its variable (decision 0031). The log says an
-    // address read so by its variable's name, never the address. A post
-    // that fails is one line in the log, and stops nothing. For example:
+    // its type, as on the laptop. An adapter here is a "url", and one that
+    // names a "command" stops the start. A header's secret, and the
+    // address itself, is named, never written: { "env": "NAME" } is the
+    // Worker's secret NAME (`wrangler secret put NAME`), or else its
+    // variable (decision 0031). The log says an address read so by its
+    // variable's name, never the address. A post that fails is one line in
+    // the log, and stops nothing. For example:
     //
     //   "adapters": [
     //     { "url": { "env": "EVENTS_URL" },
     //       "headers": { "Authorization": { "env": "EVENTS_KEY" } },
     //       "events": ["stol.record.moved", "stol.record.gone"] }
     //   ]
-    "HOST": {
-      "leaves": {
-        "work": { "command": "scripts/work", "limit": "10m" },
-        "check": { "command": "scripts/check", "limit": "10m" }
-      }
-    },
-
-    // Everything below is the deployment's, not the stol's: what a
-    // container is given and what it may reach.
-
-    // The variables a command is run with, as JSON. The agent will not
-    // start with no model key, so the variable it reads one from holds a
-    // placeholder: the key itself is added outside the container.
-    // STOL_AGENT, when it is set here, is the command that does the work in
-    // place of the image's.
-    "CONTAINER_ENV": "{ \"OPENROUTER_API_KEY\": \"added-on-the-way-out\" }",
-    // The model API, as the agent reaches it. A request to it leaves with
-    // `Authorization: Bearer <MODEL_KEY>`.
-    "MODEL_ORIGIN": "https://openrouter.ai",
-    // The git host. A container may fetch the repository its work item
-    // names and push to that repository's work/ branches, there and
-    // nowhere else.
-    "GIT_ORIGIN": "https://github.com"
-    // One more, for when it is needed:
-    //   "GIT_UPSTREAM"  where the Worker reaches the git host, when that is
-    //                   not the address a work item writes
-    //
-    // The ways out the deployment names (decision 0031, point 3), as JSON.
-    // Each is an origin that exists only inside the container (`at`), the
-    // name of the secret that holds the address it leads to (`to`), and the
-    // name of the secret that holds its key (`bearer`). A request to `at`
-    // goes on to that address, its path and query kept, with
-    // `Authorization: Bearer <the key>`. Neither value is written here nor
-    // is in the container: the command is handed `at` and a placeholder.
-    // Not set, or [], there are none. For clickhouse-loom, with both
-    // variables set together:
-    //
-    //   "WAYS_OUT": "[{ \"at\": \"http://memory.stol.internal\", \"to\": \"CLICKHOUSE_LOOM_URL\", \"bearer\": \"CLICKHOUSE_LOOM_TOKEN\" }]",
-    //   "CONTAINER_ENV": "{ \"OPENROUTER_API_KEY\": \"added-on-the-way-out\", \"CLICKHOUSE_LOOM_URL\": \"http://memory.stol.internal\", \"CLICKHOUSE_LOOM_TOKEN\": \"added-on-the-way-out\" }"
+    "HOST": {}
   },
-
-  // Which image a command runs in is said here and nowhere else.
-  "containers": [
-    {
-      // The class in runner/index.js that owns a container. Leave it.
-      "class_name": "CommandObject",
-      // The image, as a Dockerfile wrangler builds. It starts FROM
-      // stol-command:local, so build that first, for linux/amd64, which
-      // wrangler builds for (STOL_PLATFORM=linux/amd64
-      // scripts/build-command-image). Name your own Dockerfile here.
-      "image": "../../containers/runner/Dockerfile",
-      // What the Dockerfile's COPY lines are read from: the repository.
-      "image_build_context": "../..",
-      // How large each container is: 1 vCPU, 6 GiB of memory, 12 GB of
-      // disk. `basic` (a quarter vCPU, 1 GiB) is enough for work that
-      // builds nothing heavy; `standard-4` is the largest.
-      "instance_type": "standard-2",
-      // How many commands may run at once.
-      "max_instances": 10
-    }
-  ],
 
   "durable_objects": {
-    "bindings": [
-      { "name": "STOL_OBJECT", "class_name": "StolObject" },
-      { "name": "COMMAND_OBJECT", "class_name": "CommandObject" }
-    ]
+    "bindings": [{ "name": "STOL_OBJECT", "class_name": "StolObject" }]
   },
 
-  // Both classes keep what they know in the object's SQLite storage.
+  // The class keeps what it knows in the object's SQLite storage.
   // v2 (decision 0033): the class `LoomObject` was `StoObject`; v3 (decision
   // 0041): `StoeObject`; v4 (decision 0043): it is `StolObject`. A Worker
-  // deployed before any of them keeps its object's storage under the new class.
+  // deployed before any of them keeps its object's storage under the new
+  // class. v5 (decision 0045): `CommandObject`, which ran a command in a
+  // container, is deleted, and what it kept with it.
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["LoomObject", "CommandObject"] },
     { "tag": "v2", "renamed_classes": [{ "from": "LoomObject", "to": "StoObject" }] },
     { "tag": "v3", "renamed_classes": [{ "from": "StoObject", "to": "StoeObject" }] },
-    { "tag": "v4", "renamed_classes": [{ "from": "StoeObject", "to": "StolObject" }] }
+    { "tag": "v4", "renamed_classes": [{ "from": "StoeObject", "to": "StolObject" }] },
+    { "tag": "v5", "deleted_classes": ["CommandObject"] }
   ]
 }

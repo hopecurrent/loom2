@@ -35,9 +35,10 @@
 #                  ENDPOINT; its /health is asked
 #   STOL_TOKEN must be a secret of the Worker, or the stol is open to
 #   anyone: `wrangler secret list` is asked for its name.
-#   Wrangler builds a Worker's container images for linux/amd64, so with
-#   containers it runs only where amd64 is native (finding 111): on
-#   another machine a real run stops, and a dry run says so.
+#   A Worker makes requests and runs no command (decision 0045): a weave
+#   with a state that runs a command (`run`, `take`, `query`) is refused
+#   before anything is run, each such state named, as the Worker itself
+#   refuses it. Deploy it to Fly.io, or run it on a laptop.
 #
 # env     STOL_DEPLOY_WAIT  Seconds to keep asking /health (default 300),
 #                           every 5 seconds.
@@ -162,6 +163,19 @@ weave_of() {
     printf '%s\n' "$dir/$name"
 }
 
+# Why a Worker refuses the weave at $1, as stol-host says it
+# (commands_refused): each state that runs a command, by the state, its verb
+# and its name, in order; nothing when there is none. No leaf is a request
+# until plan item 29.1 is built, so every state with a command is listed.
+worker_refuses() {
+    states=$(jq -r '[(.state // {}) | to_entries[] | .key as $state | .value
+        | objects | to_entries[] | select(.key == "run" or .key == "take" or .key == "query")
+        | "\($state): \(.key) \(.value | if type == "array" then (.[0] // "") else . end | tojson)"]
+        | sort | join(", ")' "$1") || stop "$1 is not JSON"
+    [ -z "$states" ] && return 0
+    printf 'a Worker makes requests and runs no command, and these states of the weave run a command: %s. Deploy this weave to a place that runs commands: a container or a laptop' "$states"
+}
+
 # Every variable a threading names: its token, an adapter's address and
 # headers, and `variables`.
 names_in() {
@@ -242,19 +256,10 @@ deploy_cloudflare() {
     config=$dir/wrangler.jsonc
     [ -f "$config" ] || stop "$config is not here"
     weave=$(weave_of "$dir/threading.json")
+    refused=$(worker_refuses "$weave") || exit 1
+    [ -z "$refused" ] || stop "$refused. Nothing was deployed"
     need_variables CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID STOL_ENDPOINT
     need_tool wrangler "scripts/setup installs it."
-    if grep -q '"containers"' "$config"; then
-        machine=$(uname -m)
-        case "$machine" in
-            x86_64 | amd64) ;;
-            *)
-                why="wrangler builds the Worker's container images for linux/amd64, and this machine is $machine: nothing is built emulated (finding 111). Run it where amd64 is native, as a pipeline on an amd64 runner"
-                [ -n "$dry" ] || stop "$why"
-                echo "deploy: note: a real run stops here: $why" >&2
-                ;;
-        esac
-    fi
     want=$(sha256_of "$weave")
     # The weave's text as it is, its last newline kept, so the Worker's
     # sha256 of what it is handed is the file's.

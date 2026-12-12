@@ -27,8 +27,11 @@
 //! - **Commands.** A state's command is one of four leaves ([`LEAVES`],
 //!   [`ABSENT`]), and each ends one way ([`Ends`]): `true`, `exit 3`, a
 //!   sleep past its limit, a program that is not there. The laptop runs
-//!   them; the host alone and the Worker are told how each ended, as a
-//!   process or a container would tell them. A place that runs commands
+//!   them; the host alone is told how each ended, as a process would tell
+//!   it. A Worker runs no command (decision 0045, `STOL-worker-requests`):
+//!   a case that needs one ([`Case::needs_command`]) is not the Worker's,
+//!   and the Worker runs every other over [`WITHOUT_COMMANDS`]
+//!   ([`without_commands`]), and is refused [`WEAVE`]. A place that runs commands
 //!   ends them when they end, at any time after they start: so no case asks
 //!   anything between a command's start and the [`Step::End`] after it.
 //! - **Time.** The host alone and the Worker are handed a clock that
@@ -101,6 +104,19 @@ pub const WEAVE: &str = r#"{
     "outlives": { "run": "outlives", "move": [{ "completed": "done" }, { "failed": "failed" }] },
     "absent": { "run": ["/no/such/program"], "move": [{ "completed": "done" }, { "failed": "failed" }] },
     "doomed": { "run": "fails", "move": [{ "completed": "done" }] },
+    "waiting": { "move": [{ "after": "1s", "go": "done" }] },
+    "done": {},
+    "failed": {}
+  }
+}"#;
+
+/// [`WEAVE`] without the states that have a command: what a place that
+/// runs no command, a Worker, runs the cases that need none over.
+pub const WITHOUT_COMMANDS: &str = r#"{
+  "weavecode": 0.1,
+  "start": "inbox",
+  "state": {
+    "inbox": {},
     "waiting": { "move": [{ "after": "1s", "go": "done" }] },
     "done": {},
     "failed": {}
@@ -453,6 +469,9 @@ pub struct Case {
     pub started: Vec<(String, Value)>,
     /// What `GET /held` says after, as [`Reply::read`] reads its body.
     pub held: Value,
+    /// Whether a command is run as a program in it: a place that runs no
+    /// command, a Worker, does not run it (decision 0045).
+    pub needs_command: bool,
 }
 
 /// How a place takes a case's steps.
@@ -595,7 +614,7 @@ pub fn cases() -> Vec<Case> {
         a_post_is_held(),
         a_post_refused(),
         the_same_key_posted_twice(),
-        a_post_with_no_token(),
+        a_post_with_no_token(WEAVE),
         each_refusal_route_gives(),
         a_post_past_two_mebibytes(),
         a_command_that_completes(),
@@ -623,6 +642,24 @@ pub fn case(name: &str) -> Result<Case, String> {
         .ok_or_else(|| format!("the contract has no case {name}"))
 }
 
+/// Every case that needs no command run as a program, for a place that runs
+/// none, a Worker, over [`WITHOUT_COMMANDS`]: what `GET /health` says
+/// names that weave.
+#[must_use]
+pub fn without_commands() -> Vec<Case> {
+    cases()
+        .into_iter()
+        .filter(|case| !case.needs_command)
+        .map(|case| {
+            if case.token.is_some() {
+                a_post_with_no_token(WITHOUT_COMMANDS)
+            } else {
+                case
+            }
+        })
+        .collect()
+}
+
 /// The name of every case.
 #[must_use]
 pub fn names() -> Vec<&'static str> {
@@ -639,6 +676,7 @@ fn plain(name: &'static str, steps: Vec<Step>, events: Vec<Value>, held: Value) 
         events,
         started: Vec::new(),
         held,
+        needs_command: false,
     }
 }
 
@@ -774,8 +812,8 @@ fn the_same_key_posted_twice() -> Case {
 /// **Decision 0025, point 9.** With a token, a request that does not carry
 /// it, or carries another, is 401 with `WWW-Authenticate: Bearer`, and
 /// nothing is done; `GET /health` is served to anyone; one that carries it
-/// is served, its scheme read in any case.
-fn a_post_with_no_token() -> Case {
+/// is served, its scheme read in any case. `GET /health` names `weave`.
+fn a_post_with_no_token(weave: &str) -> Case {
     let refused = Reply::empty(401).challenge("Bearer");
     let mut wrong = Asked::post("r1", None);
     wrong.authorization = Some("Bearer not-the-token".to_string());
@@ -791,7 +829,7 @@ fn a_post_with_no_token() -> Case {
                 Step::Send(wrong, refused),
                 Step::Send(
                     Asked::get("/health"),
-                    Reply::json(200, health()).typed("application/health+json"),
+                    Reply::json(200, health(weave)).typed("application/health+json"),
                 ),
                 Step::Send(Asked::post("r2", None).bearer(), Reply::json(201, id("1"))),
                 Step::Send(lower, Reply::json(201, id("2"))),
@@ -802,10 +840,10 @@ fn a_post_with_no_token() -> Case {
     }
 }
 
-/// What `GET /health` says of the stol [`WEAVE`] makes: that it runs,
+/// What `GET /health` says of the stol `weave` makes: that it runs,
 /// what build of stol runs it, and the weave's name and SHA-256.
-fn health() -> Value {
-    let weave = stol_host::serve::WeaveId::of(NAME, WEAVE.as_bytes());
+fn health(weave: &str) -> Value {
+    let weave = stol_host::serve::WeaveId::of(NAME, weave.as_bytes());
     stol_host::serve::Reply::health(&weave).body
 }
 
@@ -877,6 +915,7 @@ fn commanded(
             .into_iter()
             .collect(),
         held,
+        needs_command: true,
     }
 }
 

@@ -6,12 +6,10 @@
 //! SQLite and carries nothing out itself: it says what a Durable Object
 //! does with what the host says.
 //!
-//! - **A state's command** (`STOL-verb`, `STOL-exit`). Each command the
-//!   host says to start is found in the threading's leaves (R8) and said as
-//!   a container object is told it ([`CommandStart`], [`Host::commands`]).
-//!   How command N ended comes back from its container object as a
-//!   [`Finished`] ([`Host::finished`]), and is handed to the host as plain
-//!   things ([`leaf::Ended::ran`](crate::leaf::Ended::ran)).
+//! - **No command** (`STOL-worker-requests`, decision 0045). A Worker is
+//!   like a web page: it makes requests and runs no command. A weave with
+//!   a state that runs a command does not start here ([`Host::start`]), and
+//!   the reason lists every such state.
 //! - **The events** (decision 0025, points 1 and 2). A threading's
 //!   `adapters` are read when the host starts. A Worker has no shell, so it
 //!   takes only an address: an adapter that names a `command` stops the
@@ -32,11 +30,9 @@ use serde_json::Value;
 use stol_engine::define::Weave;
 use stol_host::event::{self, CONTENT_TYPE, LOG_KEEP};
 use stol_host::host::{self as shared, Told};
-use stol_host::request::Response;
 use stol_host::serve::WeaveId;
-use stol_host::threading::{Adapter, AdapterTo, Settled, Threading, Token};
+use stol_host::threading::{Adapter, AdapterTo, Settled, Threading, Token, commands_refused};
 
-use crate::leaf::{CommandStart, Finished, Leaves};
 use crate::sql::Sql;
 use crate::store::SqlStore;
 
@@ -51,9 +47,6 @@ pub struct Config {
     pub name: String,
     /// The address the stol is reached at, with no trailing slash.
     pub endpoint: String,
-    /// The leaf for each name a state's command line may be: the command
-    /// it names, and its limit.
-    pub leaves: Leaves,
     /// The token every request but `GET /health` must carry: the Worker's
     /// secret `STOL_TOKEN`. None serves every request.
     pub token: Option<Token>,
@@ -99,7 +92,6 @@ impl Config {
             weave: weave.to_string(),
             name: name_of(endpoint),
             endpoint: endpoint.trim().trim_end_matches('/').to_string(),
-            leaves: Leaves::default(),
             token: None,
             adapters: Vec::new(),
             log_keep: LOG_KEEP,
@@ -119,12 +111,12 @@ impl Config {
     /// }
     /// ```
     ///
-    /// `weave`, `port`, `listen`, `data` and `token` are read and not used:
-    /// a Worker's token is its secret `STOL_TOKEN`, and a Worker
-    /// is handed its weave as data, is reached at its own address, and
-    /// keeps its records in its object's storage. A state's command is run in a container
-    /// ([`crate::leaf`]). A key the document does not know is an error, as
-    /// it is on the native host.
+    /// `weave`, `port`, `listen`, `data`, `token`, `leaves`, `image` and
+    /// `variables` are read and not used: a Worker's token is its secret
+    /// `STOL_TOKEN`, and a Worker is handed its weave as data, is reached
+    /// at its own address, keeps its records in its object's storage, and
+    /// runs no command (decision 0045). A key the document does not know
+    /// is an error, as it is on the native host.
     ///
     /// # Errors
     ///
@@ -152,11 +144,6 @@ impl Config {
         let document = Threading::from_json(json).map_err(|error| format!("HOST: {error}"))?;
         let mut config = Self::read(weave, endpoint);
         config.log_keep = document.log_keep();
-        config.leaves = document
-            .leaves
-            .into_iter()
-            .map(|(effect, written)| (effect, written.leaf()))
-            .collect();
         config.adapters = document
             .adapters
             .into_iter()
@@ -200,13 +187,10 @@ pub enum Alarm {
 /// through this one ([`Deref`]): the manifest, a reply to a request
 /// ([`shared::Host::fetch`]: the second result is the time to set the
 /// object's alarm to, when it needs setting) and the lines for its log.
-/// What it makes its own, a container to tell, an address to post to and
-/// the alarm, is said here, under the host's names.
+/// What it makes its own, an address to post to and the alarm, is said
+/// here, under the host's names.
 pub struct Host<Q: Sql> {
     host: shared::Host<Value, SqlStore<Q, Value>>,
-    /// The leaves the threading gives, as it gives them: where a
-    /// state's command is looked for (R8).
-    lines: Leaves,
     /// Where each event is posted, in the order the threading lists its
     /// adapters: the host names them by that place.
     addresses: Vec<Settled>,
@@ -224,12 +208,17 @@ impl<Q: Sql> Host<Q> {
     /// # Errors
     ///
     /// Every reason the host cannot start: the weave is not one, it
-    /// does not make a stol, or the store's tables could not be made.
+    /// does not make a stol, a state of it runs a command, which a Worker does
+    /// not run (`STOL-worker-requests`, [`commands_refused`]), or the
+    /// store's tables could not be made.
     pub fn start(config: &Config, sql: Q) -> Result<Self, String> {
         let weave = Weave::from_json(&config.weave).map_err(|error| format!("weave: {error}"))?;
         let parts = weave
             .parts::<Value, ()>(&config.name)
             .map_err(shared::reasons)?;
+        if let Some(why) = commands_refused(&parts.commands) {
+            return Err(why);
+        }
         let stol = shared::placed(parts, &config.endpoint)?;
         let store = SqlStore::open(sql).map_err(|error| format!("record store: {error}"))?;
         let told = Told {
@@ -244,48 +233,8 @@ impl<Q: Sql> Host<Q> {
         };
         Ok(Self {
             host: shared::Host::new(stol, store, told),
-            lines: config.leaves.clone(),
             addresses: config.adapters.clone(),
         })
-    }
-
-    /// A container object says how its command ended: `body` is a
-    /// [`Finished`], as JSON. Hand the host how command N ended at the time
-    /// `now`, and reply as [`fetch`](shared::Host::fetch) does: a response for the
-    /// container object, and the time to set the alarm to when it needs
-    /// setting.
-    ///
-    /// The response is 204 when `step` was told: an ending for a number no
-    /// record holds, one said a second time among them, is shown to nothing
-    /// (R4). It is 422, with the reason, for a body that is not a
-    /// [`Finished`]; and 503 when the store could not keep it. The host says
-    /// that ending again itself at its next wake, a second on, and the
-    /// container object says it again on a 503 too: the container's is the
-    /// copy an object evicted before that wake does not lose. One said
-    /// twice is shown to nothing the second time (R4).
-    pub fn finished(&mut self, body: &[u8], now: u64) -> (Response, Option<u64>) {
-        match serde_json::from_slice(body) {
-            Ok(finished) => self.ended(finished, now),
-            Err(error) => {
-                let reason = format!("not how a command ended: {error}");
-                (Response::text(422, reason), self.host.sooner(now))
-            }
-        }
-    }
-
-    /// [`finished`](Self::finished), with the ending already read: the
-    /// Worker says it itself, once, for a command it could not have
-    /// started. One the store could not keep the host says again at the
-    /// alarm it asks for (finding 130); an object evicted before that alarm
-    /// loses it (finding 136).
-    pub fn ended(&mut self, finished: Finished, now: u64) -> (Response, Option<u64>) {
-        let ran = finished.ended.ran();
-        let (kept, alarm) = self.host.command_ended(finished.number, &ran, now);
-        let response = match kept {
-            Ok(()) => Response::empty(204, None),
-            Err(reason) => Response::text(503, reason),
-        };
-        (response, alarm)
     }
 
     /// The alarm fired: the host steps at the time `now`
@@ -293,18 +242,6 @@ impl<Q: Sql> Host<Q> {
     /// next.
     pub fn alarm(&mut self, now: u64) -> Alarm {
         self.host.alarm(now).map_or(Alarm::None, Alarm::At)
-    }
-
-    /// **`STOL-verb`.** The state's commands to start now, each found in the
-    /// threading's leaves (R8): one for each a step has started since this
-    /// was last asked. The Worker tells a container object for each, named
-    /// by its number.
-    pub fn commands(&mut self) -> Vec<CommandStart> {
-        self.host
-            .commands()
-            .into_iter()
-            .map(|started| CommandStart::of(started, &self.lines))
-            .collect()
     }
 
     /// The events to post since this was last asked: one [`Post`] for each

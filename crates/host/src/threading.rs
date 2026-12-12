@@ -277,6 +277,45 @@ impl Leaves {
     }
 }
 
+/// **`STOL-worker-requests`** (decision 0045). Why a place that makes
+/// requests and runs no command, a Worker, does not start a weave: each
+/// state of `commands`, the weave's commands, whose leaf is a command, by
+/// the state, its verb and its command's name, in order. `None` when there
+/// is none.
+///
+/// A state's leaf is a command or a request (decision 0036, point 8). No
+/// leaf is a request until plan item 29.1 is built, so today every state
+/// with a command is listed, and such a place runs only a weave with no
+/// command.
+#[must_use]
+pub fn commands_refused(commands: &[stol_engine::Command]) -> Option<String> {
+    let mut states: Vec<String> = commands
+        .iter()
+        .map(|command| {
+            let verb = match command.verb {
+                stol_engine::Verb::Run => "run",
+                stol_engine::Verb::Take => "take",
+                stol_engine::Verb::Query => "query",
+            };
+            let name = match &command.line {
+                Line::String(line) => line.as_str(),
+                Line::List(list) => list.first().map_or("", String::as_str),
+            };
+            let name = serde_json::to_string(name).unwrap_or_default();
+            format!("{}: {verb} {name}", command.state)
+        })
+        .collect();
+    if states.is_empty() {
+        return None;
+    }
+    states.sort();
+    Some(format!(
+        "a Worker makes requests and runs no command, and these states of the weave run a command: {}. \
+         Deploy this weave to a place that runs commands: a container or a laptop",
+        states.join(", ")
+    ))
+}
+
 /// Whether `line` is a name a command may be looked up by: not empty, no
 /// `/` and no white space in it, and not `.` or `..`.
 fn is_name(line: &str) -> bool {
@@ -348,8 +387,8 @@ pub struct Threading {
     /// as `docker run` takes it (decision 0029, points 1 and 2): on the
     /// laptop host each command is run in a new container of it. None when
     /// it says nothing: the commands run on the machine itself. The Worker
-    /// reads it and does nothing with it: its commands run in the image
-    /// its `wrangler.jsonc` names.
+    /// reads it and does nothing with it: it runs no command (decision
+    /// 0045).
     #[serde(default)]
     pub image: Option<String>,
     /// The environment variables a command's container is handed, by name
@@ -359,8 +398,8 @@ pub struct Threading {
     /// it changes nothing: a command is the host's child and has its whole
     /// environment. Each is a variable's name, a letter or `_` and then
     /// letters, digits and `_`; anything else is a read error that says
-    /// which. The Worker reads it and does nothing with it: what its
-    /// containers are handed is the deployment's.
+    /// which. The Worker reads it and does nothing with it: it runs no
+    /// command (decision 0045).
     #[serde(default, deserialize_with = "deserialize_variables")]
     pub variables: Vec<String>,
     /// The key the weave was named under before the sweep of names
