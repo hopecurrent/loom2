@@ -8,7 +8,7 @@ Brought up to date twice on 2026-12-11. In the morning, after the sweeps
 23.15 to 23.17 and sections 24 and 25 landed, "The names" and "The plan"
 were written; they stand as of then. In the evening, for the first
 release, the date line and "Where stoe stands" were rewritten against
-`main` at `352a12d`, and late that night again at `df703b0`, for the
+`main` at `d8fcfbd`, and late that night again at `1de258b`, for the
 first release candidate: they say what is true now. Every other section is
 as written on 2026-12-10, with the notes of the morning of 2026-12-11
 inside it, and is history. On 2026-12-11, late, item 23.27 (decision 0041)
@@ -109,7 +109,7 @@ the last says what they are now:
 
 ## Where stoe stands
 
-Read on 2026-12-11, late, against `main` at `df703b0`.
+Read on 2026-12-11, late, against `main` at `1de258b`.
 
 **Nothing is deployed.** Every proof is on a laptop: `./check`, Docker,
 `wrangler dev`. No tag, no release, no published image or binary. The
@@ -387,7 +387,7 @@ What it means for the plan:
 - The validator's wording, and that a title of only spaces passes.
 - #181 (the CUE schemas) carries attribution lines in its commit and
   pull request, against the rule under "How the owner works". It was
-  squashed onto `main` as `5a59b59` with `gh pr merge --squash`, not
+  squashed onto `main` as `9da6567` with `gh pr merge --squash`, not
   `--auto`. `main` was not rewritten.
 - 24.1, `check`: faults go to stdout, a file that cannot be read to
   stderr with exit 2. Columns count bytes from 1, as serde does. A draft
