@@ -50,6 +50,8 @@ fn moved(id: &str, from: &str, to: &str, reason: Reason) -> Moved {
         from: from.to_string(),
         to: to.to_string(),
         reason,
+        event: None,
+        record: Default::default(),
     }
 }
 
@@ -210,6 +212,7 @@ fn decision_0025_a_record_let_go_says_its_id_and_the_state_it_left() -> TestResu
         [Gone {
             id: "1".to_string(),
             from: "checking".to_string(),
+            record: Default::default(),
         }]
     );
     assert!(stepped.moved.is_empty());

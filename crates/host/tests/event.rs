@@ -7,15 +7,18 @@
 use std::error::Error;
 use std::path::PathBuf;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use stoe_engine::step::Ending;
-use stoe_engine::{Gone, Line, Moved, Reason, Started, Stepped, Verb};
-use stoe_host::event::{CUT, Event, Kind, LOG_KEEP, gone_line, kept_end, label, rfc3339};
+use stoe_engine::{Carry, Gone, Line, Moved, Reason, Started, Stepped, Verb};
+use stoe_host::event::{
+    CUT, Event, Kind, LOG_KEEP, RECORD_KEEP, gone_line, kept_end, label, rfc3339,
+};
 use stoe_host::threading::{Adapter, AdapterTo, Threading};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The example events in `adapters/examples.jsonl`, one of each type.
+/// The example events in `adapters/examples.jsonl`: one of each type, then
+/// four that carry fields of their record (decision 0039).
 fn examples() -> Result<Vec<Value>, Box<dyn Error>> {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../adapters/examples.jsonl");
     let text = std::fs::read_to_string(file)?;
@@ -32,6 +35,42 @@ fn written(event: &Event, example: &Value) -> Result<Value, Box<dyn Error>> {
     let mut json: Value = serde_json::from_str(&event.to_json("issues", id, 0))?;
     json["time"] = example["time"].clone();
     Ok(json)
+}
+
+/// The four examples that carry fields of their record (decision 0039):
+/// a `posted`, two `moved` of a way out with an `event`, and an `ended`
+/// whose named fields were past 16 KiB.
+fn carrying() -> Result<Vec<Event>, Box<dyn Error>> {
+    let fields = |value: Value| match value {
+        Value::Object(map) => Ok(map),
+        _ => Err("not an object"),
+    };
+    let answered = |id: &str, record: Value| -> Result<Event, Box<dyn Error>> {
+        Ok(Event::moved(&Moved {
+            id: id.to_string(),
+            from: "asking".to_string(),
+            to: "answered".to_string(),
+            reason: Reason::Completed,
+            event: Some("model-answered".to_string()),
+            record: fields(record)?,
+        }))
+    };
+    let mut ended = Event::ended("issue-5", "asking", &Line::from("./ask"), 2_100);
+    ended.data.exit = Some(0);
+    ended.data.stderr = Some(String::new());
+    let long = fields(json!({ "text": "x".repeat(RECORD_KEEP) }))?;
+    Ok(vec![
+        Event::posted("issue-3", "asking").carrying(fields(json!({ "repo": "a/b", "issue": 7 }))?),
+        answered(
+            "issue-3",
+            json!({ "repo": "a/b", "issue": 7, "model": "m", "usage": { "in": 4100, "out": 310 } }),
+        )?,
+        answered(
+            "issue-4",
+            json!({ "repo": "a/b", "issue": 8, "model": "m", "usage": { "in": 900, "out": 120 } }),
+        )?,
+        ended.carrying(long),
+    ])
 }
 
 /// Decision 0025, points 1 and "Read without asking". Each of the six
@@ -54,18 +93,26 @@ fn decision_0025_each_event_is_the_example_of_its_type() -> TestResult {
             from: "open".to_string(),
             to: "failed".to_string(),
             reason: Reason::Failed,
+            event: None,
+            record: Default::default(),
         }),
         Event::gone(&Gone {
             id: "issue-1".to_string(),
             from: "failed".to_string(),
+            record: Default::default(),
         }),
     ];
+    let mut built = built.to_vec();
+    built.extend(carrying()?);
     let examples = examples()?;
     assert_eq!(examples.len(), built.len());
     for (event, example) in built.iter().zip(&examples) {
         assert_eq!(&written(event, example)?, example);
     }
-    let types: Vec<&str> = built.iter().map(|event| event.kind.type_name()).collect();
+    let types: Vec<&str> = built[..6]
+        .iter()
+        .map(|event| event.kind.type_name())
+        .collect();
     let all: Vec<&str> = Kind::ALL.iter().map(|kind| kind.type_name()).collect();
     assert_eq!(
         types,
@@ -128,6 +175,8 @@ fn decision_0025_timed_out_is_the_hosts_word() {
             from: "checking".to_string(),
             to: "parked".to_string(),
             reason,
+            event: None,
+            record: Default::default(),
         })
         .timed_out()
         .data
@@ -160,14 +209,18 @@ fn decision_0034_point_6_a_step_makes_its_events_in_one_order() {
             from: "open".to_string(),
             to: "working".to_string(),
             reason: Reason::Failed,
+            event: None,
+            record: Default::default(),
         }],
         gone: vec![Gone {
             id: "a".to_string(),
             from: "done".to_string(),
+            record: Default::default(),
         }],
+        shown: Vec::new(),
         wake: None,
     };
-    let said = Event::stepped(&stepped);
+    let said = Event::stepped(&stepped, &Carry::default());
     assert_eq!(
         said,
         vec![
@@ -183,9 +236,10 @@ fn decision_0034_point_6_a_step_makes_its_events_in_one_order() {
         outcomes: Vec::new(),
         moved: Vec::new(),
         gone: Vec::new(),
+        shown: Vec::new(),
         wake: Some(5),
     };
-    assert!(Event::stepped(&none).is_empty());
+    assert!(Event::stepped(&none, &Carry::default()).is_empty());
 }
 
 /// Decision 0034, point 6, with decision 0025, points 1 and 5. A command's
@@ -230,6 +284,7 @@ fn stoe_gone_is_one_line_with_the_state_it_left() {
     let gone = Gone {
         id: "a".to_string(),
         from: "done".to_string(),
+        record: Default::default(),
     };
     assert_eq!(
         gone_line(&gone),

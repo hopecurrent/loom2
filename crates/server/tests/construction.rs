@@ -9,6 +9,7 @@ use std::error::Error;
 use serde_json::Value;
 use stoe_core::{Exited, StoManifest, Transition};
 use stoe_engine::{
+    Carry,
     construct::{ConstructionError, Sto, StoParts},
     failure::FailureKind,
 };
@@ -57,6 +58,7 @@ fn parts<R>(table: Vec<Transition<R>>) -> StoParts<R> {
         states,
         timeouts: Vec::new(),
         commands: Vec::new(),
+        carry: Carry::default(),
     }
 }
 

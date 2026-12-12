@@ -22,6 +22,10 @@
 > 2026-12-11: the program that runs is a **sto**, where this file said
 > "loom" (decision 0033), and the file, `specs/loom.md` until then, is
 > `specs/sto.md`. Words only: no requirement and no id changed.
+>
+> 2026-12-11: §2.10 for decision 0039 (item 31.1): `STOE-words` has
+> `event`, `name` and `fields`, `STOE-state-only` lets an `event` name a
+> field, and `STOE-carry` is new.
 
 A sto is a mechanical gate: it consumes records, checks them against a
 declared set of rules, and produces records that become input for other stos.
@@ -344,7 +348,7 @@ Overtaken by decision 0019; removed in 22.25.
 of its own states. A record MUST NOT name another record or be its input.
 
 **`STOE-state-only`.** The engine MUST read nothing of a record but its
-`state`, unless a condition in the weave names a field. It MUST read
+`state`, unless a condition or an `event` in the weave names a field. It MUST read
 nothing of an envelope. The ID a record is held under is the store's to hand
 out, and the engine MUST NOT look inside it.
 
@@ -358,7 +362,25 @@ and the host MUST NOT be told which record the command is for.
 **`STOE-words`.** The language MUST have these words and no other: `start`;
 `state`, `move`, `go`, `when`, `otherwise`, `after`; `run`, `take`, `query`,
 `completed`, `failed`; `field`, a comparison (`eq`, `ne`, `lt`, `le`, `gt`,
-`ge`), `all`, `any`, `not`. It MUST be written as JSON (decision 0020).
+`ge`), `all`, `any`, `not`; `event`, `name`, `fields`. It MUST be written as
+JSON (decision 0020).
+
+**`STOE-carry`.** A weave MAY name fields of its records, as
+`"event": { "fields": [...] }` at its top, and a way out MAY have
+`"event": { "name": "...", "fields": [...] }`; `event` MUST NOT be read on
+a state, and a way out's `name` MUST NOT be empty (decision 0039). A field
+is named by its name at the record's top level. Every event about a record
+MUST carry, in `data.record`, the fields named at the top that the record
+has, with their values whole, as the record is when the event is said: a
+`moved`, an `ended` and a `gone` after a `take`. `refused` MUST carry them
+from what was posted. The `moved` of a way out with an `event` MUST also
+carry that way's fields, and its `name` as `data.event`; the name MUST NOT
+be an event's `type`, and no type is added to the six. A named field the
+record has not MUST be left out, and `record` MUST be left out when it
+would be empty. When the named fields write as more than 16 KiB of JSON,
+`record` MUST be left out of that event and `data` MUST say
+`"record_cut": true`; the record itself is not touched. A weave with no
+`event` MUST say each event as it did before decision 0039, byte for byte.
 
 **`STOE-side-channel`.** A sender MAY name the state a record is placed in,
 and a record sent with no state named MUST be placed at the start. A record

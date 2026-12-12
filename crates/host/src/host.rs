@@ -404,6 +404,9 @@ where
     ) -> Result<String, SubmitError> {
         let record = serve::posted(body)?;
         let key = serve::idempotency_key(key)?;
+        // What a weave names of the record, as it was posted: what its
+        // `posted` or `refused` carries (decision 0039, points 4 and 11).
+        let carried = self.engine.sto().carry().carried(&record, &[]);
         let local = |error: S::Error| SubmitError::Local {
             message: format!("record store: {error}"),
         };
@@ -443,7 +446,8 @@ where
                 // The post is refused whether or not its step was kept
                 // (decision 0035, "Where the two hosts differ").
                 if let Some(reason) = refusal {
-                    self.say(&Event::refused(&sender, &reason), now);
+                    let refused = Event::refused(&sender, &reason).carrying(carried);
+                    self.say(&refused, now);
                 }
                 return Err(error);
             }
@@ -455,7 +459,7 @@ where
             _ => None,
         };
         if let Some(event) = event {
-            self.say(&event, now);
+            self.say(&event.carrying(carried), now);
         }
         // Nothing the step started is started until what it wrote is kept.
         self.stepped(stepped, now);
@@ -548,8 +552,15 @@ where
         // is owed no longer.
         self.running.remove(&number);
         self.owed.remove(&number);
+        // It carries the named fields of the record as the step left it.
         if let Some(told) = told {
-            self.say(&told, now);
+            let record = stepped
+                .shown
+                .iter()
+                .find(|shown| shown.number == number)
+                .map(|shown| shown.record.clone())
+                .unwrap_or_default();
+            self.say(&told.carrying(record), now);
         }
         self.stepped(stepped, now);
         Ok(())
@@ -649,7 +660,7 @@ where
     /// The events the step makes ([`Event::stepped`]) are said at the time
     /// `now`, in their order.
     fn stepped(&mut self, stepped: Stepped, now: u64) {
-        for event in Event::stepped(&stepped) {
+        for event in Event::stepped(&stepped, self.engine.sto().carry()) {
             self.say(&event, now);
         }
         for started in stepped.started {

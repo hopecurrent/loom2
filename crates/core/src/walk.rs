@@ -41,7 +41,10 @@ pub fn way_out<R, P>(
     params: &P,
     at: impl Into<Times>,
 ) -> WayOut {
-    ladder(table, state, record, None, None, params, at.into())
+    opened(
+        table,
+        open_row(table, state, record, None, None, params, at),
+    )
 }
 
 /// **`STOE-exit`** / **`STOE-ladder`.** The way out a step takes for one
@@ -67,48 +70,43 @@ pub fn way_out_after<R, P>(
     params: &P,
     at: impl Into<Times>,
 ) -> WayOut {
-    ladder(
-        table,
-        state,
-        record,
-        Some(exited),
-        came_back,
-        params,
-        at.into(),
-    )
+    let row = open_row(table, state, record, Some(exited), came_back, params, at);
+    opened(table, row)
 }
 
-/// The one loop of [`way_out`] and [`way_out_after`]: the first open row out
-/// of `state`, where a row after a command is open only when
-/// `exited` is how it says the command ended. Each guard is handed
-/// `came_back`.
-fn ladder<R, P>(
+/// **`STOE-ladder`** / **`STOE-exit`.** Where the row [`way_out`] or
+/// [`way_out_after`] would take stands in `table`, counted from 0; `None`
+/// when none is open. `exited` is how the state's command ended, for the
+/// try after it, and `None` for any other try. What a weave wrote of the
+/// way out taken is found by it (decision 0039).
+pub fn open_row<R, P>(
     table: &[Transition<R, P>],
     state: &str,
     record: &R,
     exited: Option<Exited>,
     came_back: Option<&Value>,
     params: &P,
-    at: Times,
-) -> WayOut {
-    for row in table {
-        if row.from != state {
-            continue;
-        }
-        if row.exited.is_some() && row.exited != exited {
-            continue;
-        }
-        let open = row
-            .guard
-            .as_ref()
-            .is_none_or(|guard| guard(record, came_back, params, at).is_none());
-        if open {
-            return WayOut::Open {
-                event: row.event.clone(),
-                new_state: row.to.clone(),
-                reason: row.opened(),
-            };
-        }
+    at: impl Into<Times>,
+) -> Option<usize> {
+    let at = at.into();
+    table.iter().position(|row| {
+        row.from == state
+            && (row.exited.is_none() || row.exited == exited)
+            && row
+                .guard
+                .as_ref()
+                .is_none_or(|guard| guard(record, came_back, params, at).is_none())
+    })
+}
+
+/// The way out that is row `row` of `table`, as [`open_row`] found it.
+fn opened<R, P>(table: &[Transition<R, P>], row: Option<usize>) -> WayOut {
+    match row.and_then(|index| table.get(index)) {
+        Some(row) => WayOut::Open {
+            event: row.event.clone(),
+            new_state: row.to.clone(),
+            reason: row.opened(),
+        },
+        None => WayOut::Stays,
     }
-    WayOut::Stays
 }

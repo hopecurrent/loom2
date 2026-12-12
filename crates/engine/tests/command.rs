@@ -631,6 +631,7 @@ fn gone_from_checking() -> Gone {
     Gone {
         id: "1".to_string(),
         from: "checking".to_string(),
+        record: Default::default(),
     }
 }
 

@@ -17,4 +17,4 @@ mod walk;
 pub use expr::{Expr, Op};
 pub use guard::{all, any, not};
 pub use types::{Exited, Guard, Opened, StoManifest, Times, Transition, WayOut};
-pub use walk::{way_out, way_out_after};
+pub use walk::{open_row, way_out, way_out_after};
