@@ -1088,6 +1088,23 @@ Fly.io and Cloudflare, and calls it.
 |---|---|---|---|---|---|
 | [30.1](../design/work/30.1-the-clickhouse-adapter-sets-itself-up.md) | `adapters/clickhouse/setup` makes a ClickHouse ready for Stoe's events: `table`, `users` (two writers and two readers, one grant each), `credentials writer\|reader` (the one of the pair not in use), `address`, `intended`; a test proves it against a ClickHouse in Docker (issue #269) | S | — | #263 | — |
 
+## 31. An event carries fields of its record (two items)
+
+Decision 0039. Its points 6 to 17 are the writer's choice, made on the
+owner's word ("0039 - idc"), and the owner may change any of them. The
+owner, 2026-12-11: "we can't hardcode what this weave wants into stoe",
+and "I think it's ok to add to it."
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [31.1](../design/work/31.1-an-event-carries-fields-of-its-record.md) | `event` at the top of a weave names fields of the record every event about it carries, as `data.record`; a way out's `event` names its move, `data.event`, and carries more. Read and refused as the rest of a weave; past 16 KiB `data.record_cut`; a weave with none says what it said, byte for byte; the ClickHouse table takes it with no migration | S | done | — | — |
+| [31.2](../design/work/31.2-the-weavecode-version-is-0-1.md) | The weavecode version is 0.1: `"weavecode": 0.1` is the only one read, `1` included refused, and `GET /health` says it as `version`. Every weave in `examples/`, `cue/weavecode.cue`, the reader, the documents | S | — | 31.1 | — |
+
+**Not in this repository.** The design loop weave's repository follows
+31.2 with its own weaves, and decides for itself whether its own table of
+what its calls cost goes, once its commands put what a call cost in the
+record (decision 0039, "Not in this decision").
+
 ## Dependency graph
 
 ```
@@ -1145,6 +1162,8 @@ Fly.io and Cloudflare, and calls it.
 22.19, 22.20 → 22.21 → 22.22 → 22.23 → 22.36 → 22.37 → 22.29 → 22.30
 22.30 → 22.31 → 22.32 → 22.38 → 22.33 → 22.34 → 22.24 → 22.35 → 22.39 → 22.25 → 22.26
 22.35 → 20.9          22.14 → 20.10.e          22.26 ← 20.8.a
+
+31.1 → 31.2
 ```
 
 **Parallel lanes.** §2 and §3 share no files: two workers can run them at once.

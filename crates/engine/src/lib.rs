@@ -13,12 +13,14 @@
 //!
 //! - [`define`] and [`construct`]: a sto's weave, and the checks that
 //!   make it a [`Sto`](construct::Sto).
+//! - [`carry`]: what a weave says its events carry of a record.
 //! - [`record`]: the strictly pure function that steps one record.
 //! - [`store`]: what the engine asks of the place records are kept, and the
 //!   store kept in memory.
 //! - [`step`]: the engine, a validated weave and a store.
 //! - [`failure`]: the kinds of failure a sto can meet.
 
+pub mod carry;
 pub mod construct;
 pub mod define;
 pub mod failure;
@@ -26,8 +28,9 @@ pub mod record;
 pub mod step;
 pub mod store;
 
+pub use carry::{Carried, Carry, WayEvent};
 pub use construct::{Command, Line, Verb};
 pub use record::{Arrival, Defined, Held, RecordStep, Started, Unreadable, Unwritable};
 pub use record::{place, step_after, step_record};
-pub use step::{Ended, Engine, Gone, Moved, Outcome, Reason, StepError, Stepped};
+pub use step::{Ended, Engine, Gone, Moved, Outcome, Reason, Shown, StepError, Stepped};
 pub use store::{MemoryStore, Store};

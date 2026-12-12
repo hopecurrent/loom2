@@ -14,6 +14,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use stoe_core::{Exited, StoManifest, Transition};
 
+use crate::carry::Carry;
 use crate::failure::FailureKind;
 use crate::record::Defined;
 
@@ -39,6 +40,8 @@ pub struct StoParts<R, P = ()> {
     pub timeouts: Vec<Timeout>,
     /// Each state's command, at most one for a state (`STOE-verb`).
     pub commands: Vec<Command>,
+    /// What the sto's events carry of a record (decision 0039).
+    pub carry: Carry,
 }
 
 impl<R, P> StoParts<R, P> {
@@ -49,6 +52,7 @@ impl<R, P> StoParts<R, P> {
             .commanding(&self.commands)
             .starting(&self.start)
             .timing(&self.timeouts)
+            .carrying(&self.carry)
     }
 }
 
@@ -173,6 +177,7 @@ pub struct Sto<R, P = ()> {
     states: Vec<String>,
     timeouts: Vec<Timeout>,
     commands: Vec<Command>,
+    carry: Carry,
 }
 
 impl<R, P> Sto<R, P> {
@@ -201,6 +206,7 @@ impl<R, P> Sto<R, P> {
             states,
             timeouts,
             commands,
+            carry,
         } = parts;
 
         let mut errors = check_table_and_commands(&table, &commands, &timeouts);
@@ -216,6 +222,7 @@ impl<R, P> Sto<R, P> {
             states,
             timeouts,
             commands,
+            carry,
         })
     }
 
@@ -263,6 +270,13 @@ impl<R, P> Sto<R, P> {
         self.commands.iter().find(|command| command.state == state)
     }
 
+    /// What the sto's events carry of a record, as its weave says
+    /// (decision 0039).
+    #[must_use]
+    pub fn carry(&self) -> &Carry {
+        &self.carry
+    }
+
     /// What a step reads of this sto.
     #[must_use]
     pub fn defined(&self) -> Defined<'_, R, P> {
@@ -270,6 +284,7 @@ impl<R, P> Sto<R, P> {
             .commanding(&self.commands)
             .starting(&self.start)
             .timing(&self.timeouts)
+            .carrying(&self.carry)
     }
 }
 

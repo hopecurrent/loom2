@@ -5,7 +5,8 @@
 //! proof that the table takes Stoe's events is here, not on a service: a
 //! ClickHouse is started for the test and removed after it, the script
 //! makes the table and the users, every event of `adapters/examples.jsonl`
-//! is posted as a writer and read back as a reader. The test that needs
+//! is posted as a writer and read back as a reader, what a weave named of
+//! a record (decision 0039) with it. The test that needs
 //! Docker is skipped, and says so, when `docker` cannot be run; the
 //! pipeline's runner has it.
 
@@ -15,7 +16,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -34,6 +35,18 @@ const DATA_FIELDS: [&str; 8] = [
     "stderr",
     "duration_ms",
 ];
+
+/// What `data` holds of what a weave names (decision 0039, point 9): the
+/// way out's `event`, and `record_cut` when `record` was too long.
+const CARRIED: [&str; 2] = ["event", "record_cut"];
+
+/// What `adapters/README.md` gives as a query over what events carry: a
+/// number summed by a name, both fields of the record.
+const SUMMED: &str = "SELECT data.record.model::String AS model, \
+    sum(data.record.usage.in::UInt64) AS tokens_in, count() AS answers \
+    FROM stoe_events \
+    WHERE type = 'stoelzl.record.moved' AND data.event = 'model-answered' \
+    GROUP BY model ORDER BY model FORMAT JSONEachRow";
 
 fn adapters() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../adapters")
@@ -195,8 +208,10 @@ async fn ask(
 
 /// Decision 0037. The table and the users made by the script, every event
 /// of `adapters/examples.jsonl` posted as a writer to the address the
-/// script writes, each read back as a reader with each field in its column;
-/// the writer may not read and the reader may not write; a new key never
+/// script writes, each read back as a reader with each field in its column
+/// and, by decision 0039, point 14, `data.record`, `data.event` and
+/// `data.record_cut` as they were sent, with no migration, and a carried
+/// number summed by a carried name; the writer may not read and the reader may not write; a new key never
 /// locks out the user in use; a user given more than its grant is brought
 /// back to it, and one given a role stops `users`; `intended` takes its
 /// source as a parameter.
@@ -252,7 +267,8 @@ async fn decision_0037_setup_makes_a_clickhouse_take_every_event() -> TestResult
         toUInt8(time = parseDateTime64BestEffort({time:String}, 3, 'UTC')) AS same_time, \
         data.from AS from, data.to AS to, data.reason AS reason, data.message AS message, \
         data.command AS command, data.exit AS exit, data.stderr AS stderr, \
-        data.duration_ms AS duration_ms \
+        data.duration_ms AS duration_ms, \
+        data.^record AS record, data.event AS event, data.record_cut AS record_cut \
         FROM stoe_events WHERE id = {id:String} FORMAT JSONEachRow";
     for line in events.lines() {
         let event: Value = serde_json::from_str(line)?;
@@ -286,7 +302,35 @@ async fn decision_0037_setup_makes_a_clickhouse_take_every_event() -> TestResult
             let sent = event["data"].get(field).cloned().unwrap_or(Value::Null);
             assert_eq!(row[field], sent, "{id}: data.{field}");
         }
+        // Decision 0039, point 14: what a weave names is taken as it is,
+        // with no migration, and reads back whole.
+        let record = event["data"].get("record").cloned();
+        assert_eq!(
+            row["record"],
+            record.unwrap_or_else(|| json!({})),
+            "{id}: data.record"
+        );
+        for field in CARRIED {
+            let sent = event["data"].get(field).cloned().unwrap_or(Value::Null);
+            assert_eq!(row[field], sent, "{id}: data.{field}");
+        }
     }
+
+    // A number the records carry, summed by a name they carry.
+    let (status, answer) = ask(
+        &client,
+        &query,
+        as_reader,
+        &[("output_format_json_quote_64bit_integers", "0")],
+        SUMMED.to_string(),
+    )
+    .await?;
+    assert_eq!(status, 200, "{answer}");
+    let summed: Value = serde_json::from_str(answer.trim_end())?;
+    assert_eq!(
+        summed,
+        json!({ "model": "m", "tokens_in": 5000, "answers": 2 })
+    );
 
     // The writer may not read; the reader may not write.
     let count = "SELECT count() FROM stoe_events".to_string();

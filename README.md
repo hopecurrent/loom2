@@ -140,6 +140,11 @@ have one command and its ways out under `move`:
   `gt`, `ge`, `all`, `any` and `not`.
 - A record with no way out open after its command ends is gone, and the
   host says so in one line.
+- `"event": { "fields": ["repo", "issue"] }` at the top names fields of
+  the record that every event about it carries, as `data.record`. A way out
+  may have `"event": { "name": "answered", "fields": ["usage"] }`: the
+  move that takes it says `name` as `data.event`, and carries those fields
+  too.
 
 A weave's file ends in `.sto.json`. [`schema/`](schema) holds a JSON
 Schema for a weave and for a threading.
@@ -204,6 +209,7 @@ who can reach the port can post a record, and so have a command run.
 
 Six events, as CloudEvents, go to the adapters the threading lists: a
 record posted, refused, moved or gone, and a command started or ended.
+Each carries the fields of its record that the weave names, up to 16 KiB.
 An adapter that fails stops nothing.
 
 ## The tools

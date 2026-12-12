@@ -132,6 +132,12 @@
 //!   ```
 //! - A way out runs nothing: `run` written on a way out is an error that
 //!   says so, and that a state has a command (decision 0018).
+//! - `event` at the top, `{ "fields": [...] }`, names fields of the record
+//!   every event about it carries; on a way out, `{ "name": "...",
+//!   "fields": [...] }` names the move that takes it and the fields it
+//!   carries more (decision 0039). `event` on a state is a key the
+//!   document does not know, and a way out's `name` may not be empty.
+//!   [`Weave::event`], [`State::event`] and [`Exit::event`] write them.
 //! - A length of time is a whole number and a unit: `ms`, `s`, `m`, `h` or
 //!   `d`.
 //! - `start` names the start, at the top of the document (decision 0020,
@@ -150,6 +156,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use stoe_core::{Exited, Expr, Guard, StoManifest, Times, Transition};
 
+use crate::carry::{Carry, WayEvent};
 use crate::construct::{
     Command, ConstructionError, Line, StoParts, Timeout, Verb, check_table_and_commands,
 };
@@ -229,6 +236,7 @@ pub struct WayOut {
     from: String,
     condition: Condition,
     to: String,
+    event: Option<WayEvent>,
 }
 
 impl WayOut {
@@ -236,6 +244,13 @@ impl WayOut {
     #[must_use]
     pub fn to(&self) -> &str {
         &self.to
+    }
+
+    /// Its `event`, said on the move that takes it, when it has one
+    /// (decision 0039, point 6).
+    #[must_use]
+    pub const fn event(&self) -> Option<&WayEvent> {
+        self.event.as_ref()
     }
 
     /// **`STOE-exit`.** How the state's command ended, for `completed` or
@@ -266,7 +281,7 @@ impl WayOut {
     }
 
     /// The row's name, which the build gives: `from->to`.
-    fn event(&self) -> String {
+    fn row_name(&self) -> String {
         format!("{}->{}", self.from, self.to)
     }
 }
@@ -285,6 +300,9 @@ pub struct Weave {
     ways: Vec<WayOut>,
     /// **`STOE-verb`.** Each state's command, in the order written.
     commands: Vec<Command>,
+    /// The fields every event about a record carries, as its top `event`
+    /// names them, when it has one (decision 0039).
+    event: Option<Vec<String>>,
 }
 
 impl Weave {
@@ -328,6 +346,25 @@ impl Weave {
     pub fn start(mut self, state: impl Into<String>) -> Self {
         self.start = state.into();
         self
+    }
+
+    /// `"event": { "fields": fields }` at the top: the fields of the record
+    /// every event about it carries (decision 0039).
+    #[must_use]
+    pub fn event<F: Into<String>>(mut self, fields: impl IntoIterator<Item = F>) -> Self {
+        self.event = Some(fields.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// The way out written last is said on its move as `name`, carrying
+    /// `fields` more (decision 0039).
+    fn name_last<F: Into<String>>(&mut self, name: &str, fields: impl IntoIterator<Item = F>) {
+        if let Some(way) = self.ways.last_mut() {
+            way.event = Some(WayEvent {
+                name: name.to_string(),
+                fields: fields.into_iter().map(Into::into).collect(),
+            });
+        }
     }
 
     /// Open the state `name`: the ways out written next leave it.
@@ -378,7 +415,7 @@ impl Weave {
             .iter()
             .map(|way| Transition {
                 from: way.from.clone(),
-                event: way.event(),
+                event: way.row_name(),
                 guard: way.condition.open_when(),
                 to: way.to.clone(),
                 exited: way.condition.exited(),
@@ -436,6 +473,10 @@ impl Weave {
             states,
             timeouts,
             commands: self.commands,
+            carry: Carry {
+                fields: self.event.unwrap_or_default(),
+                ways: self.ways.into_iter().map(|way| way.event).collect(),
+            },
         })
     }
 
@@ -648,6 +689,21 @@ impl<const WRITTEN: bool> State<WRITTEN> {
     }
 }
 
+impl State<true> {
+    /// `"event": { "name": name, "fields": fields }` on the way out just
+    /// written: its move is said as `name`, carrying `fields` more
+    /// (decision 0039).
+    #[must_use]
+    pub fn event<F: Into<String>>(
+        mut self,
+        name: &str,
+        fields: impl IntoIterator<Item = F>,
+    ) -> Self {
+        self.weave.name_last(name, fields);
+        self
+    }
+}
+
 impl State<false> {
     /// **`STOE-verb`.** `"run": line`: the state's command, run with the
     /// record left as it was. `line` is a string, the line to run, or a
@@ -724,6 +780,17 @@ impl Exit {
         self.state
     }
 
+    /// `"event"` on the way out just written; see [`State::event`].
+    #[must_use]
+    pub fn event<F: Into<String>>(
+        mut self,
+        name: &str,
+        fields: impl IntoIterator<Item = F>,
+    ) -> Self {
+        self.state.weave.name_last(name, fields);
+        self
+    }
+
     /// The next way out after the command; see [`State::completed`].
     #[must_use]
     pub fn completed(self, target: impl Into<String>) -> Self {
@@ -775,6 +842,7 @@ impl Conditioned {
             from: self.state.clone(),
             condition: self.condition,
             to: target.into(),
+            event: None,
         });
         State {
             weave: self.weave,

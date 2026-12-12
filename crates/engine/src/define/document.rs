@@ -15,6 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use stoe_core::{Exited, Expr};
 
 use super::{Condition, WayOut, Weave};
+use crate::carry::WayEvent;
 use crate::construct::{Command, Line, Verb};
 
 /// The units a length of time is written in, longest first, each with its
@@ -110,6 +111,9 @@ pub(super) struct Document {
     /// **`STOE-start`.** The start, at the top of the document.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     start: String,
+    /// The fields every event about a record carries (decision 0039).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    event: Option<TopEvent>,
     /// The key the entry states were written under before decision 0020:
     /// known, so that it is refused in words.
     #[serde(
@@ -141,6 +145,24 @@ pub(super) struct Document {
         deserialize_with = "schema_url"
     )]
     _schema: Option<IgnoredAny>,
+}
+
+/// The `event` at the top of a weave: the fields of the record every
+/// event about it carries (decision 0039, point 6).
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TopEvent {
+    fields: Vec<String>,
+}
+
+/// A way out's `event`: the move's name, and the fields it carries more
+/// (decision 0039, point 6).
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OneEvent {
+    name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fields: Vec<String>,
 }
 
 /// The weavecode versions this sto reads.
@@ -456,6 +478,7 @@ const WAY_KEYS: &[&str] = &[
     "after",
     "otherwise",
     "go",
+    "event",
     "run",
     "passed",
 ];
@@ -506,6 +529,9 @@ struct Way {
     otherwise: Option<GoesTo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     go: Option<String>,
+    /// What the move that takes it says more (decision 0039).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    event: Option<OneEvent>,
     /// The key a way out's runs were written under before decision 0018:
     /// known, so that it is refused in words.
     #[serde(default, skip_serializing)]
@@ -527,6 +553,10 @@ impl Way {
             after: None,
             otherwise: None,
             go: Some(way.to.clone()),
+            event: way.event.clone().map(|event| OneEvent {
+                name: event.name,
+                fields: event.fields,
+            }),
             run: None,
             passed: None,
         };
@@ -612,10 +642,20 @@ impl Way {
             (None, None, Some(span)) => Condition::After(span.0),
             _ => return Err(two()),
         };
+        let event = match self.event {
+            Some(OneEvent { name, .. }) if name.is_empty() => {
+                return Err(format!(
+                    "the way out to {to:?}: its `event` has an empty `name`; name the move, as in {{ \"name\": \"answered\" }}"
+                ));
+            }
+            Some(OneEvent { name, fields }) => Some(WayEvent { name, fields }),
+            None => None,
+        };
         Ok(WayOut {
             from: state.to_string(),
             condition,
             to,
+            event,
         })
     }
 }
@@ -684,6 +724,7 @@ impl From<Weave> for Document {
             weavecode: WEAVECODE.last().copied(),
             _loom: None,
             start: weave.start,
+            event: weave.event.map(|fields| TopEvent { fields }),
             _entries: None,
             state: States(states),
             _states: None,
@@ -707,6 +748,7 @@ impl TryFrom<Document> for Weave {
         }
         let mut weave = Self {
             start: document.start,
+            event: document.event.map(|event| event.fields),
             ..Self::default()
         };
         for (state, body) in document.state.0 {

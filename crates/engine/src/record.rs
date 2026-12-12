@@ -23,8 +23,9 @@ use std::fmt;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use stoe_core::{Exited, Opened, Times, Transition, WayOut, way_out, way_out_after};
+use stoe_core::{Exited, Opened, Times, Transition, WayOut, open_row, way_out};
 
+use crate::carry::{self, Carry};
 use crate::construct::{Command, Line, Timeout, Verb};
 use crate::failure::FailureKind;
 use crate::step::Reason;
@@ -185,7 +186,7 @@ impl Entry {
 }
 
 /// What a step reads of a sto's weave: its table, each state's
-/// command, its start and its timeouts.
+/// command, its start, its timeouts and what its events carry.
 pub struct Defined<'a, R, P = ()> {
     /// The transitions the sto allows.
     pub table: &'a [Transition<R, P>],
@@ -196,6 +197,8 @@ pub struct Defined<'a, R, P = ()> {
     pub start: Option<&'a str>,
     /// Each timeout of the table.
     pub timeouts: &'a [Timeout],
+    /// What the sto's events carry of a record (decision 0039).
+    pub carry: &'a Carry,
 }
 
 impl<'a, R, P> Defined<'a, R, P> {
@@ -208,6 +211,7 @@ impl<'a, R, P> Defined<'a, R, P> {
             commands: &[],
             start: None,
             timeouts: &[],
+            carry: &carry::NOTHING,
         }
     }
 
@@ -229,6 +233,13 @@ impl<'a, R, P> Defined<'a, R, P> {
     #[must_use]
     pub fn timing(mut self, timeouts: &'a [Timeout]) -> Self {
         self.timeouts = timeouts;
+        self
+    }
+
+    /// The same sto, its events carrying what `carry` says.
+    #[must_use]
+    pub fn carrying(mut self, carry: &'a Carry) -> Self {
+        self.carry = carry;
         self
     }
 }
@@ -365,6 +376,9 @@ pub struct RecordStep<R> {
     pub moved: bool,
     /// Why the way out it took was open, when it took one (decision 0025).
     pub reason: Option<Opened>,
+    /// Where the way out it took stands in the sto's table, when it took
+    /// one: what the weave wrote of it is found by it (decision 0039).
+    pub row: Option<usize>,
     /// **`STOE-gone`.** Whether the record is gone: its state's command
     /// ended a way for which no way out is written, or none is open. It
     /// did not move and started nothing, and is not to be held any longer.
@@ -497,13 +511,13 @@ where
     R: Serialize,
 {
     let at = Times::at(now).entered(held.since);
-    let way = way_out(sto.table, &held.state, held.record(), &(), at);
-    take(sto, held, way, now)
+    let row = open_row(sto.table, &held.state, held.record(), None, None, &(), at);
+    take(sto, held, row, now)
 }
 
 /// **`STOE-exit`.** Step one record at the time `now` when its state's
 /// command ended as `exited`: as [`step_record`], but the
-/// way out is the first open one by [`way_out_after`], so a way out written
+/// way out is the first open one by [`way_out_after`](stoe_core::way_out_after), so a way out written
 /// for how the command ended may be taken. A record that moves starts what
 /// any move does.
 ///
@@ -514,7 +528,7 @@ where
 /// place of the way out not written.
 ///
 /// **`STOE-query`.** `came_back` is what the state's `query` brought back,
-/// when it did: [`way_out_after`] hands it to each guard for this one try.
+/// when it did: [`way_out_after`](stoe_core::way_out_after) hands it to each guard for this one try.
 /// Nothing of it is written to the record or to what the step returns.
 ///
 /// Whether the exit is for the record's present stay is not this
@@ -535,45 +549,46 @@ where
     R: Serialize,
 {
     let at = Times::at(now).entered(held.since);
-    let way = way_out_after(
+    let row = open_row(
         sto.table,
         &held.state,
         held.record(),
-        exited,
+        Some(exited),
         came_back,
         &(),
         at,
     );
-    let gone = matches!(way, WayOut::Stays);
-    let mut step = take(sto, held, way, now)?;
+    let gone = row.is_none();
+    let mut step = take(sto, held, row, now)?;
     step.gone = gone;
     Ok(step)
 }
 
-/// `held` takes `way` at the time `now`: what [`step_record`] and
-/// [`step_after`] share once the way out is found.
+/// `held` takes the way out that is row `row` of the table at the time
+/// `now`, when one is open: what [`step_record`] and [`step_after`] share
+/// once the way out is found.
 fn take<R>(
     sto: &Defined<'_, R>,
     mut held: Held<R>,
-    way: WayOut,
+    row: Option<usize>,
     now: u64,
 ) -> Result<RecordStep<R>, Unwritable>
 where
     R: Serialize,
 {
-    let WayOut::Open {
-        new_state, reason, ..
-    } = way
-    else {
+    let Some((index, way)) = row.and_then(|index| Some((index, sto.table.get(index)?))) else {
         return Ok(RecordStep {
             wake: wake_of(sto, &held, now),
             held,
             moved: false,
             reason: None,
+            row: None,
             gone: false,
             started: None,
         });
     };
+    let new_state = way.to.clone();
+    let reason = way.opened();
 
     held.state.clone_from(&new_state);
     held.since = now;
@@ -587,6 +602,7 @@ where
         held,
         moved: true,
         reason: Some(reason),
+        row: Some(index),
         gone: false,
         started,
     })

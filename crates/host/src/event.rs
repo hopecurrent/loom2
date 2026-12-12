@@ -20,6 +20,15 @@
 //! | `stoelzl.command.started` | `from`, `command` |
 //! | `stoelzl.command.ended` | `from`, `command`, `exit`, `stderr`, `duration_ms`; `reason` (`TimedOut`) and `message` when they apply |
 //!
+//! A weave may name fields of its records (decision 0039). Then every
+//! event about a record carries, in `data.record`, those of them the
+//! record has, as it is when the event is said; `refused` carries them
+//! from what was posted. A way out's `event` adds its name, as
+//! `data.event`, and its own fields, to the `moved` of that move. Named
+//! fields that write as more than [`RECORD_KEEP`] bytes of JSON are left
+//! out, and `data` says `"record_cut": true` in their place. A weave that
+//! names none says each event as before, byte for byte.
+//!
 //! What both hosts do alike with them is written here once (decision 0034,
 //! point 6): the events a step makes, in their order ([`Event::stepped`]),
 //! the event a command's ending is said as ([`Event::ending`]), the line
@@ -27,9 +36,9 @@
 //! query ([`label`]).
 
 use serde::Serialize;
-use stoe_engine::Stepped;
 use stoe_engine::construct::Line;
 use stoe_engine::step::{Ending, Gone, Moved, Reason};
+use stoe_engine::{Carried, Carry, Stepped};
 
 /// What a stderr that was cut starts with, and the end of a stderr that is
 /// kept: the engine's, because `step` keeps the log's end as the events
@@ -46,6 +55,10 @@ pub const CONTENT_TYPE: &str = "application/cloudevents+json";
 /// How much of the end of one command's stderr is kept when the threading
 /// says nothing: 8 KB (decision 0025, point 5).
 pub const LOG_KEEP: usize = 8 * 1024;
+
+/// How many bytes the named fields of a record may write as, as JSON, for
+/// one event to carry them: 16 KiB (decision 0039, point 15).
+pub const RECORD_KEEP: usize = 16 * 1024;
 
 /// Which of the six an event is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -96,8 +109,9 @@ impl Kind {
     }
 }
 
-/// What an event's `data` holds: what applies of the eight. A field that
-/// does not apply is left out.
+/// What an event's `data` holds: what applies of the eight, and what a
+/// weave names of the record (decision 0039). A field that does not apply
+/// is left out.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Data {
     /// The state the record left, or is in while its command runs.
@@ -124,6 +138,18 @@ pub struct Data {
     /// How long the command ran, in milliseconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
+    /// The name of the way out's `event`, on the `moved` of a way out that
+    /// has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+    /// The named fields the record has, and their values; left out when it
+    /// has none of them, or when they are too long to carry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub record: Option<Carried>,
+    /// `true` when the named fields wrote as more than [`RECORD_KEEP`]
+    /// bytes and `record` was left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub record_cut: Option<bool>,
 }
 
 /// One event, before it is given its ID, its source and its time.
@@ -168,7 +194,8 @@ impl Event {
         )
     }
 
-    /// A record took a way out, as `step` says it did.
+    /// A record took a way out, as `step` says it did, with the way out's
+    /// `event` and the record's named fields as the step gives them.
     #[must_use]
     pub fn moved(moved: &Moved) -> Self {
         Self::of(
@@ -178,12 +205,14 @@ impl Event {
                 from: Some(moved.from.clone()),
                 to: Some(moved.to.clone()),
                 reason: Some(moved.reason),
+                event: moved.event.clone(),
                 ..Data::default()
             },
         )
+        .carrying(moved.record.clone())
     }
 
-    /// A record was let go, as `step` says it was.
+    /// A record was let go, as `step` says it was, with its named fields.
     #[must_use]
     pub fn gone(gone: &Gone) -> Self {
         Self::of(
@@ -195,6 +224,26 @@ impl Event {
                 ..Data::default()
             },
         )
+        .carrying(gone.record.clone())
+    }
+
+    /// The same event, carrying `record`, the named fields of its record
+    /// (decision 0039): as `data.record`, unless they write as more than
+    /// [`RECORD_KEEP`] bytes of JSON, when `data` says `"record_cut": true`
+    /// instead. Nothing named, nothing carried.
+    #[must_use]
+    pub fn carrying(mut self, record: Carried) -> Self {
+        if record.is_empty() {
+            return self;
+        }
+        // A map of JSON values with string keys: writing it cannot fail.
+        let written = serde_json::to_string(&record).map_or(usize::MAX, |json| json.len());
+        if written > RECORD_KEEP {
+            self.data.record_cut = Some(true);
+        } else {
+            self.data.record = Some(record);
+        }
+        self
     }
 
     /// The command `line` of the state `from` was started for the record
@@ -232,17 +281,18 @@ impl Event {
 
     /// The events `stepped`, what one step did, makes, in their order: a
     /// move for each record moved, then one for each record gone, then one
-    /// for each command started. A move says the reason the step says:
+    /// for each command started, which carries what `carry` names of the
+    /// record the command is handed. A move says the reason the step says:
     /// `TimedOut` for a command that ran past its limit. What arrived is
     /// said by the host, which knows what it was posted.
     #[must_use]
-    pub fn stepped(stepped: &Stepped) -> Vec<Self> {
+    pub fn stepped(stepped: &Stepped, carry: &Carry) -> Vec<Self> {
         let moved = stepped.moved.iter().map(Self::moved);
         let gone = stepped.gone.iter().map(Self::gone);
-        let started = stepped
-            .started
-            .iter()
-            .map(|started| Self::started(&started.id, &started.state, &started.line));
+        let started = stepped.started.iter().map(|started| {
+            Self::started(&started.id, &started.state, &started.line)
+                .carrying(carry.carried(&started.record, &[]))
+        });
         moved.chain(gone).chain(started).collect()
     }
 
