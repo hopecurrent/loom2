@@ -1,1 +1,1 @@
-{"weavecode":1,"start":"a","state":{"a":{"run":["x",1],"move":[{"completed":"b"}]}}}
+{"weavecode":0.1,"start":"a","state":{"a":{"run":["x",1],"move":[{"completed":"b"}]}}}

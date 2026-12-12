@@ -18,7 +18,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 /// A weave whose `queued` takes `work`, whose `checking` runs `check`, and
 /// whose `asking` queries the list `["./bin/ask", "--now"]`.
 const WEAVE: &str = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "queued",
   "state": {
     "queued": {
@@ -206,7 +206,7 @@ fn check_0026_checks_the_weave_the_threading_names() -> TestResult {
     let folder = Folder::new("weave")?;
     folder.write(
         "weave.json",
-        r#"{ "weavecode": 1, "start": "nowhere", "state": { "done": {} } }"#,
+        r#"{ "weavecode": 0.1, "start": "nowhere", "state": { "done": {} } }"#,
     )?;
     folder.write("threading.json", r#"{ "weave": "weave.json" }"#)?;
 
@@ -214,7 +214,7 @@ fn check_0026_checks_the_weave_the_threading_names() -> TestResult {
     let alone = folder.sto(&["check", "weave.json"])?;
 
     assert_eq!(threaded.status.code(), Some(1));
-    assert!(text(&threaded.stdout).starts_with("weave.json:1:19: "));
+    assert!(text(&threaded.stdout).starts_with("weave.json:1:21: "));
     assert_eq!(text(&threaded.stdout), text(&alone.stdout));
     Ok(())
 }

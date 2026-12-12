@@ -363,7 +363,9 @@ and the host MUST NOT be told which record the command is for.
 `state`, `move`, `go`, `when`, `otherwise`, `after`; `run`, `take`, `query`,
 `completed`, `failed`; `field`, a comparison (`eq`, `ne`, `lt`, `le`, `gt`,
 `ge`), `all`, `any`, `not`; `event`, `name`, `fields`. It MUST be written as
-JSON (decision 0020).
+JSON (decision 0020). A weave MUST say its weavecode version at its top,
+`"weavecode": 0.1`, and a sto MUST refuse a weave that says none or any
+other, `1` included (decision 0025, point 12; decision 0039, point 17).
 
 **`STOE-carry`.** A weave MAY name fields of its records, as
 `"event": { "fields": [...] }` at its top, and a way out MAY have

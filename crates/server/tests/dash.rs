@@ -26,7 +26,7 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 /// A weave whose records wait an hour at the start: what a test posts is
 /// still where it was put when the dashboard asks.
 const DESK: &str = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "new",
   "state": {
     "new": { "move": [{ "after": "1h", "go": "done" }] },
@@ -329,7 +329,7 @@ async fn dash_says_when_the_weave_here_is_not_what_runs() -> TestResult {
 
     std::fs::write(
         &desk.weave.0,
-        "{ \"weavecode\": 1, \"start\": \"nowhere\", \"state\": {} }",
+        "{ \"weavecode\": 0.1, \"start\": \"nowhere\", \"state\": {} }",
     )?;
     let seen = &dash.stos().await?[0];
     assert!(seen["drawing"].get("svg").is_none());
@@ -447,7 +447,7 @@ async fn made_up(health: (u16, String), held: (u16, String), asked: Asked) -> st
 async fn dash_asks_only_and_keeps_the_token_from_the_page() -> TestResult {
     let asked = Asked::default();
     let health =
-        json!({ "status": "pass", "releaseId": "r1", "version": "1", "weave": { "name": "desk" } });
+        json!({ "status": "pass", "releaseId": "r1", "version": 0.1, "weave": { "name": "desk" } });
     let held = json!([{ "id": "a", "state": "new", "since": 0, "record": {} }]);
     let port = made_up(
         (200, health.to_string()),

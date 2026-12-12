@@ -60,8 +60,9 @@ pub const HEALTH_PATH: &str = "/health";
 /// "Health Check Response Format for HTTP APIs".
 pub const HEALTH_TYPE: &str = "application/health+json";
 
-/// The weavecode version a sto says in its health reply.
-pub const WEAVECODE_VERSION: u64 = 1;
+/// The weavecode version a sto says in its health reply: the one its
+/// reader reads (decision 0039, point 17).
+pub use stoe_engine::define::WEAVECODE_VERSION;
 
 /// The build of this sto: the crate's version and, when the build was
 /// told one in `GITHUB_SHA` or `WORKERS_CI_COMMIT_SHA`, its git commit, as
@@ -395,7 +396,7 @@ impl Reply {
             body: json!({
                 "status": "pass",
                 "releaseId": release_id(),
-                "version": WEAVECODE_VERSION.to_string(),
+                "version": WEAVECODE_VERSION,
                 "weave": weave,
             }),
         }

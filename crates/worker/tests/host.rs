@@ -281,7 +281,7 @@ fn stoe_host_that_cannot_start_says_why() -> TestResult {
     };
     assert!(
         reason(&unversioned).starts_with(
-            "weave: a weave says the weavecode it is written in, at the top: write \"weavecode\": 1"
+            "weave: a weave says the weavecode version it is written in, at the top: write \"weavecode\": 0.1"
         ),
         "{}",
         reason(&unversioned)
@@ -328,7 +328,7 @@ fn stoe_host_worker_names_its_sto_after_its_endpoint() -> TestResult {
 /// and to `queued` when it failed.
 fn checks(command: &Value) -> String {
     json!({
-        "weavecode": 1,
+        "weavecode": 0.1,
         "start": "checking",
         "state": {
             "checking": {

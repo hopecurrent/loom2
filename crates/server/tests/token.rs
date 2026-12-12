@@ -38,7 +38,7 @@ impl Drop for Scratch {
 }
 
 /// A sto with no command: what is posted goes to `done`, and stays.
-const DESK: &str = r#"{ "weavecode": 1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#;
+const DESK: &str = r#"{ "weavecode": 0.1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#;
 
 /// A threading for `weave`, on a port the system picks, with `token`
 /// as its `token` when there is one.

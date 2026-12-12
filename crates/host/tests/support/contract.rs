@@ -92,7 +92,7 @@ pub const ABSENT: &str = "/no/such/program";
 /// `failed` when it failed; from `doomed` a failed command has nowhere to
 /// go. One sent to `waiting` goes to `done` once [`WAIT`] has passed.
 pub const WEAVE: &str = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "inbox",
   "state": {
     "inbox": {},

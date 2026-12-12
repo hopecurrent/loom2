@@ -473,8 +473,8 @@
             }
         },
         "weavecode": {
-            "description": "The weavecode version, required; only 1 is read (decision 0025, point 12).",
-            "const": 1
+            "description": "The weavecode version, required; only 0.1 is read (decision 0039, point 17).",
+            "const": 0.1
         }
     },
     "required": [

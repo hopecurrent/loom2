@@ -22,7 +22,7 @@ const SCHEMA_LINE: &str = "  \"$schema\": \"https://example.com/weavecode.schema
 /// A weave with no fault, `$schema` its first key.
 fn weave() -> String {
     format!(
-        "{{\n{SCHEMA_LINE}  \"weavecode\": 1,\n  \"start\": \"new\",\n  \"state\": {{ \"new\": {{ \"move\": [{{ \"after\": \"1h\", \"go\": \"done\" }}] }}, \"done\": {{}} }}\n}}\n"
+        "{{\n{SCHEMA_LINE}  \"weavecode\": 0.1,\n  \"start\": \"new\",\n  \"state\": {{ \"new\": {{ \"move\": [{{ \"after\": \"1h\", \"go\": \"done\" }}] }}, \"done\": {{}} }}\n}}\n"
     )
 }
 

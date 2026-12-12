@@ -40,7 +40,7 @@ fn check_0026_finds_no_fault_in_the_dev_example() {
 /// serde's own line and column, its message serde's without the place.
 #[test]
 fn check_0026_places_a_weave_that_does_not_parse_where_serde_does() -> TestResult {
-    let weave = "{\n  \"weavecode\": 1,\n  \"start\": \"a\"\n  \"state\": {}\n}\n";
+    let weave = "{\n  \"weavecode\": 0.1,\n  \"start\": \"a\"\n  \"state\": {}\n}\n";
     let Err(serde) = Weave::from_json(weave) else {
         return Err("the weave parsed".into());
     };
@@ -57,12 +57,12 @@ fn check_0026_places_a_weave_that_does_not_parse_where_serde_does() -> TestResul
 /// of reading it, as the host's, said in serde's words.
 #[test]
 fn check_0026_says_an_unknown_key_as_reading_does() {
-    let weave = "{ \"weavecode\": 1, \"start\": \"a\", \"stat\": {} }";
+    let weave = "{ \"weavecode\": 0.1, \"start\": \"a\", \"stat\": {} }";
 
     assert_eq!(
         said(weave),
         [
-            "1:38: unknown field `stat`, expected one of `weavecode`, `loom`, `start`, `event`, `entries`, `state`, `states`, `$schema`"
+            "1:40: unknown field `stat`, expected one of `weavecode`, `loom`, `start`, `event`, `entries`, `state`, `states`, `$schema`"
         ]
     );
 }
@@ -73,7 +73,7 @@ fn check_0026_says_an_unknown_key_as_reading_does() {
 #[test]
 fn check_0026_says_every_fault_building_returns() -> TestResult {
     let weave = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "a",
   "state": {
     "a": {
@@ -110,7 +110,7 @@ fn check_0026_says_every_fault_building_returns() -> TestResult {
 #[test]
 fn check_0034_finds_the_faults_refused_finds() -> TestResult {
     let weave = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "a",
   "state": {
     "a": { "move": [{ "go": "b" }, { "otherwise": "c" }] },
@@ -134,7 +134,7 @@ fn check_0034_finds_the_faults_refused_finds() -> TestResult {
 #[test]
 fn check_0026_places_a_way_outs_fault_at_its_entry() {
     let weave = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "a",
   "state": {
     "a": {
@@ -165,7 +165,7 @@ fn check_0026_places_a_way_outs_fault_at_its_entry() {
 /// stepped over.
 #[test]
 fn check_0026_places_a_dead_way_out_at_the_one_that_is_dead() {
-    let weave = r#"{"weavecode": 1, "start": "a", "state": {"a": {"move": [
+    let weave = r#"{"weavecode": 0.1, "start": "a", "state": {"a": {"move": [
   { "when": { "eq": ["size", 3] }, "go": "b" },
   { "when": { "eq": ["open", true] }, "go": "b" },
   { "when": { "eq": ["gone", null] }, "go": "b" },
@@ -186,9 +186,9 @@ fn check_0026_places_a_dead_way_out_at_the_one_that_is_dead() {
 /// its entry, in a state named by the empty string too.
 #[test]
 fn check_0026_places_an_empty_field_at_its_entry() {
-    let weave = "{\"weavecode\":1,\"start\": \"\\u0061\", \"state\": {\"a\": {\"move\": [{\"go\": \"\"}]}}}";
+    let weave = "{\"weavecode\":0.1,\"start\": \"\\u0061\", \"state\": {\"a\": {\"move\": [{\"go\": \"\"}]}}}";
 
-    assert_eq!(placed(weave), [(1, 60, "/state/a/move/0".to_string())]);
+    assert_eq!(placed(weave), [(1, 62, "/state/a/move/0".to_string())]);
 }
 
 /// Decision 0026, item 24.1: a state's fault is placed at that state's
@@ -196,7 +196,7 @@ fn check_0026_places_an_empty_field_at_its_entry() {
 #[test]
 fn check_0026_places_a_states_fault_at_its_key() {
     let weave = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "a",
   "state": {
     "a": { "run": "./x", "move": [{ "completed": "b" }] },
@@ -216,15 +216,15 @@ fn check_0026_places_a_states_fault_at_its_key() {
 /// Decision 0026, item 24.1: the start's fault is placed at `start`.
 #[test]
 fn check_0026_places_the_starts_fault_at_start() {
-    let unknown = "{\n  \"weavecode\": 1,\n  \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] } },\n  \"start\": \"z\"\n}";
-    let empty = "{ \"weavecode\": 1, \"start\": \"\", \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] } } }";
+    let unknown = "{\n  \"weavecode\": 0.1,\n  \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] } },\n  \"start\": \"z\"\n}";
+    let empty = "{ \"weavecode\": 0.1, \"start\": \"\", \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] } } }";
 
     assert_eq!(
         said(unknown),
         ["4:3: the start \"z\" is not a state the sto has"]
     );
     assert_eq!(placed(unknown)[0].2, "/start");
-    assert_eq!(said(empty), ["1:19: the weave names no start"]);
+    assert_eq!(said(empty), ["1:21: the weave names no start"]);
 }
 
 /// Decision 0026, item 24.1: a fault that names no place is at 1:1, with
@@ -233,15 +233,17 @@ fn check_0026_places_the_starts_fault_at_start() {
 #[test]
 fn check_0026_places_a_fault_that_names_no_place_at_the_top() {
     let no_start =
-        "\n\n{ \"weavecode\": 1, \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] } } }";
-    let no_way_out = "{ \"weavecode\": 1, \"start\": \"a\", \"state\": { \"a\": {} } }";
+        "\n\n{ \"weavecode\": 0.1, \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] } } }";
+    let no_way_out = "{ \"weavecode\": 0.1, \"start\": \"a\", \"state\": { \"a\": {} } }";
 
     let no_weavecode = "{\n  \"start\": \"a\",\n  \"state\": { \"a\": {} }\n}";
 
     assert_eq!(placed(no_start), [(1, 1, String::new())]);
     assert_eq!(
         said(no_weavecode),
-        ["1:1: a weave says the weavecode it is written in, at the top: write \"weavecode\": 1"]
+        [
+            "1:1: a weave says the weavecode version it is written in, at the top: write \"weavecode\": 0.1"
+        ]
     );
     assert_eq!(said(no_way_out), ["1:1: the table has no rows"]);
 }
@@ -250,26 +252,26 @@ fn check_0026_places_a_fault_that_names_no_place_at_the_top() {
 /// read, and a pointer escapes `~` and `/` as RFC 6901 says.
 #[test]
 fn check_0026_finds_a_key_written_with_escapes() {
-    let weave = r#"{"weavecode":1,"start": "a/b~", "state": {"a\/b~": {"move": [{"go": "c"}, {"go": "d"}]}}}"#;
+    let weave = r#"{"weavecode":0.1,"start": "a/b~", "state": {"a\/b~": {"move": [{"go": "c"}, {"go": "d"}]}}}"#;
 
-    assert_eq!(placed(weave), [(1, 75, "/state/a~1b~0/move/1".to_string())]);
+    assert_eq!(placed(weave), [(1, 77, "/state/a~1b~0/move/1".to_string())]);
 }
 
 /// Decision 0026, item 24.1: a column counts the bytes of its line, as
 /// serde's does, and the first is 1.
 #[test]
 fn check_0026_counts_a_column_in_bytes_as_serde_does() {
-    let weave = "{\"weavecode\":1,\"start\": \"é\", \"state\": {\"é\": {\"move\": [{\"go\": \"x\"}, {\"go\": \"y\"}]}}}";
+    let weave = "{\"weavecode\":0.1,\"start\": \"é\", \"state\": {\"é\": {\"move\": [{\"go\": \"x\"}, {\"go\": \"y\"}]}}}";
 
     assert_eq!(said(weave).len(), 1);
-    assert_eq!(placed(weave)[0].1, 70);
+    assert_eq!(placed(weave)[0].1, 72);
 }
 
 /// A weave whose way out goes to `acepted`, a state it does not write
 /// under `state`: the host starts it, and makes `acepted` a state with no
 /// way out.
 const UNWRITTEN: &str = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "new",
   "state": {
     "new": { "move": [{ "after": "1d", "go": "accepted" }, { "go": "acepted" }] },
@@ -309,7 +311,7 @@ fn check_0026_has_no_warning_without_such_a_way_out() {
 /// out, in the order written, beside any fault the weave has.
 #[test]
 fn check_0026_warns_of_each_way_out_beside_the_faults() {
-    let weave = r#"{ "weavecode": 1, "start": "b", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#;
+    let weave = r#"{ "weavecode": 0.1, "start": "b", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#;
 
     assert_eq!(
         check(weave)
@@ -326,8 +328,8 @@ fn check_0026_warns_of_each_way_out_beside_the_faults() {
     assert_eq!(
         warned,
         [
-            (60, "/state/a/move/0".to_string()),
-            (75, "/state/a/move/1".to_string())
+            (62, "/state/a/move/0".to_string()),
+            (77, "/state/a/move/1".to_string())
         ]
     );
 }
@@ -335,7 +337,7 @@ fn check_0026_warns_of_each_way_out_beside_the_faults() {
 /// Finding 88's weave: `ci-result` is not the start and no way out goes to
 /// it.
 const POSTED: &str = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "waiting",
   "state": {
     "waiting": { "run": "ok", "move": [{ "completed": "done" }, { "failed": "done" }] },
@@ -375,7 +377,7 @@ fn check_0026_side_channel_warns_of_a_state_only_a_post_reaches_at_its_key() {
 /// though no way out goes to it.
 #[test]
 fn check_0026_side_channel_never_says_the_start() {
-    let weave = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }] }, "b": {} } }"#;
+    let weave = r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "go": "b" }] }, "b": {} } }"#;
 
     assert_eq!(warned(weave), []);
 }
@@ -385,7 +387,7 @@ fn check_0026_side_channel_never_says_the_start() {
 #[test]
 fn check_0026_side_channel_says_a_state_whose_only_way_in_is_its_own() {
     let weave = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "a",
   "state": {
     "a": { "move": [{ "go": "c" }] },
@@ -433,7 +435,7 @@ fn check_0026_namings_pass_over_a_key_that_names_no_state() {
 }
 
 /// A weave that points an editor at its JSON Schema.
-const WITH_SCHEMA: &str = "{\n  \"$schema\": \"https://example.com/weavecode.schema.json\",\n  \"weavecode\": 1,\n  \"start\": \"a\",\n  \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] }, \"b\": {} }\n}\n";
+const WITH_SCHEMA: &str = "{\n  \"$schema\": \"https://example.com/weavecode.schema.json\",\n  \"weavecode\": 0.1,\n  \"start\": \"a\",\n  \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] }, \"b\": {} }\n}\n";
 
 /// **`STOE-construct`**, decision 0032: a weave may say `"$schema"` at the
 /// top, a string. It is read and set aside: no fault, and the weave read
@@ -469,7 +471,7 @@ fn decision_0032_a_schema_not_a_string_or_not_at_the_top_is_a_fault() {
             )]
         );
     }
-    let in_a_state = "{ \"weavecode\": 1, \"start\": \"a\", \"state\": { \"a\": { \"$schema\": \"s\", \"move\": [{ \"go\": \"b\" }] } } }";
+    let in_a_state = "{ \"weavecode\": 0.1, \"start\": \"a\", \"state\": { \"a\": { \"$schema\": \"s\", \"move\": [{ \"go\": \"b\" }] } } }";
     let faults = said(in_a_state);
     assert_eq!(faults.len(), 1, "{faults:?}");
     assert!(faults[0].contains("unknown field `$schema`"), "{faults:?}");

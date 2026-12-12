@@ -19,7 +19,7 @@ const DEV: &str = "../../examples/weaves/dev.sto.json";
 /// A weave with two faults: a completed way out after one with no condition,
 /// and a way out beside a command.
 const TWO_FAULTS: &str = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "queued",
   "state": {
     "queued": {
@@ -139,7 +139,7 @@ fn check_0026_prints_every_fault_one_a_line_and_exits_1() -> TestResult {
 fn check_0026_a_weave_that_does_not_parse_is_a_fault() -> TestResult {
     let weave = WeaveFile::holding(
         "broken.json",
-        "{\n  \"weavecode\": 1,\n  \"start\": \"a\",\n}\n",
+        "{\n  \"weavecode\": 0.1,\n  \"start\": \"a\",\n}\n",
     )?;
     let file = weave.path();
 
@@ -187,7 +187,7 @@ fn check_0026_dash_reads_the_weave_from_stdin() -> TestResult {
 /// A weave whose way out goes to `acepted`, which it does not write under
 /// `state`: no fault, one warning.
 const UNWRITTEN: &str = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "new",
   "state": {
     "new": { "move": [{ "after": "1d", "go": "accepted" }, { "go": "acepted" }] },
@@ -220,14 +220,14 @@ fn check_0026_a_weave_with_warnings_alone_prints_them_and_exits_0() -> TestResul
 /// fault, then the warning, and exits 1.
 #[test]
 fn check_0026_a_weave_with_a_fault_and_a_warning_prints_both_and_exits_1() -> TestResult {
-    let weave = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "a" }, { "go": "b" }] } } }"#;
+    let weave = r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "go": "a" }, { "go": "b" }] } } }"#;
     let output = check("-", weave)?;
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         text(&output.stdout),
-        "-:1:75: state \"a\": the way out to \"b\" can never be taken, it is written after a way out with no condition\n\
-         -:1:75: warning: state \"a\": the way out to \"b\" goes to a state the weave does not write under \"state\"; the sto makes it a state with no way out\n"
+        "-:1:77: state \"a\": the way out to \"b\" can never be taken, it is written after a way out with no condition\n\
+         -:1:77: warning: state \"a\": the way out to \"b\" goes to a state the weave does not write under \"state\"; the sto makes it a state with no way out\n"
     );
     Ok(())
 }

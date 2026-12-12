@@ -388,7 +388,7 @@ fn stoe_construct_three_faults_are_all_reported_in_order() -> TestResult {
 /// weave's own fault is said first.
 #[tokio::test]
 async fn stoe_construct_host_refuses_a_weave_naming_faults_of_both_kinds() -> TestResult {
-    let weave = r#"{ "weavecode": 1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#;
+    let weave = r#"{ "weavecode": 0.1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#;
     let path = std::env::temp_dir().join(format!(
         "stoe-construction-{}-both-kinds.json",
         std::process::id()

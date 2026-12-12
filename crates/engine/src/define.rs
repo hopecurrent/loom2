@@ -79,7 +79,7 @@
 //!
 //! ```json
 //! {
-//!   "weavecode": 1,
+//!   "weavecode": 0.1,
 //!   "start": "queued",
 //!   "state": {
 //!     "queued": { "move": [{ "go": "leased" }] },
@@ -95,10 +95,10 @@
 //! }
 //! ```
 //!
-//! - `weavecode` says the version of weavecode the weave is written in,
-//!   `1`, at the top (decision 0025, point 12). A weave without it is an
-//!   error that says to write it, and so is any version but `1`. A
-//!   weave is written with it.
+//! - `weavecode` says the weavecode version the weave is written in,
+//!   `0.1`, at the top (decision 0025, point 12; decision 0039, point 17).
+//!   A weave without it is an error that says to write it, and so is any
+//!   version but `0.1`, `1` included. A weave is written with it.
 //! - `state` names each state (decision 0020). A state is one object, and
 //!   its ways out are one list under `move`, top rung first; a state with
 //!   none is written `{}`. A way out has `go`, the state it goes to, and at
@@ -164,6 +164,11 @@ use crate::construct::{
 mod document;
 
 pub use document::{read_duration, write_duration};
+
+/// The weavecode version: the one a weave says under `weavecode`, the only
+/// one this sto reads, and the one `GET /health` replies as `version`
+/// (decision 0039, points 5 and 17). Serde writes it as `0.1`.
+pub const WEAVECODE_VERSION: f64 = 0.1;
 
 /// `n` minutes, for [`State::after`]: `.after(minutes(1)).go("lost")`.
 #[must_use]
@@ -323,7 +328,7 @@ impl Weave {
     /// # Errors
     ///
     /// What is wrong with the document and where: JSON that does not parse,
-    /// no `"weavecode": 1`, a key the document does not know, a way out with
+    /// no `"weavecode": 0.1`, a key the document does not know, a way out with
     /// two conditions, a state with two commands, a command that is not a
     /// string or a list of strings, a length of time that is not one.
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
