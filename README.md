@@ -88,7 +88,7 @@ does not, then ask what is held:
 curl -X POST localhost:3000/records -H 'content-type: application/json' \
   -d '{"title":"The login page is slow","body":"It takes ten seconds to load."}'
 curl -X POST localhost:3000/records -H 'content-type: application/json' -d '{"title":""}'
-curl localhost:3000/held
+curl localhost:3000/records
 ```
 
 The first issue is held in `accepted` and the second in `rejected`.

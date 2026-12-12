@@ -11,7 +11,7 @@ use axum::http::StatusCode;
 use serde_json::Value;
 use stol_host::AsItStands;
 use stol_server::command::Leaves;
-use stol_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
+use stol_server::http::{MANIFEST_PATH, RECORDS_PATH, SubmitError};
 use stol_server::stol::{self, HostConfig, RunningStol};
 use stol_server::threading;
 use support::Failing;
@@ -35,9 +35,9 @@ async fn start() -> Result<RunningStol, Box<dyn Error>> {
     Ok(threading::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config()).await?)
 }
 
-/// The records the stol at `base` holds, as `GET /held` serves them.
+/// The records the stol at `base` holds, as `GET /records` serves them.
 async fn held(base: &str) -> Result<Vec<AsItStands>, Box<dyn Error>> {
-    Ok(reqwest::get(format!("{base}{HELD_PATH}"))
+    Ok(reqwest::get(format!("{base}{RECORDS_PATH}"))
         .await?
         .json()
         .await?)
@@ -72,7 +72,7 @@ async fn stol_http_manifest_returns_200_with_every_manifest_field() -> TestResul
     Ok(())
 }
 
-/// **`STOL-http-held`.** `GET /held` replies to a store that cannot be read
+/// **`STOL-http-held`.** `GET /records` replies to a store that cannot be read
 /// with 500 and the JSON error body a refused submit gets, in the store's
 /// words.
 #[tokio::test]
@@ -82,7 +82,7 @@ async fn stol_http_held_a_store_that_cannot_be_read_replies_500() -> TestResult 
         .map_err(|errors| format!("{errors:?}"))?;
     let stol = stol::start_at(("127.0.0.1", 0), parts, Failing::unreadable(), config()).await?;
     let response = reqwest::Client::new()
-        .get(format!("{}{HELD_PATH}", stol.base_url()))
+        .get(format!("{}{RECORDS_PATH}", stol.base_url()))
         .send()
         .await?;
 
@@ -137,7 +137,7 @@ async fn stol_http_submit_returns_201_and_duplicate_id_is_idempotent() -> TestRe
 async fn stol_http_a_stol_posted_nothing_holds_nothing() -> TestResult {
     let stol = start().await?;
     let response = reqwest::Client::new()
-        .get(format!("{}{HELD_PATH}", stol.base_url()))
+        .get(format!("{}{RECORDS_PATH}", stol.base_url()))
         .send()
         .await?;
 
@@ -295,7 +295,7 @@ async fn stol_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
     assert_eq!(body["error"], "\"nowhere\" is not a state the stol has");
 
     let held: Vec<AsItStands> = client
-        .get(format!("{}{HELD_PATH}", stol.base_url()))
+        .get(format!("{}{RECORDS_PATH}", stol.base_url()))
         .send()
         .await?
         .json()
@@ -322,10 +322,11 @@ async fn stol_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
 /// **`STOL-entry`** / **`STOL-start`** / **`STOL-http-held`.** On the
 /// native host a post needs no `type`, and its type is not read: a record
 /// posted with none, or with one the stol was never told of, is placed at
-/// the start as a work item is (R13). `GET /held` serves every record the
-/// stol holds, each as it stands, with its ID and its state;
-/// `GET /held/{anything}` is 404. **`STOL-no-produce`.** Nothing produced
-/// is served: `GET /records/{anything}` is 404 too.
+/// the start as a work item is (R13). `GET /records` serves every record the
+/// stol holds, each as it stands, with its ID and its state.
+/// **`STOL-no-produce`.** Nothing produced is served, by type or otherwise:
+/// `GET /records/{a type}` asks for the record held under that ID, and is
+/// 404 when none is.
 #[tokio::test]
 async fn stol_http_held_serves_every_record_and_a_post_needs_no_type() -> TestResult {
     let stol = start().await?;
@@ -348,7 +349,7 @@ async fn stol_http_held_serves_every_record_and_a_post_needs_no_type() -> TestRe
     }
 
     let held: Vec<AsItStands> = client
-        .get(format!("{base}{HELD_PATH}"))
+        .get(format!("{base}{RECORDS_PATH}"))
         .send()
         .await?
         .json()
@@ -368,7 +369,7 @@ async fn stol_http_held_serves_every_record_and_a_post_needs_no_type() -> TestRe
     );
     for by_type in ["work-item", "weather", "anything"] {
         let response = client
-            .get(format!("{base}{HELD_PATH}/{by_type}"))
+            .get(format!("{base}{RECORDS_PATH}/{by_type}"))
             .send()
             .await?;
         assert_eq!(response.status().as_u16(), 404, "{by_type}");
@@ -496,11 +497,11 @@ async fn stol_http_the_laptop_refuses_a_request_as_route_does() -> TestResult {
         (404, None, None, String::new())
     );
     assert_eq!(
-        asked(base, "GET", RECORDS_PATH, None, String::new()).await?,
-        (405, Some("POST".to_string()), None, String::new())
+        asked(base, "PUT", RECORDS_PATH, json, "{}".to_string()).await?,
+        (405, Some("GET,HEAD,POST".to_string()), None, String::new())
     );
     assert_eq!(
-        asked(base, "POST", HELD_PATH, json, "{}".to_string()).await?,
+        asked(base, "POST", "/weave", json, "{}".to_string()).await?,
         (405, Some("GET,HEAD".to_string()), None, String::new())
     );
     assert_eq!(
@@ -559,7 +560,7 @@ async fn stol_http_the_laptop_refuses_a_request_as_route_does() -> TestResult {
         415
     );
     assert_eq!(
-        partly_sent(base, "GET", HELD_PATH, "application/json", &[])
+        partly_sent(base, "GET", RECORDS_PATH, "application/json", &[])
             .await?
             .0,
         200

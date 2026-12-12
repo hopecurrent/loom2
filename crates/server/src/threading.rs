@@ -80,7 +80,6 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use stol_engine::MemoryStore;
 use stol_engine::define::Weave;
-use stol_host::serve::sha256;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
 use crate::command::{self, Leaves};
@@ -248,7 +247,7 @@ impl Host {
             token: self.token,
             adapters: self.adapters,
             log_keep: Some(self.log_keep),
-            weave_sha256: None,
+            weave: None,
             image: self.image,
             variables: self.variables,
         };
@@ -276,8 +275,8 @@ pub fn name_of(path: &Path) -> String {
         .to_string()
 }
 
-/// The weave written in the JSON document at `path`, and the SHA-256
-/// of the document's bytes.
+/// The weave written in the JSON document at `path`, and the document
+/// as it is written.
 ///
 /// # Errors
 ///
@@ -290,7 +289,7 @@ fn read_weave(path: &Path) -> io::Result<(Weave, String)> {
     let bytes = std::fs::read(path).map_err(|error| named(&error))?;
     let json = String::from_utf8(bytes).map_err(|error| named(&error))?;
     let weave = Weave::from_json(&json).map_err(|error| named(&error))?;
-    Ok((weave, sha256(json.as_bytes())))
+    Ok((weave, json))
 }
 
 /// Start the stol whose weave is the JSON document at `path` on
@@ -337,11 +336,11 @@ fn start_named(
     journal: Option<&Path>,
     mut config: HostConfig,
 ) -> io::Result<RunningStol> {
-    let (weave, sha256) = read_weave(path)?;
+    let (weave, written) = read_weave(path)?;
     let parts = weave
         .parts::<Value, _>(name)
         .map_err(|errors| stol::refused(&errors))?;
-    config.weave_sha256 = Some(sha256);
+    config.weave = Some(written);
     config.folder = path.parent().map(Path::to_path_buf);
     let folder = config.folder.clone().unwrap_or_default();
     let missing = command::missing(&config.leaves, &parts.commands, &folder);

@@ -28,6 +28,10 @@
 > field, and `STOL-carry` is new.
 
 > 2026-12-12: §2.11 added for decision 0042 (item 32.1): `STOL-test`.
+>
+> 2026-12-12: §2.4 for decision 0044 (item 33.1): `STOL-http-held` is
+> `GET /records` and its `?state=`, and `/held` is removed;
+> `STOL-patch`, `STOL-delete` and `STOL-http-weave` are new.
 
 A stol is a mechanical gate: it consumes records, checks them against a
 declared set of rules, and produces records that become input for other stols.
@@ -110,9 +114,43 @@ the stol holds records of a type it produces.
 
 Overtaken by decision 0019; removed in 22.25.
 
-**`STOL-http-held`.** `GET /held/{type}` MUST return each record of that type
-the stol holds, as it stands now, with its state and the time it entered
-that state. A downstream does not poll it.
+**`STOL-http-held`.** `GET /records` MUST return every record the stol
+holds, as it stands now, each as `{"id","state","since","record"}`: the ID
+it is held under, its state and the time it entered that state beside it,
+in the order each was first held (decision 0044). `GET /records?state=<s>`
+MUST return only the records in that state, and MUST refuse a state the
+weave does not have as `POST /records?state=` refuses one
+(`STOL-side-channel`), saying no event. `/held` MUST NOT be served: it is
+answered as any path a stol does not serve. A downstream does not poll it.
+
+**`STOL-patch`.** `PATCH /records/{id}` MUST lay its body, a JSON object,
+over the record held under that ID as a JSON Merge Patch (RFC 7396): a
+field given is set, a field given as `null` is removed. It MUST NOT set
+the record's state, the ID it is held under or the time it entered its
+state. After it the stol MUST try the ways out of the record's state
+again, with the record as it now is, and take the first that is open
+(`STOL-ladder`), starting the command of a state entered (`STOL-verb`).
+The patch, and the move when there is one, MUST be in the record's log,
+the patch with the reason `Patched`. The reply MUST be the record as
+`GET /records/{id}` gives it after that. It MUST be refused, with nothing
+changed: 404 for a record not held, as a `GET` of it; 400 for a body that
+is not a JSON object; 415, 413 and 400 for a body a post would be refused
+for; 409 for a record whose state's command is running. The same
+behaviour MUST hold in every place (decision 0035).
+
+**`STOL-delete`.** `DELETE /records/{id}` MUST make the record held under
+that ID no longer held, and reply 204; a record not held MUST be refused
+as a `GET` of it. The stol MUST say it gone with the event a record let
+go is said with (`STOL-gone`), its reason `Deleted`. A record whose
+state's command is running MUST be deleted all the same: the ending of
+that command, when a place says one, MUST move nothing, MUST NOT count as
+a failure and MUST NOT be said `ended`; a place that can end the command
+SHOULD end it. The post's `Idempotency-Key` MUST still name the ID the
+record was held under (`STOL-arrival`).
+
+**`STOL-http-weave`.** `GET /weave` MUST return the weave the stol runs,
+the bytes it was handed, as JSON, and only to a request that carries the
+token when the stol has one.
 
 **`STOL-http-submit`.** `POST /records` MUST ingest an envelope. Duplicate
 IDs MUST be idempotent.

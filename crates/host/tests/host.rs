@@ -100,6 +100,7 @@ fn checks() -> String {
 fn told(name: &str, weave: &str, adapters: Vec<Adapter>) -> Told {
     Told {
         weave: WeaveId::of(name, weave.as_bytes()),
+        written: Some(weave.to_string()),
         token: None,
         adapters,
         log_keep: LOG_KEEP,
@@ -148,9 +149,9 @@ fn body(response: &Response) -> Result<Value, serde_json::Error> {
     serde_json::from_str(&response.body)
 }
 
-/// The records the host holds: what `GET /held` serves.
+/// The records the host holds: what `GET /records` serves.
 fn held(host: &mut Hosted) -> Result<Vec<Value>, Box<dyn Error>> {
-    let (response, _) = host.fetch(&Request::get("/held"), 0);
+    let (response, _) = host.fetch(&Request::get("/records"), 0);
     assert_eq!(response.status, 200);
     Ok(serde_json::from_str(&response.body)?)
 }
@@ -308,10 +309,10 @@ fn stol_arrival_a_post_with_no_key_is_always_new() -> TestResult {
     Ok(())
 }
 
-/// **`STOL-http-held`.** What a stol holds is read whole at `/held`, each
-/// record with its ID, with no `since`; `/held/{type}` is not served.
-/// **`STOL-no-produce`.** Nothing produced is served: `GET /records/x` is
-/// 404.
+/// **`STOL-http-held`.** What a stol holds is read whole at `/records`, each
+/// record with its ID, with no `since`. **`STOL-no-produce`.** Nothing
+/// produced is served, by type or otherwise: `GET /records/x` asks for the
+/// record held under `x`, and is 404 when none is.
 #[test]
 fn stol_http_held_is_read_whole_and_nothing_is_produced() -> TestResult {
     let mut host = host("dev")?;
@@ -325,11 +326,11 @@ fn stol_http_held_is_read_whole_and_nothing_is_produced() -> TestResult {
     };
 
     // Each under the ID the store handed out, in the order posted.
-    assert_eq!(ids(&mut host, "/held")?, ["1", "2"]);
-    assert_eq!(ids(&mut host, "/held?since=3000")?, ["1", "2"]);
+    assert_eq!(ids(&mut host, "/records")?, ["1", "2"]);
+    assert_eq!(ids(&mut host, "/records?since=3000")?, ["1", "2"]);
     for by_type in [
-        "/held/work-item",
-        "/held/lease",
+        "/records/work-item",
+        "/records/lease",
         "/records/x",
         "/records/lease?since=0",
     ] {
@@ -373,7 +374,7 @@ fn stol_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
         "\"nowhere\" is not a state the stol has"
     );
 
-    let (response, _) = host.fetch(&Request::get("/held"), 2_000);
+    let (response, _) = host.fetch(&Request::get("/records"), 2_000);
     assert_eq!(response.status, 200);
     let held: Vec<AsItStands> = serde_json::from_str(&response.body)?;
     let mut states: Vec<(String, Value)> = held
@@ -397,8 +398,9 @@ fn stol_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
 /// **`STOL-entry`** / **`STOL-start`** / **`STOL-http-held`.** A post
 /// needs no `type`, and its type is not read: a record posted with none,
 /// or with one the stol was never told of, is placed at the start as a work
-/// item is (R13). `GET /held` serves every record the stol holds, each as
-/// it stands, with its ID and its state; `GET /held/{anything}` is 404.
+/// item is (R13). `GET /records` serves every record the stol holds, each as
+/// it stands, with its ID and its state; `GET /records/{a type}` is 404, as
+/// no record is held under a type.
 #[test]
 fn stol_http_held_serves_every_record_and_a_post_needs_no_type() -> TestResult {
     let mut host = host_told("dev", DEV, told("dev", DEV, Vec::new()))?;
@@ -420,7 +422,7 @@ fn stol_http_held_serves_every_record_and_a_post_needs_no_type() -> TestResult {
     // Each reply is the ID the store handed out for the record.
     assert_eq!(held_as, [json!("1"), json!("2"), json!("3")]);
 
-    let (response, _) = host.fetch(&Request::get("/held"), 2_000);
+    let (response, _) = host.fetch(&Request::get("/records"), 2_000);
     assert_eq!(response.status, 200);
     let held: Vec<AsItStands> = serde_json::from_str(&response.body)?;
     let mut states: Vec<(String, Value)> = held
@@ -436,7 +438,11 @@ fn stol_http_held_serves_every_record_and_a_post_needs_no_type() -> TestResult {
             ("3".to_string(), json!("queued")),
         ]
     );
-    for by_type in ["/held/work-item", "/held/weather", "/held/anything"] {
+    for by_type in [
+        "/records/work-item",
+        "/records/weather",
+        "/records/anything",
+    ] {
         let (response, _) = host.fetch(&Request::get(by_type), 2_000);
         assert_eq!(response.status, 404, "{by_type}");
     }
@@ -485,13 +491,13 @@ fn token_guards_every_request() -> TestResult {
     let item = |id: &str| json!({ "id": id, "kind": "fix" }).to_string();
 
     for request in [
-        Request::get("/held"),
+        Request::get("/records"),
         Request::get("/.well-known/stol.json"),
         Request::post("/records", item("wi-refused")),
         Request::get("/nowhere"),
         Request::post("/health", Vec::new()),
-        carrying(Request::get("/held"), "Bearer wrong"),
-        carrying(Request::get("/held"), "Basic s3cret"),
+        carrying(Request::get("/records"), "Bearer wrong"),
+        carrying(Request::get("/records"), "Basic s3cret"),
         carrying(Request::post("/records", item("wi-wrong")), "Bearer s3cre"),
     ] {
         let (response, alarm) = host.fetch(&request, 2_000);
@@ -508,7 +514,7 @@ fn token_guards_every_request() -> TestResult {
     let (posted, _) = host.fetch(&sent, 2_000);
     assert_eq!(posted.status, 201);
     assert_eq!(posted.challenge, None);
-    let (held, _) = host.fetch(&carrying(Request::get("/held"), "bearer s3cret"), 2_000);
+    let (held, _) = host.fetch(&carrying(Request::get("/records"), "bearer s3cret"), 2_000);
     assert_eq!(held.status, 200);
     let held: Vec<AsItStands> = serde_json::from_str(&held.body)?;
     // Only the post that carried the token was taken.
@@ -838,7 +844,7 @@ fn stol_host_counts_its_calls_to_step() -> TestResult {
     host.fetch(&work_item("w1"), 2_000);
     assert_eq!(host.steps(), 1);
     host.fetch(&work_item("w1"), 2_001);
-    host.fetch(&Request::get("/held"), 2_002);
+    host.fetch(&Request::get("/records"), 2_002);
     host.fetch(&Request::post("/records", "7"), 2_003);
     assert_eq!(host.steps(), 1);
 
@@ -857,7 +863,8 @@ fn stol_host_counts_its_calls_to_step() -> TestResult {
 }
 
 /// Decision 0035, point 4. A place reads a request's body only when the
-/// host reads one: a post of JSON to `/records` that carries the token. Any
+/// host reads one: a post of JSON to `/records`, or a patch of JSON to a
+/// record (`STOL-patch`), that carries the token. Any
 /// other request, a post that does not carry the token among them, is
 /// answered without its body.
 #[test]
@@ -875,7 +882,7 @@ fn decision_0035_the_host_says_which_body_it_reads() -> TestResult {
     };
     let mut text = Request::post("/records", Vec::new());
     text.content_type = Some("text/plain".to_string());
-    let mut held = Request::get("/held");
+    let mut held = Request::get("/records");
     held.content_type = Some("application/json".to_string());
 
     assert!(open.reads_body(&Request::post("/records", Vec::new())));
@@ -883,6 +890,10 @@ fn decision_0035_the_host_says_which_body_it_reads() -> TestResult {
     assert!(!host.reads_body(&Request::post("/records", Vec::new())));
     assert!(!open.reads_body(&text));
     assert!(!open.reads_body(&held));
-    assert!(!open.reads_body(&Request::post("/held", Vec::new())));
+    assert!(!open.reads_body(&Request::post("/weave", Vec::new())));
+    assert!(open.reads_body(&Request::patch("/records/1", Vec::new())));
+    assert!(host.reads_body(&carrying(Request::patch("/records/1", Vec::new()))));
+    assert!(!host.reads_body(&Request::patch("/records/1", Vec::new())));
+    assert!(!open.reads_body(&Request::delete("/records/1")));
     Ok(())
 }

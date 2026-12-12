@@ -148,7 +148,8 @@ What a host does, on a laptop and on a Worker alike unless said:
   own ID is the `Idempotency-Key` header, a quoted string; the same key
   again gets the same reply and places nothing (23.19).
   `?state=<state>` places it in that state (22.18).
-- `GET /held` serves `{"id","state","since","record"}`; `GET
+- `GET /records` serves `{"id","state","since","record"}` (it was
+  `GET /held` until decision 0044); `GET
   /records/{id}` serves one record with its log: the post, each move, and
   each command's exit status and the kept end of its stderr, as much as
   the threading's `log_keep` says, 8 KB when it says nothing (23.5 to

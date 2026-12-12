@@ -37,6 +37,7 @@ fn host() -> Result<(Hosted, Breaker), Box<dyn Error>> {
     let stol = placed(parts, contract::ENDPOINT)?;
     let told = Told {
         weave: WeaveId::of(contract::NAME, contract::WEAVE.as_bytes()),
+        written: Some(contract::WEAVE.to_string()),
         token: None,
         adapters: Vec::new(),
         log_keep: LOG_KEEP,
@@ -70,7 +71,7 @@ fn completed() -> Ran {
 
 /// The state of each record held.
 fn states(host: &mut Hosted, now: u64) -> Result<Vec<String>, Box<dyn Error>> {
-    let (response, _) = host.fetch(&Request::get("/held"), now);
+    let (response, _) = host.fetch(&Request::get("/records"), now);
     let held: Vec<Value> = serde_json::from_str(&response.body)?;
     Ok(held
         .iter()

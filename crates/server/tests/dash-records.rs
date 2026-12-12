@@ -159,7 +159,7 @@ async fn checked(stol: &RunningStol) -> Result<Vec<Value>, Failure> {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let held: Vec<Value> = reqwest::Client::new()
-            .get(format!("{}/held", stol.base_url()))
+            .get(format!("{}/records", stol.base_url()))
             .bearer_auth(SECRET)
             .send()
             .await?

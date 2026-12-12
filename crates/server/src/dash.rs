@@ -15,7 +15,7 @@
 //!   `n`th stol, counted from 0, with its log, as that stol's
 //!   `GET /records/{id}` serves it (decision 0025, point 7; item 24.13).
 //!
-//! For each stol the dashboard asks `GET /health` and `GET /held`, with
+//! For each stol the dashboard asks `GET /health` and `GET /records`, with
 //! the stol's token, and, when a record's log is asked for,
 //! `GET /records/{id}`; nothing else: it changes nothing on any stol, and
 //! no token reaches the page. A stol that does not answer is shown as
@@ -169,7 +169,7 @@ struct Seen {
     /// The weave's file on this machine: its `path`, its `sha256`, and
     /// `same`, whether the stol says it runs those bytes; or `error`.
     weave: Value,
-    /// What `GET /held` says, counted: `states`, each state's count,
+    /// What `GET /records` says, counted: `states`, each state's count,
     /// `total`; or `error`.
     held: Value,
     /// The [`LONGEST`] records that have been in their state longest, the
@@ -693,11 +693,11 @@ async fn health(client: &reqwest::Client, stol: &Watched) -> Value {
     })
 }
 
-/// What the stol's `GET /held` says: each record held, or why not.
+/// What the stol's `GET /records` says: each record held, or why not.
 /// Asked with the token, when the stol has one.
 async fn held(client: &reqwest::Client, stol: &Watched) -> Result<Vec<Value>, String> {
     let token = stol.token.as_ref().map_err(Clone::clone)?;
-    let mut request = client.get(format!("{}/held", stol.base));
+    let mut request = client.get(format!("{}/records", stol.base));
     if let Some(token) = token {
         request = request.bearer_auth(token);
     }
@@ -707,15 +707,15 @@ async fn held(client: &reqwest::Client, stol: &Watched) -> Result<Vec<Value>, St
     };
     let status = reply.status();
     if !status.is_success() {
-        return Err(format!("GET /held answered {status}"));
+        return Err(format!("GET /records answered {status}"));
     }
     reply
         .json::<Vec<Value>>()
         .await
-        .map_err(|_| "GET /held answered with what is not a list".to_string())
+        .map_err(|_| "GET /records answered with what is not a list".to_string())
 }
 
-/// The records `GET /held` said, counted by state: `states` and `total`.
+/// The records `GET /records` said, counted by state: `states` and `total`.
 fn counted(records: &[Value]) -> Value {
     let mut states: BTreeMap<String, usize> = BTreeMap::new();
     for record in records {

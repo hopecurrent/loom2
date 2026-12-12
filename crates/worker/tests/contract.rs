@@ -225,6 +225,9 @@ cases![
     stol_timeout_a_wait_that_ends,
     stol_timeout_a_wake_the_store_could_not_keep,
     decision_0035_a_refused_post_the_store_could_not_keep,
+    stol_http_held_records_listed_and_filtered,
+    stol_patch_a_patch_that_opens_a_way_out,
+    stol_delete_a_record_deleted,
 ];
 
 /// **Decision 0035, point 5** / **`STOL-worker-requests`**. Every case of
@@ -245,7 +248,7 @@ fn decision_0035_every_case_without_a_command_is_run_on_the_worker() {
         .filter(|case| !RUN.contains(&case.name))
         .map(|case| case.name)
         .collect();
-    assert_eq!(not_run.len(), 7, "{not_run:?}");
+    assert_eq!(not_run.len(), 9, "{not_run:?}");
     for name in not_run {
         assert!(contract::case(name).is_ok_and(|case| case.needs_command));
     }
@@ -264,7 +267,7 @@ fn stol_worker_requests_the_contracts_weave_is_refused_on_the_worker() -> TestRe
         refused,
         "a Worker makes requests and runs no command, and these states of the weave run a \
          command: absent: run \"/no/such/program\", completes: run \"completes\", \
-         doomed: run \"fails\", fails: run \"fails\", outlives: run \"outlives\". \
+         doomed: run \"fails\", fails: run \"fails\", lingers: run \"lingers\", outlives: run \"outlives\". \
          Deploy this weave to a place that runs commands: a container or a laptop"
     );
     Ok(())

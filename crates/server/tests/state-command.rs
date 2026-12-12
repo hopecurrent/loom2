@@ -27,7 +27,7 @@ use stol_host::Served;
 use stol_host::keep::{self, Keep, Work};
 use stol_host::threading::Adapter;
 use stol_server::command::{Leaf, Leaves, run_line, run_list};
-use stol_server::http::{HELD_PATH, RECORDS_PATH};
+use stol_server::http::RECORDS_PATH;
 use stol_server::stol::{self, HostConfig, RunningStol};
 use support::Failing;
 
@@ -92,7 +92,7 @@ where
         token: None,
         adapters: Vec::new(),
         log_keep: None,
-        weave_sha256: None,
+        weave: None,
         image: None,
         variables: Vec::new(),
     };
@@ -173,7 +173,7 @@ async fn post(client: &reqwest::Client, base: &str, change: &Value) -> TestResul
 /// The state of each change the stol at `base` holds, by its ID.
 async fn states(client: &reqwest::Client, base: &str) -> Result<Vec<(String, String)>, Failure> {
     let held: Vec<AsItStands> = client
-        .get(format!("{base}{HELD_PATH}"))
+        .get(format!("{base}{RECORDS_PATH}"))
         .send()
         .await?
         .json()

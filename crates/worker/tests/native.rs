@@ -209,12 +209,14 @@ const ASKED: [Asked; 39] = [
     get("/records/lease"),
     get("/records/weather"),
     get("/records/work-item?since=soon"),
-    // What the stol holds: all of it, and never by type.
+    // What the stol holds: all of it, or one state's, and never by type;
+    // `/held` is gone (decision 0044).
+    get("/records"),
+    get("/records?since=5000"),
+    get("/records?state=nowhere"),
     get("/held"),
-    get("/held?since=5000"),
     get("/held/work-item"),
-    get("/held/weather"),
-    get("/held/work%2Ditem"),
+    get("/records/work%2Ditem"),
     // What no stol serves, `/notify` among it.
     Asked {
         method: "POST",
@@ -224,24 +226,31 @@ const ASKED: [Asked; 39] = [
         body: "",
     },
     get("/"),
-    get("/records"),
+    get("/weave"),
     get("/records/"),
     get("/records/work-item/w1"),
-    get("/held/"),
-    get("/held/work-item/w1"),
     Asked {
         method: "POST",
-        target: "/held",
+        target: "/records",
         content_type: Some("application/json"),
         key: None,
         body: WORK_ITEM,
     },
+    // A record not held is not deleted, and a patch that is no object is
+    // refused (decision 0044).
     Asked {
         method: "DELETE",
         target: "/records/work-item",
         content_type: None,
         key: None,
         body: "",
+    },
+    Asked {
+        method: "PATCH",
+        target: "/records/1",
+        content_type: Some("application/json"),
+        key: None,
+        body: "[]",
     },
 ];
 

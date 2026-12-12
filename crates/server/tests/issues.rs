@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use stol_host::AsItStands;
-use stol_server::http::{HELD_PATH, RECORDS_PATH};
+use stol_server::http::RECORDS_PATH;
 use stol_server::stol::RunningStol;
 use stol_server::threading;
 
@@ -110,7 +110,7 @@ async fn post(
 /// The records the stol at `base` holds, with their IDs.
 async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, Failure> {
     Ok(client
-        .get(format!("{base}{HELD_PATH}"))
+        .get(format!("{base}{RECORDS_PATH}"))
         .send()
         .await?
         .json()

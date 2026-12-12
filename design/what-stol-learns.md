@@ -27,7 +27,7 @@ Two things happen as a record moves, and both do work:
 person, a build, a reply. The owner: "it's such an important place. means
 we're just waiting on the outside world, which is often the happy place."
 stol lets a record sit in a state for as long as it takes, and answers
-"what is waiting here" at `GET /held`. Step Functions has no such view.
+"what is waiting here" at `GET /records?state=`. Step Functions has no such view.
 
 ## Against Kubernetes
 

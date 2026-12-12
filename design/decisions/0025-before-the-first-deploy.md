@@ -35,6 +35,8 @@ use this answer where possible".
 
 7. **A record with its log is served at its own path**,
    `GET /records/{id}`. `GET /held` lists records without their logs.
+   (Superseded in the path by decision 0044: the list is `GET /records`,
+   and `/held` is removed.)
 
 8. **Stoe's facts of a record are its ID, its state, since when, and its
    log.** They sit beside the record:

@@ -16,7 +16,7 @@
 //! | `stol.record.posted` | `to`, `reason` (`Posted`) |
 //! | `stol.record.refused` | `reason` (`Refused`), `message` |
 //! | `stol.record.moved` | `from`, `to`, `reason` |
-//! | `stol.record.gone` | `from`, `reason` (`Gone`) |
+//! | `stol.record.gone` | `from`, `reason` (`Gone` for a record let go, `Deleted` for one deleted) |
 //! | `stol.command.started` | `from`, `command` |
 //! | `stol.command.ended` | `from`, `command`, `exit`, `stderr`, `duration_ms`; `reason` (`TimedOut`) and `message` when they apply |
 //!
@@ -120,7 +120,7 @@ pub struct Data {
     /// The state the record entered.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
-    /// Why, as one of the nine reasons.
+    /// Why, as one of the reasons.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<Reason>,
     /// Words: why a record was refused, or why a command has no exit.
@@ -212,7 +212,8 @@ impl Event {
         .carrying(moved.record.clone())
     }
 
-    /// A record was let go, as `step` says it was, with its named fields.
+    /// A record is gone, as `step` says it is, with its named fields:
+    /// let go, or deleted, as its reason says (decision 0044).
     #[must_use]
     pub fn gone(gone: &Gone) -> Self {
         Self::of(
@@ -220,7 +221,7 @@ impl Event {
             &gone.id,
             Data {
                 from: Some(gone.from.clone()),
-                reason: Some(Reason::Gone),
+                reason: Some(gone.reason),
                 ..Data::default()
             },
         )
@@ -363,9 +364,13 @@ impl Event {
 }
 
 /// **`STOL-gone`.** The one line a host writes of a record that is
-/// `gone`, with the state it left: nothing else of it is kept.
+/// `gone`, with the state it left: nothing else of it is kept. A record
+/// deleted is said so (`STOL-delete`).
 #[must_use]
 pub fn gone_line(gone: &Gone) -> String {
+    if gone.reason == Reason::Deleted {
+        return format!("stol: a record in {:?} was deleted and is gone", gone.from);
+    }
     format!(
         "stol: a record left {:?} for nowhere and is gone",
         gone.from

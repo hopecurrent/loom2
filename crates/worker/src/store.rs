@@ -8,7 +8,7 @@
 //!
 //! | table | a row is | read by |
 //! |---|---|---|
-//! | `records` | a record held: the ID the store handed out for it, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON, with `state` and `since` beside it | `commanded`, `due`, `next_wake`, `GET /held`; `forget` deletes it |
+//! | `records` | a record held: the ID the store handed out for it, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON, with `state` and `since` beside it | `commanded`, `due`, `next_wake`, `GET /records`; `forget` deletes it |
 //! | `numbers` | one row: the last number handed out for a command | `number` |
 //! | `ids` | one row: the last ID handed out for a record, as a number | `id` |
 //! | `sent` | a post the host handed to `step`: its `Idempotency-Key`, and the ID its record was held under, a record that is gone included (**`STOL-arrival`**, R16) | [`Keep::sent`]; [`Keep::one_write`] writes it |

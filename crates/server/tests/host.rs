@@ -20,7 +20,7 @@ use stol_engine::construct::StolParts;
 use stol_engine::define::Weave;
 use stol_host::AsItStands;
 use stol_server::command::Leaves;
-use stol_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
+use stol_server::http::{MANIFEST_PATH, RECORDS_PATH};
 use stol_server::stol::{self, HostConfig, RunningStol};
 
 type Failure = Box<dyn Error + Send + Sync>;
@@ -33,7 +33,7 @@ const CONFIG: HostConfig = HostConfig {
     token: None,
     adapters: Vec::new(),
     log_keep: None,
-    weave_sha256: None,
+    weave: None,
     image: None,
     variables: Vec::new(),
 };
@@ -85,10 +85,10 @@ async fn post(
 }
 
 /// The records the stol at the address holds, as they stand: what
-/// `GET /held` serves.
+/// `GET /records` serves.
 async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, reqwest::Error> {
     let held: Vec<AsItStands> = client
-        .get(format!("{base}{HELD_PATH}"))
+        .get(format!("{base}{RECORDS_PATH}"))
         .send()
         .await?
         .json()

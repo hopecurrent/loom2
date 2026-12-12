@@ -9,7 +9,8 @@
 //! process, no container and no Worker: a place to run carries out what it
 //! says (decision 0035, point 2).
 //!
-//! The host calls `step` on three occasions and no other:
+//! The host calls `step` on three occasions, and has the engine try one
+//! record's ways out on a fourth:
 //!
 //! - **A record arrives.** [`Host::fetch`] given a `POST /records` calls
 //!   `step` with the record that is its body, at the time now, and replies
@@ -21,6 +22,15 @@
 //! - **The time to wake comes.** [`Host::alarm`] calls `step` with
 //!   nothing: that is a timer.
 //! - **A state's command ends.** [`Host::command_ended`]: see below.
+//! - **A record is patched** (decision 0044, **`STOL-patch`**).
+//!   [`Host::fetch`] given a `PATCH /records/{id}` has the engine lay the
+//!   body over the record held under that ID and try the ways out of its
+//!   state again, with the record as it now is. A patch never names a
+//!   state: the weave moves the record. A `DELETE /records/{id}` has the
+//!   engine forget the record (**`STOL-delete`**). A patch is refused,
+//!   409, while the command of the record's state is running; a delete is
+//!   not: the record is gone at once, the place is told to stop the
+//!   command ([`Host::stops`]), and its ending is shown to nothing.
 //!
 //! **`STOL-entry`.** The weave names its start, and what the host is
 //! told says nothing of where a record is placed. **`STOL-start`.** A
@@ -69,8 +79,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use stol_core::StolManifest;
 use stol_engine::construct::{Stol, StolParts};
-use stol_engine::step::Ending;
-use stol_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError, Stepped};
+use stol_engine::step::{Ending, no_such_state};
+use stol_engine::{Arrival, Ended, Engine, Held, Line, Outcome, Started, StepError, Stepped};
 
 use crate::Keep;
 use crate::event::{self, Event};
@@ -86,6 +96,9 @@ pub struct Told {
     /// event's `source`, and the SHA-256 of the weave as the host was
     /// handed it.
     pub weave: WeaveId,
+    /// The weave as the host was handed it, its bytes as text: what `GET
+    /// /weave` serves. None when it was handed a stol's parts alone.
+    pub written: Option<String>,
     /// The token every request but `GET /health` must carry. None serves
     /// every request.
     pub token: Option<Token>,
@@ -240,6 +253,8 @@ pub struct Host<R, S> {
     token: Option<Token>,
     /// The weave `GET /health` says the stol runs.
     weave: WeaveId,
+    /// The weave as the host was handed it, which `GET /weave` serves.
+    written: Option<String>,
     /// The threading's adapters, as it writes them.
     adapters: Vec<Adapter>,
     /// How much of the end of one command's stderr is kept, in bytes.
@@ -247,6 +262,9 @@ pub struct Host<R, S> {
     /// The state's commands to start that have not been asked for yet: one
     /// for each a step started.
     commands: Vec<Started>,
+    /// The commands to stop that have not been asked for yet, each by its
+    /// number: one for each record deleted while its command ran.
+    stops: Vec<u64>,
     /// The lines for the log that have not been asked for yet.
     log: Vec<String>,
     /// The events to hand to adapters that have not been asked for yet.
@@ -280,9 +298,11 @@ where
             armed: None,
             token: told.token,
             weave: told.weave,
+            written: told.written,
             adapters: told.adapters,
             log_keep: told.log_keep,
             commands: Vec::new(),
+            stops: Vec::new(),
             log: Vec::new(),
             deliveries: Vec::new(),
             said: None,
@@ -294,8 +314,9 @@ where
     }
 
     /// How many times the host has called `step`, a step that failed
-    /// among them. A post whose key was handed to `step` before is not
-    /// stepped, and reading what is held is not stepping: a stol with
+    /// among them, and a patch, which tries one record's ways out. A post
+    /// whose key was handed to `step` before is not stepped, and reading
+    /// what is held is not stepping: a stol with
     /// nothing arriving and no record due is not stepped, so this stands
     /// still while the stol is idle.
     #[must_use]
@@ -304,8 +325,9 @@ where
     }
 
     /// Whether the host reads the body of `request`, the head of a request
-    /// with its body not yet read: only a post of JSON to `/records` that
-    /// carries the token, when there is one. A place reads the body of no
+    /// with its body not yet read: only a post of JSON to `/records` or a
+    /// patch of JSON to a record that carries the token, when there is
+    /// one. A place reads the body of no
     /// other request, and hands it to [`fetch`](Self::fetch) as it is.
     #[must_use]
     pub fn reads_body(&self, request: &Request) -> bool {
@@ -315,7 +337,11 @@ where
             body: b"{}".to_vec(),
             ..request.clone()
         };
-        self.allows(request) && matches!(route(&asked), Ok(Route::Submit { .. }))
+        let read = matches!(
+            route(&asked),
+            Ok(Route::Submit { .. } | Route::Patch { .. })
+        );
+        self.allows(request) && read
     }
 
     /// **Decision 0025, point 9.** Whether `request` may be served: with a
@@ -358,22 +384,127 @@ where
             Err(response) => response,
             Ok(Route::Manifest) => Reply::manifest(self.manifest()).into(),
             Ok(Route::Health) => Response::health(Reply::health(&self.weave)),
-            Ok(Route::Held) => {
-                // In the store's own words.
-                let held = serve::held(&self.engine).map_err(in_words);
-                Reply::held(held).into()
-            }
-            Ok(Route::Record { id }) => {
-                // In the store's own words, as for `GET /held`.
-                let record = serve::record(&self.engine, &id).map_err(in_words);
-                Reply::record(&id, record).into()
-            }
+            Ok(Route::Weave) => Response::weave(self.written.as_deref()),
+            Ok(Route::Records { state }) => self.records(state.as_deref()).into(),
+            Ok(Route::Record { id }) => self.record(&id).into(),
+            Ok(Route::Patch { id, body }) => self.patch(&id, body, now).into(),
+            Ok(Route::Delete { id }) => match self.delete(&id, now) {
+                Ok(()) => Response::empty(204, None),
+                Err(refused) => refused.into(),
+            },
             Ok(Route::Submit { body, key, state }) => {
                 Reply::submitted(&self.submit(body, key.as_deref(), state.as_deref(), now)).into()
             }
         };
 
         (response, self.sooner(now))
+    }
+
+    /// **`STOL-http-held`.** `GET /records`: every record held, or those
+    /// in `state`. A state the stol does not have is refused as a post
+    /// sent to it is, 422 in the same words (`STOL-side-channel`): nothing
+    /// arrived, so nothing is said `refused`.
+    fn records(&self, state: Option<&str>) -> Reply {
+        if let Some(named) = state
+            && !self
+                .engine
+                .stol()
+                .states()
+                .iter()
+                .any(|state| state == named)
+        {
+            return Reply::refused(422, &no_such_state(named));
+        }
+        // In the store's own words.
+        Reply::held(serve::held(&self.engine, state).map_err(in_words))
+    }
+
+    /// `GET /records/{id}`: the record held under `id`, with its log.
+    fn record(&self, id: &str) -> Reply {
+        // In the store's own words, as for `GET /records`.
+        Reply::record(id, serve::record(&self.engine, id).map_err(in_words))
+    }
+
+    /// The record held under `id`, to patch or to delete: or the reply
+    /// that refuses it. One not held is refused as a `GET` of it is, 404.
+    fn find(&self, id: &str) -> Result<Held<R>, Reply> {
+        let held = self.engine.store().held_under(id);
+        let held = held.map_err(|error| Reply::refused(500, &error.to_string()))?;
+        held.ok_or_else(|| Reply::record::<String>(id, Ok(None)))
+    }
+
+    /// **`STOL-patch`.** `PATCH /records/{id}`: lay `body`, a JSON object,
+    /// over the record held under `id` as a JSON Merge Patch (RFC 7396),
+    /// and have the engine try the ways out of its state again at `now`,
+    /// as one write ([`Keep::one_write`]). A patch names no state: a record
+    /// reaches one only by a way out the weave writes, which a field the
+    /// patch set may now open. The reply is the record as `GET
+    /// /records/{id}` gives it after that.
+    ///
+    /// Refused, with nothing changed: a body that is not a JSON object,
+    /// 400; a record not held, 404; one whose state's command is running,
+    /// 409; a record that, patched, this stol cannot read, 400; a store
+    /// that could not keep it, 500.
+    fn patch(&mut self, id: &str, body: serde_json::Value, now: u64) -> Reply {
+        let patch = match serve::patch(body) {
+            Ok(patch) => patch,
+            Err(shape) => return Reply::submitted(&Err(shape)),
+        };
+        let held = match self.find(id) {
+            Ok(held) => held,
+            Err(refused) => return refused,
+        };
+        // The command was handed the record as it was: what it does, it
+        // does to that, and a `take` would lay it over the patch.
+        if held.command.is_some() {
+            let why = format!(
+                "the command of {:?} is running for record {id:?}: it was handed the record as it was",
+                held.state
+            );
+            return Reply::refused(409, &why);
+        }
+        self.steps += 1;
+        let kept = S::one_write(&mut self.engine, None, |engine| {
+            let patched = engine.patch(held, &patch, now);
+            let patched = patched.map_err(|error| (500, error.to_string()))?;
+            patched.map_err(|unreadable| (400, unreadable.to_string()))
+        });
+        let kept = kept.map_err(|error| (500, format!("record store: {error}")));
+        match kept.and_then(std::convert::identity) {
+            Ok(stepped) => self.stepped(stepped, now),
+            Err((status, why)) => return Reply::refused(status, &why),
+        }
+        self.record(id)
+    }
+
+    /// **`STOL-delete`.** `DELETE /records/{id}`: the record held under
+    /// `id` is no longer held, as one write ([`Keep::one_write`]). It is
+    /// said gone, with the reason `Deleted`, and the post's
+    /// `Idempotency-Key` still names the ID it was held under
+    /// (`STOL-arrival`).
+    ///
+    /// A record whose state's command is running is deleted all the same,
+    /// at once (the owner, 2026-12-12). The command is no record's any
+    /// longer: the host says to stop it ([`Host::stops`]), and its ending,
+    /// when a place says it, is shown to nothing, moves nothing, is no
+    /// failure and is not said `ended`.
+    ///
+    /// # Errors
+    ///
+    /// The reply that refuses it, with nothing changed: a record not held,
+    /// 404; a store that could not let it go, 500.
+    fn delete(&mut self, id: &str, now: u64) -> Result<(), Reply> {
+        let held = self.find(id)?;
+        let kept = S::one_write(&mut self.engine, None, |engine| engine.delete(&held));
+        let kept = kept.map_err(|error| format!("record store: {error}"));
+        let stepped = kept.and_then(|stepped| stepped.map_err(|error| error.to_string()));
+        self.stepped(stepped.map_err(|why| Reply::refused(500, &why))?, now);
+        if let Some(number) = held.command {
+            self.running.remove(&number);
+            self.owed.remove(&number);
+            self.stops.push(number);
+        }
+        Ok(())
     }
 
     /// `POST /records`: read the body as the record and the
@@ -610,6 +741,15 @@ where
     /// The place finds each in the threading's leaves (R8) and runs it.
     pub fn commands(&mut self) -> Vec<Started> {
         std::mem::take(&mut self.commands)
+    }
+
+    /// **`STOL-delete`.** The commands to stop now, each by its number: one
+    /// for each record deleted while its state's command ran, since this
+    /// was last asked. A place that can end a running command ends it, and
+    /// need say no ending; one that cannot lets it run, and the ending it
+    /// says is shown to nothing.
+    pub fn stops(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.stops)
     }
 
     /// The lines for the place's log since this was last asked: the end of

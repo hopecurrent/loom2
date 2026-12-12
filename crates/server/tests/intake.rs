@@ -20,7 +20,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use stol_host::AsItStands;
 use stol_server::command::Leaves;
-use stol_server::http::{HELD_PATH, RECORDS_PATH};
+use stol_server::http::RECORDS_PATH;
 use stol_server::stol::RunningStol;
 use stol_server::threading;
 
@@ -213,7 +213,7 @@ impl Asking {
     }
 
     /// Each record the stol holds, by the ID the store handed out: what
-    /// `GET /held` serves.
+    /// `GET /records` serves.
     async fn held(&self) -> Result<Vec<(String, Value)>, Failure> {
         Ok(self
             .stands()
@@ -223,11 +223,11 @@ impl Asking {
             .collect())
     }
 
-    /// Each record the stol holds, as `GET /held` serves it, by its ID.
+    /// Each record the stol holds, as `GET /records` serves it, by its ID.
     async fn stands(&self) -> Result<Vec<AsItStands>, Failure> {
         let mut held: Vec<AsItStands> = self
             .client
-            .get(format!("{}{HELD_PATH}", self.base))
+            .get(format!("{}{RECORDS_PATH}", self.base))
             .send()
             .await?
             .json()

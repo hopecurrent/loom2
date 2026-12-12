@@ -22,7 +22,6 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use stol_engine::define::{Weave, read_duration};
 use stol_host::host::reasons;
-use stol_host::serve::WeaveId;
 use stol_host::threading::{Adapter, Token};
 use stol_server::command::{Leaf, Leaves};
 use stol_server::stol::{self, HostConfig, RunningStol};
@@ -111,7 +110,7 @@ impl Laptop {
             folder: Some(scratch.0.clone()),
             token: case.token.and_then(Token::new),
             adapters: vec![written.settle(|_| None)?],
-            weave_sha256: WeaveId::of(contract::NAME, contract::WEAVE.as_bytes()).sha256,
+            weave: Some(contract::WEAVE.to_string()),
             ..HostConfig::default()
         };
         let parts = Weave::from_json(contract::WEAVE)?
@@ -275,6 +274,11 @@ cases![
     decision_0035_an_ending_the_store_could_not_keep,
     decision_0035_a_never_started_ending_the_store_could_not_keep,
     decision_0035_a_refused_post_the_store_could_not_keep,
+    stol_http_held_records_listed_and_filtered,
+    stol_patch_a_patch_that_opens_a_way_out,
+    stol_patch_a_patch_while_a_command_runs,
+    stol_delete_a_record_deleted,
+    stol_delete_a_delete_while_a_command_runs,
 ];
 
 /// **Decision 0035, point 5.** Every case of the contract is run on the

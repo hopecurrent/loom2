@@ -345,7 +345,7 @@ fn decision_0025_a_post_stops_nothing_and_a_failed_one_is_one_line() -> TestResu
     for host in [&mut told, &mut quiet] {
         let first = host.fetch(&post("c1", json!({ "green": false }))?, 2_000);
         assert_eq!(first.0.status, 201);
-        let held = host.fetch(&Request::get("/held"), 3_000).0;
+        let held = host.fetch(&Request::get("/records"), 3_000).0;
         let held: Value = serde_json::from_str(&held.body)?;
         assert_eq!(held[0]["state"], "parked");
     }

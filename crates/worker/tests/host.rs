@@ -48,9 +48,9 @@ fn body(response: &Response) -> Result<Value, serde_json::Error> {
     serde_json::from_str(&response.body)
 }
 
-/// The records the host holds: what `GET /held` serves.
+/// The records the host holds: what `GET /records` serves.
 fn held(host: &mut Host<Sqlite>) -> Result<Vec<Value>, Box<dyn Error>> {
-    let (response, _) = host.fetch(&Request::get("/held"), 0);
+    let (response, _) = host.fetch(&Request::get("/records"), 0);
     assert_eq!(response.status, 200);
     Ok(serde_json::from_str(&response.body)?)
 }
@@ -128,7 +128,7 @@ fn stol_host_started_again_asks_for_the_alarm_its_records_need() -> TestResult {
 // ---------------------------------------------------------------------------
 
 /// **`STOL-http-submit`** / **`STOL-http-held`.** A post the store could
-/// not keep is a 500, as a read of `/held` it could not make is; both
+/// not keep is a 500, as a read of `/records` it could not make is; both
 /// carry the store's own words, and the alarm is asked for a second
 /// on.
 #[test]
@@ -137,7 +137,7 @@ fn stol_host_store_that_fails_is_said_and_tried_again() -> TestResult {
     sql.fail_after(0);
 
     let (posted, alarm) = host.fetch(&post(&work_item("w1"))?, 2_000);
-    let (read, _) = host.fetch(&Request::get("/held"), 2_000);
+    let (read, _) = host.fetch(&Request::get("/records"), 2_000);
 
     assert_eq!(posted.status, 500);
     assert_eq!(

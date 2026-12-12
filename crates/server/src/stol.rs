@@ -27,7 +27,9 @@
 //!   (decision 0035, "Where the two hosts differ"). A command whose number
 //!   is running is not started again. A command still running when the stol stops is killed, and is
 //!   not run again when it starts: the state's `after` is the record's way
-//!   out.
+//!   out. A command whose record is deleted while it runs
+//!   ([`Host::stops`](shared::Host::stops)) is killed the same way
+//!   (`STOL-delete`).
 //! - **deliver** (decision 0025). Each event the host says
 //!   ([`Host::deliveries`](shared::Host::deliveries)) is queued for the adapters it names ([`events`](crate::events)):
 //!   delivering never waits.
@@ -41,7 +43,7 @@
 //! when the stol stops, an adapter's queue drops an event when it is full,
 //! and [`RunningStol::steps`] counts the calls to `step`.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -55,11 +57,11 @@ use stol_host::Keep;
 use stol_host::event::LOG_KEEP;
 use stol_host::host::{self as shared, Ran, Told};
 use stol_host::request::{Request, Response};
-use stol_host::serve::WeaveId;
+use stol_host::serve::{WeaveId, sha256};
 use stol_host::threading::{Settled, Token};
 use tokio::{
     net::{TcpListener, ToSocketAddrs},
-    sync::watch,
+    sync::{Notify, watch},
     task::JoinHandle,
     time::Duration,
 };
@@ -104,9 +106,10 @@ pub struct HostConfig {
     /// the record's log and in the events: the threading's `log_keep`.
     /// None keeps [`LOG_KEEP`].
     pub log_keep: Option<usize>,
-    /// The SHA-256 of the weave's bytes as the host was handed them, which
-    /// `GET /health` says; none when it was handed a stol's parts alone.
-    pub weave_sha256: Option<String>,
+    /// The weave as the host was handed it, its bytes as text: `GET
+    /// /weave` serves it, and `GET /health` says its SHA-256. None when
+    /// it was handed a stol's parts alone.
+    pub weave: Option<String>,
     /// The image every command is run in, a new container of it for each,
     /// as the threading's `image` names it ([`command`]); none runs each
     /// command on the machine itself.
@@ -221,8 +224,9 @@ struct Hosted<R, S> {
     wake: watch::Sender<Option<u64>>,
     /// The leaf for each name a state's command line may be.
     leaves: Leaves,
-    /// The number of each state's command that is running.
-    running: Mutex<HashSet<u64>>,
+    /// Each state's command that is running, by its number, with what
+    /// stops it: told when its record is deleted (`STOL-delete`).
+    running: Mutex<HashMap<u64, Arc<Notify>>>,
     /// The folder `leaves/` is looked for in.
     folder: PathBuf,
     /// Told to stop when the stol is: a command still running is killed.
@@ -267,6 +271,14 @@ where
         for started in host.commands() {
             self.run(started);
         }
+        // After the commands, so one started and stopped in one turn is
+        // stopped.
+        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        for number in host.stops() {
+            if let Some(stop) = running.get(&number) {
+                stop.notify_one();
+            }
+        }
     }
 
     /// The time to wake came: the host is woken, and asks for the next.
@@ -292,13 +304,17 @@ where
     ///
     /// A command whose number is running already starts nothing: a store
     /// that hands out a number twice runs its command once. A command still
-    /// running when the stol stops is killed, and the host is not told of it.
+    /// running when the stol stops, or when its record is deleted
+    /// ([`Host::stops`](shared::Host::stops)), is killed, and the host is
+    /// not told of it.
     fn run(self: &Arc<Self>, started: Started) {
         let number = started.number;
+        let stop = Arc::new(Notify::new());
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
-        if !running.insert(number) {
+        if running.contains_key(&number) {
             return;
         }
+        running.insert(number, Arc::clone(&stop));
         drop(running);
         let inside = self.image.is_some();
         let (line, limit) = command::found(&self.leaves, started.line, &self.folder, inside);
@@ -322,6 +338,9 @@ where
             let ran = tokio::select! {
                 ran = running => Some(ran),
                 _ = stopped.changed() => None,
+                // Its record was deleted: it is killed as when the stol
+                // stops, and the host is not told of it.
+                () = stop.notified() => None,
             };
             hosted
                 .running
@@ -443,8 +462,12 @@ where
     let told = Told {
         weave: WeaveId {
             name: manifest.name.clone(),
-            sha256: config.weave_sha256,
+            sha256: config
+                .weave
+                .as_deref()
+                .map(|weave| sha256(weave.as_bytes())),
         },
+        written: config.weave,
         token: config.token,
         adapters: config
             .adapters
@@ -461,7 +484,7 @@ where
         host: Mutex::new(host),
         wake: watch::Sender::new(due),
         leaves: config.leaves.clone(),
-        running: Mutex::new(HashSet::new()),
+        running: Mutex::new(HashMap::new()),
         folder: config.folder.unwrap_or_default(),
         stopped: stop.subscribe(),
         events,
