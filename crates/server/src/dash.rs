@@ -29,8 +29,11 @@
 //! What happened is read from where the sto's adapters wrote it, never
 //! from the sto (decision 0023, point 3; decision 0026, point 6; item
 //! 24.14): the file `adapters/append-to-file` appends to, and ClickHouse's
-//! `stoe_events` (`adapters/clickhouse/migrations`), asked with the adapter's own
-//! headers. Neither an adapter's address nor its headers reach the page.
+//! `stoe_events` (`adapters/clickhouse/migrations`), at the adapter's
+//! address and asked as a reader, its user in [`READER_USER`] and its key
+//! in [`READER_KEY`] (decision 0037; finding 134). The adapter's own
+//! headers are a writer's, which may not read, and are not sent. Neither
+//! an adapter's address, a header nor the reader's key reaches the page.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek, SeekFrom};
@@ -78,6 +81,14 @@ const TAIL: u64 = 1 << 20;
 const NEWEST: &str = "SELECT id, type, toUnixTimestamp64Milli(time) AS ms, subject, data \
 FROM stoe_events WHERE source = {source:String} ORDER BY time DESC LIMIT 20 FORMAT JSONEachRow";
 
+/// The variable that holds the user `sto dash` reads ClickHouse as: a
+/// reader, the first line `adapters/clickhouse/setup credentials reader`
+/// writes.
+pub(crate) const READER_USER: &str = "CLICKHOUSE_READER_USER";
+
+/// The variable that holds that reader's key, the second line.
+pub(crate) const READER_KEY: &str = "CLICKHOUSE_READER_KEY";
+
 /// How long a sto is waited for before it is shown as down.
 const PATIENCE: Duration = Duration::from_secs(2);
 
@@ -112,12 +123,28 @@ enum Kept {
     File(PathBuf),
     /// ClickHouse, at `base`: the adapter's address with no path, query or
     /// user, or why it could not be read from the variable that holds it
-    /// (decision 0031, point 2). Asked with the adapter's headers, each
-    /// variable read, or why one could not be.
+    /// (decision 0031, point 2). Asked as `reader`, the user and key read
+    /// from [`READER_USER`] and [`READER_KEY`], or which is not set.
     ClickHouse {
         base: Result<reqwest::Url, String>,
-        headers: Result<Vec<(String, String)>, String>,
+        reader: Result<Reader, String>,
     },
+}
+
+/// The user ClickHouse is read as, and its key.
+#[derive(Clone, PartialEq, Eq)]
+struct Reader {
+    user: String,
+    key: String,
+}
+
+/// Said without the key.
+impl std::fmt::Debug for Reader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reader")
+            .field("user", &self.user)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What the dashboard and every request it serves share.
@@ -249,8 +276,8 @@ async fn listen(stos: Vec<Watched>, port: u16) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// The sto the threading at `path` says, its token and its adapters'
-/// headers read by `lookup`; its events read from `events` when given.
+/// The sto the threading at `path` says, its token, its adapters'
+/// addresses and ClickHouse's reader read by `lookup`; its events read from `events` when given.
 fn watched(
     path: &Path,
     lookup: impl Fn(&str) -> Option<String>,
@@ -306,11 +333,11 @@ fn kept(
                     .and_then(clickhouse_of)
                     .map(|base| Kept::ClickHouse {
                         base: Ok(base),
-                        headers: adapter.headers(&lookup),
+                        reader: reader(&lookup),
                     }),
                 Err(why) => Some(Kept::ClickHouse {
                     base: Err(format!("adapter {}: {why}", adapter.label())),
-                    headers: adapter.headers(&lookup),
+                    reader: reader(&lookup),
                 }),
             },
         };
@@ -324,6 +351,29 @@ fn kept(
         kept.insert(0, Kept::File(events.to_path_buf()));
     }
     kept
+}
+
+/// The reader ClickHouse is asked as, its user and key read by `lookup`
+/// from [`READER_USER`] and [`READER_KEY`]; or which of the two is not
+/// set, by its name, never a value.
+fn reader(lookup: impl Fn(&str) -> Option<String>) -> Result<Reader, String> {
+    let (user, key) = (lookup(READER_USER), lookup(READER_KEY));
+    let unset: Vec<&str> = [(READER_USER, user.is_none()), (READER_KEY, key.is_none())]
+        .into_iter()
+        .filter_map(|(name, unset)| unset.then_some(name))
+        .collect();
+    match (user, key) {
+        (Some(user), Some(key)) => Ok(Reader { user, key }),
+        _ => Err(format!(
+            "{} not set: sto dash reads ClickHouse as a reader, its user in \
+             {READER_USER} and its key in {READER_KEY}, the two lines \
+             `adapters/clickhouse/setup credentials reader` writes",
+            match unset.as_slice() {
+                [one] => format!("the environment variable {one} is"),
+                _ => format!("the environment variables {} are", unset.join(" and ")),
+            }
+        )),
+    }
 }
 
 /// The file the command line `line` appends events to, when it runs
@@ -487,10 +537,10 @@ async fn happened(
 ) -> History {
     let (adapter, at, events) = match kept {
         Kept::File(path) => ("file", path.display().to_string(), from_file(path, source)),
-        Kept::ClickHouse { base, headers } => (
+        Kept::ClickHouse { base, reader } => (
             "clickhouse",
             "ClickHouse".to_string(),
-            from_clickhouse(client, base, headers, source).await,
+            from_clickhouse(client, base, reader, source).await,
         ),
     };
     let (events, error) = match events {
@@ -550,24 +600,26 @@ fn from_file(path: &Path, source: &str) -> Result<Vec<Value>, String> {
 }
 
 /// The [`RECENT`] newest events of `source` in ClickHouse at `base`,
-/// asked with `headers`, the newest first, each in [`shaped`]. Neither the
-/// address nor a header is in what is said when it fails.
+/// asked as `reader`, the newest first, each in [`shaped`]. The user and
+/// key are sent as `adapters/clickhouse/setup` sends them, in
+/// `X-ClickHouse-User` and `X-ClickHouse-Key`. Neither the address nor
+/// the key is in what is said when it fails.
 async fn from_clickhouse(
     client: &reqwest::Client,
     base: &Result<reqwest::Url, String>,
-    headers: &Result<Vec<(String, String)>, String>,
+    reader: &Result<Reader, String>,
     source: &str,
 ) -> Result<Vec<Value>, String> {
     let mut url = base.as_ref().map_err(Clone::clone)?.clone();
-    let headers = headers.as_ref().map_err(Clone::clone)?;
+    let reader = reader.as_ref().map_err(Clone::clone)?;
     url.query_pairs_mut()
         .append_pair("query", NEWEST)
         .append_pair("param_source", source)
         .append_pair("output_format_json_quote_64bit_integers", "0");
-    let mut request = client.get(url);
-    for (name, value) in headers {
-        request = request.header(name, value);
-    }
+    let request = client
+        .get(url)
+        .header("X-ClickHouse-User", &reader.user)
+        .header("X-ClickHouse-Key", &reader.key);
     let failed = |error: reqwest::Error| format!("ClickHouse: {}", said(&error.without_url()));
     let reply = request.send().await.map_err(failed)?;
     let status = reply.status();

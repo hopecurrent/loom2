@@ -71,7 +71,7 @@ adapters/clickhouse/setup table
 adapters/clickhouse/setup users
 adapters/clickhouse/setup credentials writer   # into the host's CLICKHOUSE_USER and CLICKHOUSE_KEY
 adapters/clickhouse/setup address              # into the host's CLICKHOUSE_URL
-adapters/clickhouse/setup credentials reader   # into what reads: sto dash, a check
+adapters/clickhouse/setup credentials reader   # into sto dash's CLICKHOUSE_READER_USER and CLICKHOUSE_READER_KEY, or a check's
 ```
 
 `table` and `users` may be run again at any time and change nothing that
@@ -151,6 +151,24 @@ Each writer is given only what it needs, as `setup users` gives it:
 ```sql
 GRANT INSERT ON default.stoe_events TO stoe_writer_a;
 ```
+
+### Reading it back: `sto dash`
+
+`sto dash` shows a sto's newest events from ClickHouse at the adapter's
+address, its scheme, host and port only. It reads as a reader, never with
+the adapter's headers, which are a writer's and may not read. The reader
+is held in two variables where `sto dash` runs, the two lines
+`setup credentials reader` writes:
+
+| variable | what it holds |
+|---|---|
+| `CLICKHOUSE_READER_USER` | the reader's name, `stoe_reader_a` or `stoe_reader_b` |
+| `CLICKHOUSE_READER_KEY` | its password |
+
+They are sent as `setup` sends a user and a key, in `X-ClickHouse-User`
+and `X-ClickHouse-Key`. When either is not set, the sto's ClickHouse
+history says which, by name, and the rest of the page is as ever. Neither
+the address, the key nor a header reaches the page.
 
 Each event is one HTTPS `POST` to that address, with the event as its body.
 ClickHouse answers 200 when the row is written, and 400 or 500 with the

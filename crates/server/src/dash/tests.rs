@@ -194,7 +194,8 @@ fn clickhouse_is_known_by_the_table_it_inserts_into() {
 /// Decision 0026, point 6, item 24.14. Of a threading's adapters, those
 /// the dashboard reads, each once: the file beside the threading, unless
 /// `--events` names another, which is read even when no file adapter is
-/// listed; ClickHouse, its headers read, a variable not set said.
+/// listed; ClickHouse, asked as the reader its two variables hold, never
+/// with the adapter's own headers (finding 134), a variable not set said.
 #[test]
 fn a_threading_says_where_its_events_are() -> Result<(), String> {
     let document = stoe_host::threading::Threading::from_json(
@@ -212,17 +213,22 @@ fn a_threading_says_where_its_events_are() -> Result<(), String> {
     let folder = Path::new("here");
     let base =
         clickhouse_of("http://ch:8123/?query=INSERT%20INTO%20stoe_events").ok_or("no base")?;
+    let lookup = |name: &str| match name {
+        READER_USER => Some("stoe_reader_a".to_string()),
+        READER_KEY => Some("rk".to_string()),
+        _ => Some("k".to_string()),
+    };
     assert_eq!(
-        kept(&document.adapters, folder, None, |_| Some("k".to_string())),
+        kept(&document.adapters, folder, None, lookup),
         [
             Kept::File(PathBuf::from("here/events.jsonl")),
             Kept::File(PathBuf::from("/abs/e.jsonl")),
             Kept::ClickHouse {
                 base: Ok(base.clone()),
-                headers: Ok(vec![
-                    ("X-ClickHouse-Key".to_string(), "k".to_string()),
-                    ("X-ClickHouse-User".to_string(), "reader".to_string()),
-                ]),
+                reader: Ok(Reader {
+                    user: "stoe_reader_a".to_string(),
+                    key: "rk".to_string(),
+                }),
             },
         ]
     );
@@ -231,7 +237,8 @@ fn a_threading_says_where_its_events_are() -> Result<(), String> {
     assert_eq!(told.len(), 2);
     assert_eq!(told[0], Kept::File(over.to_path_buf()));
     assert!(
-        matches!(&told[1], Kept::ClickHouse { headers: Err(error), .. } if error.contains("KEY")),
+        matches!(&told[1], Kept::ClickHouse { reader: Err(error), .. }
+            if error.starts_with("the environment variables CLICKHOUSE_READER_USER and CLICKHOUSE_READER_KEY are not set")),
         "{told:?}"
     );
     assert_eq!(
@@ -265,7 +272,10 @@ async fn decision_0031_point_2_the_dashboard_reads_an_address_from_its_variable(
         kept(&document.adapters, Path::new("."), None, lookup),
         [Kept::ClickHouse {
             base: Ok(clickhouse_of(address).ok_or("no base")?),
-            headers: Ok(vec![("X-ClickHouse-Key".to_string(), "k".to_string())]),
+            reader: Ok(Reader {
+                user: "k".to_string(),
+                key: "k".to_string(),
+            }),
         }]
     );
     let unset = kept(&document.adapters, Path::new("."), None, |_| None);
@@ -286,12 +296,56 @@ async fn decision_0031_point_2_the_dashboard_reads_an_address_from_its_variable(
     let asked = from_clickhouse(
         &reqwest::Client::new(),
         &Err(why.clone()),
-        &Ok(Vec::new()),
+        &reader(|_| None),
         "s",
     )
     .await;
     assert_eq!(asked, Err(why.clone()));
     Ok(())
+}
+
+/// Decision 0037, finding 134. ClickHouse is read as a reader, its user
+/// and key each read from a variable of its own; one that is not set is
+/// said by its name, and never a value; the key is not in what the reader
+/// says of itself.
+#[tokio::test]
+async fn decision_0037_clickhouse_is_read_as_the_reader_two_variables_hold() {
+    let only = |set: &'static str| {
+        move |name: &str| (name == set).then(|| "s3cret-reader-key".to_string())
+    };
+    for (lookup_set, unset) in [(READER_KEY, READER_USER), (READER_USER, READER_KEY)] {
+        let said = reader(only(lookup_set)).err().unwrap_or_default();
+        assert!(
+            said.starts_with(&format!("the environment variable {unset} is not set: ")),
+            "{said}"
+        );
+        assert!(!said.contains("s3cret"), "{said}");
+    }
+    let both = reader(|name: &str| Some(format!("{name}-value")));
+    assert_eq!(
+        both,
+        Ok(Reader {
+            user: "CLICKHOUSE_READER_USER-value".to_string(),
+            key: "CLICKHOUSE_READER_KEY-value".to_string(),
+        })
+    );
+    let debug = format!("{both:?}");
+    assert!(!debug.contains("CLICKHOUSE_READER_KEY-value"), "{debug}");
+    let base = clickhouse_of("http://127.0.0.1:1/?query=INSERT%20INTO%20stoe_events");
+    let unset = from_clickhouse(
+        &reqwest::Client::new(),
+        &base.ok_or("no base".to_string()),
+        &reader(|_| None),
+        "s",
+    )
+    .await
+    .err()
+    .unwrap_or_default();
+    assert!(
+        unset.contains(READER_USER) && unset.contains(READER_KEY),
+        "{unset}"
+    );
+    assert!(!unset.contains("127.0.0.1"), "{unset}");
 }
 
 /// Decision 0026, point 6, item 24.14. From the file, the newest events

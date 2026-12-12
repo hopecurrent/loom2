@@ -1076,7 +1076,7 @@ watched, and gets its `after-deploy` records: its own brief 42, in
 `hopecurrent/design-loop`. Deploying the health sto to a Worker is the
 owner's, as every deploy is.
 
-## 30. Stoe's ClickHouse adapter (one item)
+## 30. Stoe's ClickHouse adapter (two items)
 
 Decision 0037. The owner, 2026-12-11: "so that's making the statement,
 stoe speaks to clickhouse. fine by me. clickhouse-loom too, sure." Then:
@@ -1087,6 +1087,7 @@ Fly.io and Cloudflare, and calls it.
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
 | [30.1](../design/work/30.1-the-clickhouse-adapter-sets-itself-up.md) | `adapters/clickhouse/setup` makes a ClickHouse ready for Stoe's events: `table`, `users` (two writers and two readers, one grant each), `credentials writer\|reader` (the one of the pair not in use), `address`, `intended`; a test proves it against a ClickHouse in Docker (issue #269) | S | — | #263 | — |
+| [30.2](../design/work/30.2-sto-dash-reads-clickhouse-as-a-reader.md) | `sto dash` reads ClickHouse as a reader, the user and key in `CLICKHOUSE_READER_USER` and `CLICKHOUSE_READER_KEY` (the owner, 2026-12-11), not with the adapter's headers, a writer's; either not set is said by name (finding 134) | XS | done, #287 | 30.1 | — |
 
 ## 31. An event carries fields of its record (two items)
 

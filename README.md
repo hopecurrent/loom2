@@ -226,7 +226,9 @@ doing it:
   typed, goes to a state, renames one, and shows on hover what it does.
 - `sto dash <threading>…` serves one page on `127.0.0.1:3001` that shows
   each sto's health, its drawing with the records in each state, a
-  record's log, and what happened.
+  record's log, and what happened. It reads ClickHouse as the reader
+  `CLICKHOUSE_READER_USER` and `CLICKHOUSE_READER_KEY` hold
+  (`adapters/README.md`).
 
 ## The dev example: work done by an agent
 

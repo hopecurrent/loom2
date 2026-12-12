@@ -6,7 +6,8 @@
 //! ClickHouse is started for the test and removed after it, the script
 //! makes the table and the users, every event of `adapters/examples.jsonl`
 //! is posted as a writer and read back as a reader, what a weave named of
-//! a record (decision 0039) with it. The test that needs
+//! a record (decision 0039) with it, and `sto dash` reads them as the
+//! reader and is refused as the writer. The test that needs
 //! Docker is skipped, and says so, when `docker` cannot be run; the
 //! pipeline's runner has it.
 
@@ -187,6 +188,79 @@ async fn start(client: &reqwest::Client) -> Result<ClickHouse, Failure> {
     Err("the ClickHouse did not answer in two minutes".into())
 }
 
+/// What `sto dash` says of ClickHouse's history for a sto of the issues
+/// weave whose adapter posts to `address` as `writer`, `sto dash` told the
+/// reader `reader` in `CLICKHOUSE_READER_USER` and `CLICKHOUSE_READER_KEY`,
+/// or neither when `None`: the history, and all `sto dash` wrote and
+/// served, for the test to look for what must not be there.
+async fn dash_reads(
+    address: &str,
+    writer: (&str, &str),
+    reader: Option<(&str, &str)>,
+) -> Result<(Value, String), Failure> {
+    use tokio::io::AsyncBufReadExt;
+    let weave = adapters().join("../examples/issues/issues.sto.json");
+    let nothing = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = nothing.local_addr()?.port();
+    drop(nothing);
+    let threading = serde_json::json!({
+        "weave": weave,
+        "port": port,
+        "adapters": [{
+            "url": { "env": "CLICKHOUSE_URL" },
+            "headers": {
+                "X-ClickHouse-User": { "env": "CLICKHOUSE_USER" },
+                "X-ClickHouse-Key": { "env": "CLICKHOUSE_KEY" }
+            }
+        }]
+    });
+    let path = std::env::temp_dir().join(format!(
+        "stoe-clickhouse-dash-{}-{}.json",
+        std::process::id(),
+        reader.map_or("none", |reader| reader.0)
+    ));
+    std::fs::write(&path, threading.to_string())?;
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_sto"));
+    command
+        .arg("dash")
+        .arg(&path)
+        .args(["--port", "0"])
+        .env("CLICKHOUSE_URL", address)
+        .env("CLICKHOUSE_USER", writer.0)
+        .env("CLICKHOUSE_KEY", writer.1)
+        .env_remove("CLICKHOUSE_READER_USER")
+        .env_remove("CLICKHOUSE_READER_KEY")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    if let Some((user, key)) = reader {
+        command
+            .env("CLICKHOUSE_READER_USER", user)
+            .env("CLICKHOUSE_READER_KEY", key);
+    }
+    let mut process = command.spawn()?;
+    let stdout = process.stdout.take().ok_or("dash has no stdout")?;
+    let mut lines = tokio::io::BufReader::new(stdout).lines();
+    let mut said = String::new();
+    let url = loop {
+        let line = lines.next_line().await?.ok_or("dash never listened")?;
+        said.push_str(&line);
+        said.push('\n');
+        if let Some(url) = line.strip_prefix("dash listening on ") {
+            break url.to_string();
+        }
+    };
+    let body = reqwest::get(format!("{url}/stos")).await?.text().await?;
+    drop(process);
+    let _ = std::fs::remove_file(&path);
+    let stos: Value = serde_json::from_str(&body)?;
+    let history = stos[0]["history"][0].clone();
+    assert_eq!(history["adapter"], "clickhouse", "{body}");
+    assert_eq!(history["at"], "ClickHouse", "{body}");
+    Ok((history, format!("{said}{body}")))
+}
+
 /// `body` posted to `url` as `user` with `password`, and `params` added to
 /// its query: the status and the answer.
 async fn ask(
@@ -331,6 +405,63 @@ async fn decision_0037_setup_makes_a_clickhouse_take_every_event() -> TestResult
         summed,
         json!({ "model": "m", "tokens_in": 5000, "answers": 2 })
     );
+
+    // `sto dash` reads them as the reader its two variables hold, newest
+    // first; as the writer, which the adapter's headers name, it is
+    // refused; with neither variable set, it says so by their names.
+    // Neither the address, its port nor a key is in what it says.
+    let port = endpoint.rsplit(':').next().ok_or("no port")?;
+    let (at_name, at_ip) = (format!("localhost:{port}"), format!("127.0.0.1:{port}"));
+    let (history, said) = dash_reads(address, as_writer, Some(as_reader)).await?;
+    assert!(history.get("error").is_none(), "{said}");
+    let ids: Vec<&str> = history["events"]
+        .as_array()
+        .ok_or("no events")?
+        .iter()
+        .filter_map(|event| event["id"].as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "0b6f1c2e-0006",
+            "0b6f1c2e-0010",
+            "0b6f1c2e-0009",
+            "0b6f1c2e-0008",
+            "0b6f1c2e-0007",
+            "0b6f1c2e-0005",
+            "0b6f1c2e-0004",
+            "0b6f1c2e-0003",
+            "0b6f1c2e-0002",
+            "0b6f1c2e-0001"
+        ],
+        "{said}"
+    );
+    let (refused, said_refused) = dash_reads(address, as_writer, Some(as_writer)).await?;
+    let error = refused["error"].as_str().unwrap_or_default();
+    assert!(
+        error.contains("ACCESS_DENIED") || error.contains("Not enough privileges"),
+        "{said_refused}"
+    );
+    assert_eq!(refused["events"], serde_json::json!([]));
+    let (unset, said_unset) = dash_reads(address, as_writer, None).await?;
+    let error = unset["error"].as_str().unwrap_or_default();
+    assert!(
+        error.starts_with(
+            "the environment variables CLICKHOUSE_READER_USER and CLICKHOUSE_READER_KEY are not set"
+        ),
+        "{said_unset}"
+    );
+    for text in [&said, &said_refused, &said_unset] {
+        for secret in [
+            &at_name,
+            &at_ip,
+            writer_key.as_str(),
+            reader_key.as_str(),
+            admin,
+        ] {
+            assert!(!text.contains(secret), "{secret} in {text}");
+        }
+    }
 
     // The writer may not read; the reader may not write.
     let count = "SELECT count() FROM stoe_events".to_string();
