@@ -42,7 +42,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use stol_core::{Exited, Opened};
 
-use crate::carry::{Carried, Carry};
+use crate::carry::{self, Carried, Carry};
 use crate::construct::{Line, Stol, Verb};
 use crate::record::{
     Arrival, Entry, Held, RecordStep, Unreadable, Unwritable, came_back, merged, place, step_after,
@@ -215,12 +215,22 @@ pub struct Moved {
     /// out of time ([`Ending::timed_out`]); never a reason that is not a
     /// move's.
     pub reason: Reason,
-    /// The name of the way out's `event`, when it has one (decision 0039,
-    /// point 9).
-    pub event: Option<String>,
-    /// The fields the weave names, at its top and on the way out taken,
-    /// that the record has, as it stands after the move: after a `take`
-    /// (decision 0039, point 7). Empty when it names none.
+    /// The fields `says.trace` names that the record has, as it stands
+    /// after the move: after a `take` (decision 0039, point 7; decision
+    /// 0046, point 9). Empty when it names none.
+    pub record: Carried,
+    /// What the way out says, when it says something (decision 0046).
+    pub said: Option<Said>,
+}
+
+/// **`STOL-say`.** What a way out said when a record took it (decision
+/// 0046, point 10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    /// The name, as `says` defines it.
+    pub name: String,
+    /// The fields the name is said with that the record has, as it stands
+    /// after the move. Empty when it names none.
     pub record: Carried,
 }
 
@@ -706,7 +716,7 @@ impl Moved {
     /// written in the log of the record it moved (decision 0025, point 6),
     /// with the command it came after, when it `ran` one. It carries what
     /// `carry` names of the record as it stands after the move, and the
-    /// way out's `event` (decision 0039).
+    /// way out's `say` (decision 0046).
     fn logged<R: Serialize>(
         from: &str,
         step: &mut RecordStep<R>,
@@ -720,15 +730,17 @@ impl Moved {
         if ran.as_ref().is_some_and(|ran| ran.ending.timed_out) && reason == Reason::Failed {
             reason = Reason::TimedOut;
         }
-        let way = step.row.and_then(|row| carry.way(row));
-        let more = way.map_or(&[][..], |way| way.fields.as_slice());
+        let said = step.row.and_then(|row| carry.way(row)).map(|say| Said {
+            name: say.name.clone(),
+            record: carry::NOTHING.of(step.held.record(), &say.fields),
+        });
         let moved = Self {
             id: step.held.id().to_string(),
             from: from.to_string(),
             to: step.held.state.clone(),
             reason,
-            event: way.map(|way| way.name.clone()),
-            record: carry.of(step.held.record(), more),
+            record: carry.of(step.held.record(), &[]),
+            said,
         };
         let mut entry = Entry {
             at: now,

@@ -20,10 +20,11 @@ use stol_engine::record::Held;
 use stol_engine::step::Reason;
 use stol_engine::store::MemoryStore;
 use stol_engine::{Line, Started};
-use stol_host::event::LOG_KEEP;
+use stol_host::event::{Kind, LOG_KEEP};
 use stol_host::host::{End, Host, Told, placed, reasons};
 use stol_host::request::Request;
 use stol_host::serve::{Served, WeaveId};
+use stol_host::threading::{Adapter, AdapterTo};
 
 use super::case::{self, Case, Expect};
 
@@ -102,17 +103,32 @@ pub(super) struct Wanted {
     /// The fields it must hold at the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     record: Option<Map<String, Value>>,
+    /// The names that must have been said for it, in order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    said: Option<Vec<String>>,
 }
 
 impl Wanted {
-    /// As one line: the trace, then the fields.
+    /// As one line: the trace, then the fields, then what was said.
     pub fn shown(&self) -> String {
-        let trace = self.trace.join(" > ");
-        match &self.record {
-            Some(record) => format!("{trace}  holding {}", Value::Object(record.clone())),
-            None => trace,
+        let mut shown = self.trace.join(" > ");
+        if let Some(record) = &self.record {
+            shown.push_str(&format!("  holding {}", Value::Object(record.clone())));
         }
+        if let Some(said) = &self.said {
+            shown.push_str(&saying(said));
+        }
+        shown
     }
+}
+
+/// What was said for a record, as a line shows it after its trace:
+/// `  said a, b`, or `  said nothing`.
+fn saying(said: &[String]) -> String {
+    if said.is_empty() {
+        return "  said nothing".to_string();
+    }
+    format!("  said {}", said.join(", "))
 }
 
 /// One record a case expects, as it ended.
@@ -130,6 +146,9 @@ pub(super) struct Record {
     gone: bool,
     /// The record as it stands, or as it was last held.
     record: Value,
+    /// The names said for it, in order (decision 0046, point 15).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    said: Vec<String>,
     /// What the case wanted, when that is not what happened.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wanted: Option<Wanted>,
@@ -153,11 +172,17 @@ impl Record {
             shown.push(state.clone());
         }
         let gone = if self.gone { " (gone)" } else { "" };
-        format!("{}{gone}", shown.join(" > "))
+        let said = if self.said.is_empty() {
+            String::new()
+        } else {
+            saying(&self.said)
+        };
+        format!("{}{gone}{said}", shown.join(" > "))
     }
 
-    /// `held` as it ended, beside what `expect` says of it.
-    fn of(held: Option<(&Held<Value>, bool)>, expect: &Expect) -> Self {
+    /// `held` as it ended, with the names `said` for it, beside what
+    /// `expect` says of it.
+    fn of(held: Option<(&Held<Value>, bool)>, said: Vec<String>, expect: &Expect) -> Self {
         let log = held.map_or(&[][..], |(held, _)| &held.log);
         let before = std::iter::once(None).chain(log.iter().map(Some));
         let waited = log.iter().zip(before).map(|(entry, before)| {
@@ -170,6 +195,7 @@ impl Record {
             waited: waited.collect(),
             gone: held.is_some_and(|(_, gone)| gone),
             record: held.map_or(Value::Null, |(held, _)| held.record.clone()),
+            said,
             wanted: None,
         };
         let holds = expect.record.as_ref().is_none_or(|wanted| {
@@ -180,10 +206,12 @@ impl Record {
                     .is_some_and(|has| holds(has, wanted))
             })
         });
-        if record.trace != expect.trace || !holds {
+        let said = expect.said.as_ref().is_none_or(|said| *said == record.said);
+        if record.trace != expect.trace || !holds || !said {
             record.wanted = Some(Wanted {
                 trace: expect.trace.clone(),
                 record: expect.record.clone(),
+                said: expect.said.clone(),
             });
         }
         record
@@ -229,6 +257,9 @@ struct Place<'a> {
     held: Vec<Held<Value>>,
     /// Every record that is gone, as it was last held.
     gone: Vec<Held<Value>>,
+    /// The names said for each record, by the ID it is held under, in
+    /// order (decision 0046).
+    said: BTreeMap<String, Vec<String>>,
     failures: Vec<String>,
 }
 
@@ -266,6 +297,14 @@ impl Place<'_> {
         self.waiting.extend(self.host.commands());
         // The log is the place's own: a case reads the record's.
         let _ = self.host.log();
+        // The events are the stand-in's, which is told them and never run:
+        // a case reads what was said.
+        for delivery in self.host.deliveries() {
+            if let (Kind::Said, Some(name)) = (delivery.event.kind, delivery.event.data.say) {
+                let subject = delivery.event.subject;
+                self.said.entry(subject).or_default().push(name);
+            }
+        }
         // The store in memory cannot fail.
         let held = self.host.store().every_held().unwrap_or_default();
         let before = std::mem::replace(&mut self.held, held);
@@ -344,6 +383,15 @@ impl Place<'_> {
     }
 }
 
+/// The adapter a case's stol is told of, so that the host says what a
+/// weave says: it is never run, and only what it is told is read.
+fn stand_in() -> Adapter {
+    Adapter {
+        to: AdapterTo::Command("stol test".to_string()),
+        events: None,
+    }
+}
+
 /// Run `case` on a stol of `weave`, whose name is `name` and whose file
 /// says `text`; or why the weave makes no stol.
 pub(super) fn run(weave: &Weave, name: &str, text: &str, case: &Case) -> Result<Ran, String> {
@@ -352,7 +400,7 @@ pub(super) fn run(weave: &Weave, name: &str, text: &str, case: &Case) -> Result<
         weave: WeaveId::of(name, text.as_bytes()),
         written: Some(text.to_string()),
         token: None,
-        adapters: Vec::new(),
+        adapters: vec![stand_in()],
         log_keep: LOG_KEEP,
     };
     let mut place = Place {
@@ -364,6 +412,7 @@ pub(super) fn run(weave: &Weave, name: &str, text: &str, case: &Case) -> Result<
         calls: BTreeMap::new(),
         held: Vec::new(),
         gone: Vec::new(),
+        said: BTreeMap::new(),
         failures: Vec::new(),
     };
     for record in &case.post {
@@ -377,7 +426,10 @@ pub(super) fn run(weave: &Weave, name: &str, text: &str, case: &Case) -> Result<
     };
     let records = case.expect.iter().map(|(id, expect)| {
         let held = ended().find(|(held, _)| case::id(&held.record).as_ref() == Some(id));
-        (id.clone(), Record::of(held, expect))
+        let said = held
+            .and_then(|(held, _)| place.said.get(&held.id).cloned())
+            .unwrap_or_default();
+        (id.clone(), Record::of(held, said, expect))
     });
     let records = records.collect();
     let mut taken = BTreeSet::new();

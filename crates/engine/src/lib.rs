@@ -13,7 +13,7 @@
 //!
 //! - [`define`] and [`construct`]: a stol's weave, and the checks that
 //!   make it a [`Stol`](construct::Stol).
-//! - [`carry`]: what a weave says its events carry of a record.
+//! - [`carry`]: what a weave says of its records.
 //! - [`record`]: the strictly pure function that steps one record.
 //! - [`store`]: what the engine asks of the place records are kept, and the
 //!   store kept in memory.
@@ -28,7 +28,7 @@ pub mod record;
 pub mod step;
 pub mod store;
 
-pub use carry::{Carried, Carry, WayEvent};
+pub use carry::{Carried, Carry, Say};
 pub use construct::{Command, Line, Verb};
 pub use record::{Arrival, Defined, Held, RecordStep, Started, Unreadable, Unwritable};
 pub use record::{place, step_after, step_record};

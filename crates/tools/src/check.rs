@@ -329,6 +329,7 @@ fn code(error: &ConstructionError) -> &'static str {
         ConstructionError::NoCommand { .. } => "no-command",
         ConstructionError::DeadAfterCommand { .. } => "dead-after-command",
         ConstructionError::BesideCommand { .. } => "beside-command",
+        ConstructionError::UnknownSay { .. } => "unknown-say",
     }
 }
 
@@ -346,10 +347,27 @@ fn about(tree: &Node, error: &ConstructionError) -> Option<(usize, Vec<String>)>
         | ConstructionError::NoCommand { row, .. }
         | ConstructionError::DeadAfterCommand { row, .. }
         | ConstructionError::BesideCommand { row, .. } => way_out(tree, *row),
+        ConstructionError::UnknownSay { row, .. } => say_of(tree, *row),
         ConstructionError::EmptyTable
         | ConstructionError::InvalidName { .. }
         | ConstructionError::InvalidEndpoint { .. } => None,
     }
+}
+
+/// The `say` of the way out that is the table's row `row`: the key, or the
+/// way out when the key cannot be found in it.
+fn say_of(tree: &Node, row: usize) -> Option<(usize, Vec<String>)> {
+    let (at, path) = way_out(tree, row)?;
+    let found = (|| {
+        let index: usize = path.get(3)?.parse().ok()?;
+        let ways = tree.member("state")?.value.member(path.get(1)?)?;
+        let way = ways.value.member("move")?.value.items().get(index)?;
+        way.member("say")
+    })();
+    Some(match found {
+        Some(say) => (say.at, [path, vec!["say".to_string()]].concat()),
+        None => (at, path),
+    })
 }
 
 /// The key under `state` that writes `state`.

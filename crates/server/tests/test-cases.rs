@@ -472,3 +472,75 @@ fn stol_test_a_post_refused_fails_its_case() -> TestResult {
     assert_eq!(output.status.code(), Some(1));
     Ok(())
 }
+
+/// The weave decision 0046, point 5, writes: a question asked by `take`,
+/// said `answered` or `refused`.
+const ASKS: &str = r#"{
+  "weavecode": 0.1,
+  "says": { "answered": ["model", "usage"], "refused": ["reason"] },
+  "start": "asking",
+  "state": {
+    "asking": {
+      "take": "ask",
+      "move": [
+        { "completed": "done",   "say": "answered" },
+        { "failed":    "broken", "say": "refused" }
+      ]
+    },
+    "done": {}, "broken": {}
+  }
+}
+"#;
+
+/// **`STOL-test`** / **`STOL-say`.** A case may say what was said for a
+/// record, as `said` beside its trace (decision 0046, point 15): the names,
+/// in order. What was said is printed after the trace; a case that wants
+/// other names is `not ok`, and prints what it wanted; a case that writes
+/// no `said` does not check it.
+#[test]
+fn stol_test_a_case_checks_what_was_said() -> TestResult {
+    let case = |said: Option<Value>| {
+        let mut case = json!({
+            "why": "A question answered is said answered.",
+            "post": [{ "id": "q1", "text": "why?" }],
+            "answers": { "ask": { "q1": [{ "set": { "model": "m", "usage": { "in": 3 } } }] } },
+            "expect": { "q1": { "trace": ["asking", "done"] } }
+        });
+        if let Some(said) = said {
+            case["expect"]["q1"]["said"] = said;
+        }
+        case
+    };
+    let folder = Folder::named("said")?;
+    folder.write("asks/asks.stol.json", ASKS)?;
+    for (name, said) in [
+        ("a", Some(json!(["answered"]))),
+        ("b", Some(json!([]))),
+        ("c", None),
+    ] {
+        folder.write(&format!("cases/asks/{name}.json"), &case(said).to_string())?;
+    }
+
+    let output = folder.test(&["cases/asks"])?;
+
+    let printed = text(&output.stdout);
+    assert!(
+        printed.contains(
+            "ok      asks/a: A question answered is said answered.\n        \
+             q1: asking > done  said answered\n"
+        ),
+        "{printed}"
+    );
+    assert!(
+        printed.contains(
+            "not ok  asks/b: A question answered is said answered.\n        \
+             q1: asking > done  said answered\n        \
+             wanted q1: asking > done  said nothing\n"
+        ),
+        "{printed}"
+    );
+    assert!(printed.contains("ok      asks/c: "), "{printed}");
+    assert!(printed.ends_with("2 passed, 1 failed\n"), "{printed}");
+    assert_eq!(output.status.code(), Some(1));
+    Ok(())
+}

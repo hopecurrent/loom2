@@ -21,8 +21,13 @@ const TYPES: [&str; 6] = [
     "stol.command.ended",
 ];
 
-/// What `data` may hold of what a weave names (decision 0039, point 9).
-const CARRIED: [&str; 3] = ["event", "record", "record_cut"];
+/// What `data` may hold of what a weave says (decision 0039, point 9;
+/// decision 0046, point 10).
+const CARRIED: [&str; 3] = ["say", "record", "record_cut"];
+
+/// The type of what a way out says (decision 0046, point 10): not of the
+/// six.
+const SAID: &str = "stol.record.said";
 
 /// The fields `data` may hold (decision 0025, "Read without asking").
 const DATA_FIELDS: [&str; 8] = [
@@ -160,7 +165,8 @@ fn append_to_file_refuses_an_empty_stdin() -> TestResult {
 /// Decision 0025, "Read without asking": the example events are
 /// CloudEvents 1.0, the first six one of each of the six types, whose `data`
 /// holds only the eight fields and what a weave names of a record
-/// (decision 0039); and the migrations in `adapters/clickhouse/migrations`
+/// (decision 0039), the rest of the six or what a way out says (decision
+/// 0046); and the migrations in `adapters/clickhouse/migrations`
 /// give each of the eight its own typed path, and a column to each
 /// attribute the events carry. What a weave names is the table's with no
 /// migration (decision 0039, point 14): none declares it.
@@ -183,7 +189,12 @@ fn the_examples_and_the_clickhouse_table_say_the_events_of_decision_0025() -> Te
         types.push(event["type"].as_str().unwrap_or_default().to_string());
     }
     let carried = types.split_off(TYPES.len());
-    assert!(carried.iter().all(|kind| TYPES.contains(&kind.as_str())));
+    assert!(
+        carried
+            .iter()
+            .all(|kind| TYPES.contains(&kind.as_str()) || kind == SAID)
+    );
+    assert!(carried.iter().any(|kind| kind == SAID));
     types.sort();
     let mut expected = TYPES.map(str::to_string).to_vec();
     expected.sort();

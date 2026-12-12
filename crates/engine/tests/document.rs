@@ -257,7 +257,7 @@ fn stol_entry_a_weave_that_says_what_it_consumes_is_not_read() {
         .unwrap_or_default();
     assert!(
         error.starts_with(
-            "unknown field `consumes`, expected one of `weavecode`, `loom`, `start`, `event`, `entries`"
+            "unknown field `consumes`, expected one of `weavecode`, `loom`, `start`, `says`, `event`, `entries`"
         ),
         "{error}"
     );
@@ -285,7 +285,7 @@ fn stol_no_produce_a_weave_that_says_what_it_produces_is_not_read() {
         .unwrap_or_default();
     assert!(
         error.starts_with(
-            "unknown field `produces`, expected one of `weavecode`, `loom`, `start`, `event`, `entries`, `state`, `states`"
+            "unknown field `produces`, expected one of `weavecode`, `loom`, `start`, `says`, `event`, `entries`, `state`, `states`"
         ),
         "{error}"
     );

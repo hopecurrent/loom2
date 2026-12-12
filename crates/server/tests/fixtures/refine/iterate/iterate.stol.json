@@ -1,7 +1,7 @@
 {
   "weavecode": 0.1,
   "start": "editing",
-  "event": { "fields": ["weave", "round", "faulty"] },
+  "says": { "trace": ["weave", "round", "faulty"] },
   "state": {
     "editing": {
       "take": "edit",

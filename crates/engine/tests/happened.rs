@@ -50,8 +50,8 @@ fn moved(id: &str, from: &str, to: &str, reason: Reason) -> Moved {
         from: from.to_string(),
         to: to.to_string(),
         reason,
-        event: None,
         record: Default::default(),
+        said: None,
     }
 }
 

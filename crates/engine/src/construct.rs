@@ -575,6 +575,19 @@ pub enum ConstructionError {
         /// The state the way out goes to.
         to: String,
     },
+    /// **`STOL-say`.** A way out says a name the weave's `says` does not
+    /// define, or says `trace`, which the stol says itself (decision 0046,
+    /// point 5).
+    UnknownSay {
+        /// The way out's index in the table: its row.
+        row: usize,
+        /// The state the way out leaves.
+        state: String,
+        /// The state the way out goes to.
+        to: String,
+        /// The name it says.
+        say: String,
+    },
 }
 
 impl ConstructionError {
@@ -632,6 +645,14 @@ impl fmt::Display for ConstructionError {
             Self::BesideCommand { state, to, .. } => write!(
                 f,
                 "state {state:?} has a command, and its way out to {to:?} is not after it: only completed, failed and after may leave a state with a command"
+            ),
+            Self::UnknownSay { state, to, say, .. } if say == crate::define::TRACE => write!(
+                f,
+                "state {state:?}: the way out to {to:?} says \"trace\", which the stol says itself; a way out says a name of its own, defined under `says`"
+            ),
+            Self::UnknownSay { state, to, say, .. } => write!(
+                f,
+                "state {state:?}: the way out to {to:?} says {say:?}, which `says` does not define; define it at the top, as in \"says\": {{ {say:?}: [] }}"
             ),
         }
     }
