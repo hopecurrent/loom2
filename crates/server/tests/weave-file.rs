@@ -31,7 +31,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// announced to no one is unread. A book that does not
 /// get the votes in time, or whose announcement failed, is dropped.
 const CLUB: &str = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "proposed",
   "state": {
     "proposed": { "move": [
@@ -208,7 +208,7 @@ async fn stoe_host_serves_a_sto_from_a_weave_file_with_no_rust_type() -> TestRes
 /// **`STOE-construct`.** A weave file is validated as a weave
 /// built in Rust is, and a host that is told one that is not a sto does
 /// not start: a file that is not there, a document with a key it does not
-/// know, a weave that does not say `"weavecode": 1` (decision 0025, point
+/// know, a weave that does not say `"weavecode": 0.1` (decision 0025, point
 /// 12), and a way out that can never be taken are each refused, in words
 /// that say which.
 #[tokio::test]
@@ -230,12 +230,14 @@ async fn stoe_construct_weave_file_that_is_not_a_sto_does_not_start() -> TestRes
     let error = refused(json!({ "weave": misspelt.path(), "port": 0 })).await;
     assert!(error.contains("unknown field `starts_at`"), "{error}");
 
-    let unversioned =
-        Scratch::holding("unversioned.json", &CLUB.replace(r#""weavecode": 1,"#, ""))?;
+    let unversioned = Scratch::holding(
+        "unversioned.json",
+        &CLUB.replace(r#""weavecode": 0.1,"#, ""),
+    )?;
     let error = refused(json!({ "weave": unversioned.path(), "port": 0 })).await;
     assert!(
         error.contains(
-            "a weave says the weavecode it is written in, at the top: write \"weavecode\": 1"
+            "a weave says the weavecode version it is written in, at the top: write \"weavecode\": 0.1"
         ),
         "{error}"
     );

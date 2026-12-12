@@ -103,7 +103,7 @@ fn stoe_construct_weave_is_written_by_state() -> TestResult {
     assert_eq!(
         written,
         json!({
-            "weavecode": 1,
+            "weavecode": 0.1,
             "start": "queued",
             "state": {
                 "queued": { "move": [{ "go": "leased" }] },
@@ -176,7 +176,7 @@ fn stoe_construct_weave_read_from_json_gets_the_same_errors() -> TestResult {
         .start("nowhere");
     let read = Weave::from_json(
         r#"{
-            "weavecode": 1,
+            "weavecode": 0.1,
             "start": "nowhere",
             "state": {
                 "queued": {
@@ -211,7 +211,7 @@ fn stoe_construct_weave_read_from_json_gets_the_same_errors() -> TestResult {
     );
 
     let nowhere_to_enter =
-        r#"{ "weavecode": 1, "state": { "queued": { "move": [{ "go": "leased" }] } } }"#;
+        r#"{ "weavecode": 0.1, "state": { "queued": { "move": [{ "go": "leased" }] } } }"#;
     let bare = Weave::from_json(nowhere_to_enter)?;
     assert_eq!(bare, Weave::new().state("queued").go("leased").into());
     let errors = parts(bare).err().unwrap_or_default();
@@ -250,7 +250,7 @@ fn stoe_construct_weave_read_from_json_gets_the_same_errors() -> TestResult {
 /// keys a weave has.
 #[test]
 fn stoe_entry_a_weave_that_says_what_it_consumes_is_not_read() {
-    let consuming = r#"{ "weavecode": 1, "start": "queued", "state": { "queued": {} }, "consumes": ["work-item"] }"#;
+    let consuming = r#"{ "weavecode": 0.1, "start": "queued", "state": { "queued": {} }, "consumes": ["work-item"] }"#;
     let error = Weave::from_json(consuming)
         .err()
         .map(|error| error.to_string())
@@ -274,7 +274,7 @@ fn stoe_entry_a_weave_that_says_what_it_consumes_is_not_read() {
 #[test]
 fn stoe_no_produce_a_weave_that_says_what_it_produces_is_not_read() {
     let producing = r#"{
-        "weavecode": 1,
+        "weavecode": 0.1,
         "start": "queued",
         "state": { "queued": {} },
         "produces": [{ "record": "lease", "on_entering": "queued", "carries": { "fields": ["id"] } }]
@@ -291,10 +291,10 @@ fn stoe_no_produce_a_weave_that_says_what_it_produces_is_not_read() {
     );
 }
 
-/// A weave says which weavecode it is written in, `"weavecode": 1` at the
+/// A weave says which weavecode it is written in, `"weavecode": 0.1` at the
 /// top (decision 0025, point 12), and one without it is refused, with
 /// words that say what to write: an empty weave too. A weave is
-/// written back with `"weavecode": 1` first.
+/// written back with `"weavecode": 0.1` first.
 #[test]
 fn a_weave_without_weavecode_is_refused() -> TestResult {
     for bare in [
@@ -307,33 +307,39 @@ fn a_weave_without_weavecode_is_refused() -> TestResult {
             .unwrap_or_default();
         assert!(
             error.starts_with(
-                "a weave says the weavecode it is written in, at the top: write \"weavecode\": 1"
+                "a weave says the weavecode version it is written in, at the top: write \"weavecode\": 0.1"
             ),
             "{bare}: {error:?}"
         );
     }
     let said = r#"{
-        "weavecode": 1,
+        "weavecode": 0.1,
         "start": "queued",
         "state": { "queued": { "move": [{ "go": "done" }] } }
     }"#;
     let read = Weave::from_json(said)?;
     assert!(
         read.to_json()
-            .starts_with("{\n  \"weavecode\": 1,\n  \"start\": \"queued\""),
+            .starts_with("{\n  \"weavecode\": 0.1,\n  \"start\": \"queued\""),
         "{}",
         read.to_json()
     );
     Ok(())
 }
 
-/// A weave that says any weavecode but `1` (decision 0025, point 12) is a
-/// read error that names the version written and the versions this sto
-/// reads: another number, the string `"1"`, `null`, and a number that is
-/// not whole are all refused.
+/// A weave that says any weavecode version but `0.1` (decision 0039,
+/// point 17) is a read error that names the version written and the one
+/// this sto reads, in words that say to write `"weavecode": 0.1`: `1`
+/// (decision 0025, point 12, wrote it so), `0`, `1.0`, the string `"0.1"`,
+/// `null` and any other value are all refused.
 #[test]
 fn a_weave_that_says_another_weavecode_is_not_read() {
     for (version, shown) in [
+        ("1", "1"),
+        ("0", "0"),
+        ("1.0", "1.0"),
+        ("0.2", "0.2"),
+        ("\"0.1\"", "\"0.1\""),
         ("2", "2"),
         ("\"1\"", "\"1\""),
         ("null", "null"),
@@ -349,7 +355,7 @@ fn a_weave_that_says_another_weavecode_is_not_read() {
             .unwrap_or_default();
         assert!(
             error.starts_with(&format!(
-                "`weavecode` {shown} is not read: this sto reads weavecode 1, written as \"weavecode\": 1"
+                "`weavecode` {shown} is not read: this sto reads weavecode version 0.1, written as \"weavecode\": 0.1"
             )),
             "{version}: {error}"
         );
@@ -365,7 +371,7 @@ fn a_weave_that_says_another_weavecode_is_not_read() {
 fn stoe_start_a_weave_with_a_start_and_no_side_channel_builds() -> TestResult {
     let read = Weave::from_json(
         r#"{
-            "weavecode": 1,
+            "weavecode": 0.1,
             "start": "received",
             "state": {
                 "received": { "move": [{ "when": { "field": "green" }, "go": "ruled" }] },
@@ -392,7 +398,7 @@ fn stoe_start_a_weave_with_a_start_and_no_side_channel_builds() -> TestResult {
     assert_eq!(sto.start(), "received");
     assert_eq!(sto.states(), ["received", "ruling", "ruled"]);
 
-    let twice = r#"{ "weavecode": 1, "start": "received", "start": "ruling", "state": { "received": {} } }"#;
+    let twice = r#"{ "weavecode": 0.1, "start": "received", "start": "ruling", "state": { "received": {} } }"#;
     let error = Weave::from_json(twice).err().map(|error| error.to_string());
     assert!(
         error
@@ -410,7 +416,7 @@ fn stoe_start_a_weave_with_a_start_and_no_side_channel_builds() -> TestResult {
 fn stoe_construct_weave_read_from_json_is_validated_by_sto_new() -> TestResult {
     let read = Weave::from_json(
         r#"{
-            "weavecode": 1,
+            "weavecode": 0.1,
             "start": "sorting",
             "state": {
                 "sorting": {
@@ -445,7 +451,7 @@ fn stoe_construct_weave_read_from_json_is_validated_by_sto_new() -> TestResult {
 #[test]
 fn stoe_construct_weave_document_errors_say_what_is_wrong() {
     let way =
-        |way: &str| format!(r#"{{ "weavecode": 1, "state": {{ "a": {{ "move": [{way}] }} }} }}"#);
+        |way: &str| format!(r#"{{ "weavecode": 0.1, "state": {{ "a": {{ "move": [{way}] }} }} }}"#);
     let cases = [
         (r#"{ "tabel": [] }"#.to_string(), "tabel"),
         (way(r#"{ "go": "b", "name": "n" }"#), "name"),
@@ -479,11 +485,11 @@ fn stoe_construct_weave_document_errors_say_what_is_wrong() {
         (way(r#"{ "go": "b", "effects": ["tell"] }"#), "effects"),
         (r#"{ "state": [] }"#.to_string(), "each state"),
         (
-            r#"{ "weavecode": 1, "state": { "a": { "moves": [] } } }"#.to_string(),
+            r#"{ "weavecode": 0.1, "state": { "a": { "moves": [] } } }"#.to_string(),
             "unknown field `moves`, expected one of `run`, `take`, `query`, `move`",
         ),
         (
-            r#"{ "weavecode": 1, "state": { "a": "b" } }"#.to_string(),
+            r#"{ "weavecode": 0.1, "state": { "a": "b" } }"#.to_string(),
             "a state: one object, its command under `run`, `take` or `query`, its ways out a list under `move`",
         ),
         ("{ not json".to_string(), "key must be a string"),
@@ -504,14 +510,14 @@ fn stoe_construct_weave_document_errors_say_what_is_wrong() {
 #[test]
 fn stoe_construct_weave_document_has_one_spelling() -> TestResult {
     let plain = Weave::from_json(
-        r#"{ "weavecode": 1, "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "go": "c" }] } } }"#,
+        r#"{ "weavecode": 0.1, "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "go": "c" }] } } }"#,
     )?;
     let otherwise = Weave::from_json(
-        r#"{ "weavecode": 1, "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": "c" }] } } }"#,
+        r#"{ "weavecode": 0.1, "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": "c" }] } } }"#,
     )?;
     assert_eq!(plain, otherwise);
     let first = Weave::from_json(
-        r#"{ "weavecode": 1, "state": { "a": { "move": [{ "otherwise": "c" }] } } }"#,
+        r#"{ "weavecode": 0.1, "state": { "a": { "move": [{ "otherwise": "c" }] } } }"#,
     )?;
     assert_eq!(first, Weave::new().state("a").go("c").into());
 
@@ -585,19 +591,19 @@ fn stoe_construct_weave_old_form_is_refused_in_words() {
             "`states` is not read: the states are written under `state`, each one object with its ways out under `move`",
         ),
         (
-            r#"{ "weavecode": 1, "state": { "a": [{ "go": "b" }] } }"#,
+            r#"{ "weavecode": 0.1, "state": { "a": [{ "go": "b" }] } }"#,
             "state \"a\": a state is one object, not a list: write its ways out under `move`",
         ),
         (
-            r#"{ "weavecode": 1, "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": true, "go": "c" }] } } }"#,
+            r#"{ "weavecode": 0.1, "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": true, "go": "c" }] } } }"#,
             "state \"a\": `otherwise` is true; it holds the state it goes to: write { \"otherwise\": \"c\" } in place of `otherwise` and `go`",
         ),
         (
-            r#"{ "weavecode": 1, "state": { "a": { "move": [{ "otherwise": "c", "go": "c" }] } } }"#,
+            r#"{ "weavecode": 0.1, "state": { "a": { "move": [{ "otherwise": "c", "go": "c" }] } } }"#,
             "state \"a\": `go` \"c\" beside `otherwise` \"c\"; `otherwise` holds the state it goes to: write { \"otherwise\": \"c\" }",
         ),
         (
-            r#"{ "weavecode": 1, "state": { "a": { "move": [{ "go": "b", "run": [{ "effect": "tell", "results": [] }] }] } } }"#,
+            r#"{ "weavecode": 0.1, "state": { "a": { "move": [{ "go": "b", "run": [{ "effect": "tell", "results": [] }] }] } } }"#,
             "state \"a\": `run` on a way out is not read: a way out runs nothing, and a state has a command, as in { \"run\": \"./check\", \"move\": [...] }",
         ),
     ];
@@ -616,7 +622,7 @@ fn stoe_construct_weave_old_form_is_refused_in_words() {
 /// to `landing`, a failed one to `queued` and a timeout to `queued`.
 fn commanded(verb: &str, line: &Value) -> String {
     json!({
-        "weavecode": 1,
+        "weavecode": 0.1,
         "start": "checking",
         "state": {
             "checking": {
@@ -724,7 +730,7 @@ fn stoe_exit_completed_and_failed_are_read_and_written_as_written() -> TestResul
 #[test]
 fn stoe_exit_dead_way_out_after_a_command_is_for_sto_new() -> TestResult {
     let read = Weave::from_json(
-        r#"{ "weavecode": 1, "start": "a", "state": { "a": { "run": "./check", "move": [{ "completed": "b" }, { "completed": "c" }] } } }"#,
+        r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "run": "./check", "move": [{ "completed": "b" }, { "completed": "c" }] } } }"#,
     )?;
     let mut parts = parts(read).map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://code.test".to_string();
@@ -768,11 +774,11 @@ fn stoe_verb_command_written_as_a_list_reads_and_writes_as_a_list() -> TestResul
 /// (decision 0021).
 #[test]
 fn stoe_verb_command_that_is_not_one_is_a_read_error() {
-    let two = r#"{ "weavecode": 1, "state": { "checking": { "run": "./a", "take": "./b" } } }"#
+    let two = r#"{ "weavecode": 0.1, "state": { "checking": { "run": "./a", "take": "./b" } } }"#
         .to_string();
     let way = |way: &str| {
         format!(
-            r#"{{ "weavecode": 1, "state": {{ "checking": {{ "run": "./a", "move": [{way}] }} }} }}"#
+            r#"{{ "weavecode": 0.1, "state": {{ "checking": {{ "run": "./a", "move": [{way}] }} }} }}"#
         )
     };
     let cases = [
@@ -842,7 +848,7 @@ fn stoe_exit_passed_is_a_read_error_that_says_completed() {
         r#"{ "passed": "landing", "when": { "field": "green" } }"#,
     ] {
         let document = format!(
-            r#"{{ "weavecode": 1, "start": "checking", "state": {{ "checking": {{ "run": "./a", "move": [{way}, {{ "failed": "queued" }}] }} }} }}"#
+            r#"{{ "weavecode": 0.1, "start": "checking", "state": {{ "checking": {{ "run": "./a", "move": [{way}, {{ "failed": "queued" }}] }} }} }}"#
         );
         let error = Weave::from_json(&document)
             .err()
@@ -855,7 +861,7 @@ fn stoe_exit_passed_is_a_read_error_that_says_completed() {
             "{document}: {error:?}"
         );
     }
-    let flag = r#"{ "weavecode": 1, "start": "checking", "state": { "checking": { "run": "./a", "move": [{ "passed": true, "go": "landing" }] } } }"#;
+    let flag = r#"{ "weavecode": 0.1, "start": "checking", "state": { "checking": { "run": "./a", "move": [{ "passed": true, "go": "landing" }] } } }"#;
     let error = Weave::from_json(flag)
         .err()
         .map(|error| error.to_string())
@@ -882,7 +888,7 @@ fn mirrors(built: &Weave, json: &str) -> TestResult {
 fn stoe_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
     let document = |command: &str| {
         format!(
-            "{{\n  \"weavecode\": 1,\n  \"start\": \"checking\",\n  \"state\": {{ \"checking\": {{ {command} }} }}\n}}"
+            "{{\n  \"weavecode\": 0.1,\n  \"start\": \"checking\",\n  \"state\": {{ \"checking\": {{ {command} }} }}\n}}"
         )
     };
     for word in ["run", "take", "query"] {
@@ -924,7 +930,7 @@ fn stoe_exit_the_rust_calls_for_completed_and_failed_mirror_the_json() -> TestRe
         .state("landing")
         .state("queued");
     let json = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "checking",
   "state": {
     "checking": {
@@ -950,7 +956,7 @@ fn stoe_exit_the_rust_calls_for_completed_and_failed_mirror_the_json() -> TestRe
             .failed("parked")
             .completed("landing");
     let json = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "checking",
   "state": {
     "checking": {
@@ -972,7 +978,7 @@ fn stoe_exit_the_rust_calls_for_completed_and_failed_mirror_the_json() -> TestRe
             .completed("b")
         .state("b");
     let json = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "a",
   "state": { "a": { "run": "./a", "move": [{ "completed": "b" }] }, "b": {} }
 }"#;
@@ -986,7 +992,7 @@ fn stoe_exit_the_rust_calls_for_completed_and_failed_mirror_the_json() -> TestRe
 /// that JSON.
 #[test]
 fn stoe_start_the_rust_call_for_start_mirrors_the_json() -> TestResult {
-    let json = "{\n  \"weavecode\": 1,\n  \"start\": \"checking\",\n  \"state\": { \"checking\": { \"move\": [{ \"go\": \"done\" }] } }\n}";
+    let json = "{\n  \"weavecode\": 0.1,\n  \"start\": \"checking\",\n  \"state\": { \"checking\": { \"move\": [{ \"go\": \"done\" }] } }\n}";
     let built = Weave::new().start("checking").state("checking").go("done");
     mirrors(&built.into(), json)?;
 
@@ -1010,7 +1016,7 @@ fn stoe_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult {
             .when(Expr::field("green")).go("building")
             .otherwise("parked");
     let json = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "ruling",
   "state": {
     "ruling": {
@@ -1032,7 +1038,7 @@ fn stoe_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult {
 fn stoe_guard_a_condition_with_arrived_or_input_is_a_read_error() {
     for condition in [r#"{ "arrived": "letter" }"#, r#"{ "input": "green" }"#] {
         let json = format!(
-            r#"{{ "weavecode": 1, "start": "waiting", "state": {{ "waiting": {{ "move": [{{ "when": {condition}, "go": "read" }}] }} }} }}"#
+            r#"{{ "weavecode": 0.1, "start": "waiting", "state": {{ "waiting": {{ "move": [{{ "when": {condition}, "go": "read" }}] }} }} }}"#
         );
         let error = Weave::from_json(&json)
             .err()
@@ -1056,7 +1062,7 @@ fn stoe_guard_a_condition_with_arrived_or_input_is_a_read_error() {
 fn stoe_construct_a_weave_says_its_states_in_the_order_parts_gives() -> TestResult {
     let weave = Weave::from_json(
         r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "b",
   "state": {
     "a": { "move": [{ "go": "c" }] },
@@ -1084,7 +1090,7 @@ type Read = (String, Option<Exited>, Option<Duration>, Option<Expr>);
 fn stoe_exit_a_weave_says_each_way_out_as_written() -> TestResult {
     let weave = Weave::from_json(
         r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "a",
   "state": {
     "a": {
@@ -1150,7 +1156,7 @@ fn stoe_exit_a_weave_says_each_way_out_as_written() -> TestResult {
 fn stoe_verb_a_weave_says_each_states_command() -> TestResult {
     let weave = Weave::from_json(
         r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "a",
   "state": {
     "a": { "take": "./work", "move": [{ "completed": "b" }] },

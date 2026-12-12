@@ -50,7 +50,7 @@ comes first (5).
 And one that the first writing asked and the owner's word does not
 answer:
 
-4. **What the release promises.** Whether weavecode 1, the threading's
+4. **What the release promises.** Whether weavecode version 0.1, the threading's
    keys, the six events and the `stoe_events` table are held steady from
    here, or may still change without a new number. With a release whose
    purpose is to find what must change, the writer's view is that they

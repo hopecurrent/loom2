@@ -214,7 +214,7 @@ fn check_0026_a_threading_added_later_is_found() -> TestResult {
     )?;
     scratch.write(
         "weave.json",
-        r#"{ "weavecode": 1, "start": "a", "state": { "a": {} } }"#,
+        r#"{ "weavecode": 0.1, "start": "a", "state": { "a": {} } }"#,
     )?;
     scratch.write("not-a-string.json", r#"{ "weave": 3 }"#)?;
     scratch.write("not-json.json", "{")?;
@@ -258,7 +258,7 @@ fn check_0026_a_weave_with_a_fault_is_said() -> TestResult {
     let threading = scratch.write("threading.json", r#"{ "weave": "weave.json" }"#)?;
     scratch.write(
         "weave.json",
-        r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#,
+        r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#,
     )?;
 
     let faults = faults_of(&threading)?;

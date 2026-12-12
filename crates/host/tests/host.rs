@@ -82,7 +82,7 @@ fn minute() -> String {
 /// to `landing` when the command passed and to `queued` when it failed.
 fn checks() -> String {
     json!({
-        "weavecode": 1,
+        "weavecode": 0.1,
         "start": "checking",
         "state": {
             "checking": {

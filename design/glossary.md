@@ -25,7 +25,8 @@ pass.
 | **table** | the transitions a sto allows. The ways out of one state are tried in the order written and the first open one is taken; the order of states decides nothing (decision 0008) | "rules", "policy", "config", "state machine" |
 | **transition** | one row: from, event, guard, to, and the effects it runs. The event is the row's name; a guard that passes is what moves a record. In prose and in a diagram, an **edge** | "step", "rule" |
 | **weave** | one file of weavecode, the written plan a sto follows, and what it says: the states and the ways out of each. Data, not code. Not the records, and not stos chained together (decisions 0003, 0022, 0030) | "definition", "draft" (decision 0030), "config", "spec", "schema", "pipeline", "graph", "dag", "flow" |
-| **weavecode** | the language a weave is written in: JSON, as decisions 0019 to 0021 say, with `"weavecode": 1` at the top (decisions 0022, 0025) | "loomcode" |
+| **weavecode** | the language a weave is written in: JSON, as decisions 0019 to 0021 say, with `"weavecode": 0.1` at the top (decisions 0022, 0025, 0039) | "loomcode" |
+| **weavecode version** | the number a weave says under `weavecode`, which a sto reads only if it is `0.1`, and which `GET /health` replies as `version` (decision 0039) | "weavecode" for the number |
 | **threading** | the deployment of one weave: where it runs, its port, where its records are kept, what each command is; and the JSON file that says so for one host (decision 0022) | "deployment" as a project word; "host document" |
 | **dressing** | the act of deploying, and the helper scripts and adapters that do it. Not one technical thing (decision 0022) | |
 | **state** | where a record is in a weave. A weave names its states under `state`; each has at most one command and the ways out of it, and a record a sto holds is in one state at a time (`cue/weavecode.cue`) | |

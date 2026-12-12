@@ -428,7 +428,7 @@ impl Drop for Folder {
 
 /// A weave that runs no command, so it starts with no leaf.
 const WEAVE: &str = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "new",
   "state": { "new": { "move": [{ "go": "seen" }] }, "seen": {} }
 }"#;

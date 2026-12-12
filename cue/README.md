@@ -31,7 +31,7 @@ schema files in place of the folder:
 `crates/engine/src/define/document.rs` reads, and to the checks a sto makes
 before it is built (`STOE-construct`), worded as the sto words them:
 
-- `"weavecode": 1`, which a weave must say, and `"$schema"`, which it may,
+- `"weavecode": 0.1`, which a weave must say, and `"$schema"`, which it may,
   a string;
 - the keys of the weave, a state and a way out, each refusing a key it does
   not know, and `passed`, written `completed` since decision 0023;
@@ -111,7 +111,7 @@ nothing set up:
 ```json
 {
   "$schema": "https://raw.githubusercontent.com/hopecurrent/stoe/main/schema/weavecode.schema.json",
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "queued",
   "state": { … }
 }

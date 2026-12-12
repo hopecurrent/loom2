@@ -33,13 +33,16 @@ fn health_says_the_sto_runs_and_what_it_is_on_the_worker() -> Result<(), Box<dyn
     assert_eq!(health.status, 200);
     assert_eq!(health.content_type, Some("application/health+json"));
     assert_eq!(alarm, None);
+    // The weavecode version is the number 0.1, written so (decision 0039,
+    // point 17).
+    assert!(health.body.contains(r#""version":0.1"#), "{}", health.body);
     let body: Value = serde_json::from_str(&health.body)?;
     assert_eq!(
         body,
         json!({
             "status": "pass",
             "releaseId": release_id(),
-            "version": "1",
+            "version": 0.1,
             "weave": { "name": "issues", "sha256": sha256(dev().as_bytes()) },
         })
     );

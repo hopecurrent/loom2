@@ -165,7 +165,7 @@ fn health_says_the_sto_runs_and_what_it_is() {
         serde_json::json!({
             "status": "pass",
             "releaseId": release_id(),
-            "version": "1",
+            "version": 0.1,
             "weave": { "name": "issues", "sha256": sha256(b"abc") },
         })
     );

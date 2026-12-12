@@ -108,7 +108,7 @@ This is the issues weave, whole:
 
 ```json
 {
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "posted",
   "state": {
     "posted": {
@@ -124,7 +124,8 @@ This is the issues weave, whole:
 }
 ```
 
-`"weavecode": 1` is required. `start` is the state a posted record is
+`"weavecode": 0.1`, the weavecode version, is required: a weave that says
+any other, `1` included, is refused. `start` is the state a posted record is
 placed in; a post may name another, `POST /records?state=<state>`, and a
 state the weave does not have is refused. Under `state`, each state may
 have one command and its ways out under `move`:

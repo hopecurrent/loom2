@@ -56,7 +56,7 @@ impl Drop for Scratch {
 /// `failed`. A record sent to `limbo` runs the same command, and has no way
 /// out when it fails: it is gone.
 const WEAVE: &str = r#"{
-  "weavecode": 1,
+  "weavecode": 0.1,
   "start": "new",
   "state": {
     "new": { "move": [{ "go": "work" }] },
@@ -373,7 +373,7 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
     let scratch = Scratch::new("stderr")?;
     let weave = scratch.write(
         "plain.json",
-        r#"{ "weavecode": 1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#,
+        r#"{ "weavecode": 0.1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#,
     )?;
     let (url, _) = listener().await?;
     let refusing = url.replace("/events?from=sto", "/refuse");
@@ -470,7 +470,7 @@ async fn decision_0031_point_2_an_adapters_address_is_read_from_a_variable() -> 
     let scratch = Scratch::new("from-env")?;
     let draft = scratch.write(
         "plain.json",
-        r#"{ "weavecode": 1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#,
+        r#"{ "weavecode": 0.1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#,
     )?;
     let (url, heard) = listener().await?;
     let refusing = url.replace("/events?from=sto", "/refuse");

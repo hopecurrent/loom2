@@ -113,7 +113,7 @@ fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> Tes
     let weave = Scratch::holding(
         "faults.json",
         r#"{
-          "weavecode": 1,
+          "weavecode": 0.1,
           "start": "nowhere",
           "state": { "a": { "move": [{ "go": "b" }, { "otherwise": "c" }] } }
         }"#,
