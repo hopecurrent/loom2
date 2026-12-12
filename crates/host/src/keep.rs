@@ -1,12 +1,12 @@
 //! What a host asks of its store beyond what `step` asks: one trait,
 //! [`Keep`] (decision 0035, point 2, "keep").
 //!
-//! The engine's [`Store`](stoe_engine::Store) is what `step` asks. A host
+//! The engine's [`Store`](stol_engine::Store) is what `step` asks. A host
 //! also serves what is held ([`Served`]), and asks two things more:
 //!
 //! - **The ID a post's key was held under** ([`Keep::sent`]): a post
 //!   whose `Idempotency-Key` was handed to `step` before is not handed
-//!   again, and is replied to with that ID (**`STOE-arrival`**, R16).
+//!   again, and is replied to with that ID (**`STOL-arrival`**, R16).
 //! - **A step as one write** ([`Keep::one_write`]): the store runs the
 //!   step itself, inside a write of its own, and keeps the post's key with
 //!   the ID the step held its record under in that same write: all of it
@@ -19,15 +19,15 @@
 //! back what it held. A step with no key, a timer's or a command's ending,
 //! is one write too.
 
-use stoe_engine::step::{Engine, Outcome, Stepped};
-use stoe_engine::store::MemoryStore;
+use stol_engine::step::{Engine, Outcome, Stepped};
+use stol_engine::store::MemoryStore;
 
 use crate::serve::Served;
 
 /// What a host asks of its store beyond `step`: the ID a post's key was
 /// held under, and a step with its key as one write.
 pub trait Keep<R>: Served<R> + Sized {
-    /// **`STOE-arrival`.** The ID the record of the post whose
+    /// **`STOL-arrival`.** The ID the record of the post whose
     /// `Idempotency-Key` is `key` was held under, when that post was handed
     /// to `step` before: also when that record is gone.
     ///

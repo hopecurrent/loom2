@@ -1,25 +1,25 @@
-//! `stoe check`: print every fault the host would refuse a weave for
+//! `stol check`: print every fault the host would refuse a weave for
 //! (decision 0026, point 2), then each warning: what the host starts but
 //! is likely a slip. Given a threading, it checks the weave the threading
 //! names, and each command the host would not find.
 //!
-//! The faults are found by [`stoe_tools::check`], in this process; this
+//! The faults are found by [`stol_tools::check`], in this process; this
 //! file reads the files and says what was found, as lines or as one JSON
-//! object, and the status `stoe check` exits with.
+//! object, and the status `stol check` exits with.
 
 use std::io::{Read, Write};
 use std::path::Path;
 
-use stoe_engine::Verb;
-use stoe_engine::define::Weave;
-use stoe_tools::check::Fault;
+use stol_engine::Verb;
+use stol_engine::define::Weave;
+use stol_tools::check::Fault;
 
 use crate::command;
 use crate::threading::{self, Threading};
 
-/// `stoe check <weave>`: read the weave, from `stdin` when it is `-`, and
-/// print each fault [`stoe_tools::check::check`] finds to `out`, the file
-/// first, then each of its [`stoe_tools::check::warnings`], after
+/// `stol check <weave>`: read the weave, from `stdin` when it is `-`, and
+/// print each fault [`stol_tools::check::check`] finds to `out`, the file
+/// first, then each of its [`stol_tools::check::warnings`], after
 /// `warning: `. The status is 0 with no fault and 1 with any, the warnings
 /// aside; a weave that
 /// cannot be read is 2, with the reason on `err`: "has faults" and "could
@@ -47,12 +47,12 @@ pub fn check(
         }
         Err(error) => {
             // Nowhere is left to say that stderr could not be written.
-            let _ = writeln!(err, "stoe: {weave}: {error}");
+            let _ = writeln!(err, "stol: {weave}: {error}");
             return 2;
         }
     };
-    let faults = stoe_tools::check::check(&text);
-    let warnings = stoe_tools::check::warnings(&text);
+    let faults = stol_tools::check::check(&text);
+    let warnings = stol_tools::check::warnings(&text);
     if json {
         let checked = serde_json::json!({ "weave": weave, "faults": faults, "warnings": warnings });
         let _ = writeln!(out, "{checked}");
@@ -75,7 +75,7 @@ pub(crate) fn print_said(out: &mut impl Write, shown: &str, faults: &[Fault], wa
     }
 }
 
-/// `stoe check --host <threading>`: check the weave the threading names,
+/// `stol check --host <threading>`: check the weave the threading names,
 /// found beside the threading as a host finds it ([`threading::beside`]), as
 /// [`check`] does, then each command the host's start would refuse it
 /// for ([`command::unfound`]), each said at its state's command key, code
@@ -120,7 +120,7 @@ pub fn check_threading(
         }
         Err(error) => {
             // Nowhere is left to say that stderr could not be written.
-            let _ = writeln!(err, "stoe: {error}");
+            let _ = writeln!(err, "stol: {error}");
             2
         }
     }
@@ -148,11 +148,11 @@ fn faults_of_threading(threading: &Path) -> Said {
         }) => (weave, leaves),
         Ok(_) => {
             let message = "the threading names no weave: say which with \"weave\"".to_string();
-            let fault = stoe_tools::check::at(&text, &[], "no-weave", message);
+            let fault = stol_tools::check::at(&text, &[], "no-weave", message);
             return Ok((None, vec![fault], Vec::new()));
         }
         Err(error) => {
-            let mut fault = stoe_tools::check::unread(&error);
+            let mut fault = stol_tools::check::unread(&error);
             if fault.code == "not-a-weave" {
                 fault.code = "not-a-threading";
             }
@@ -160,7 +160,7 @@ fn faults_of_threading(threading: &Path) -> Said {
         }
     };
     let text = read(Path::new(&weave)).map_err(|error| (Some(weave.clone()), error))?;
-    let mut faults = stoe_tools::check::check(&text);
+    let mut faults = stol_tools::check::check(&text);
     // A weave that does not build says only why: the host stops there too.
     let parts = Weave::from_json(&text)
         .ok()
@@ -179,10 +179,10 @@ fn faults_of_threading(threading: &Path) -> Said {
                 Verb::Query => "query",
             };
             let path = ["state", &missing.state, key];
-            stoe_tools::check::at(&text, &path, "missing-command", missing.to_string())
+            stol_tools::check::at(&text, &path, "missing-command", missing.to_string())
         }));
     }
-    let warnings = stoe_tools::check::warnings(&text);
+    let warnings = stol_tools::check::warnings(&text);
     Ok((Some(weave), faults, warnings))
 }
 

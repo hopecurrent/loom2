@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# adapters/clickhouse/setup — make a ClickHouse ready for stoe's events
+# adapters/clickhouse/setup — make a ClickHouse ready for stol's events
 # (decision 0037). adapters/README.md, "Setting a ClickHouse up", says how
 # to run it.
 #
@@ -7,9 +7,9 @@
 #                                  the migrations dbmate has not, in order;
 #                                  stop when the database is not what
 #                                  schema.sql says
-#   setup users                    the writers stoe_writer_a and _b may
-#                                  insert into stoe_events, the readers
-#                                  stoe_reader_a and _b may select from it,
+#   setup users                    the writers stol_writer_a and _b may
+#                                  insert into stol_events, the readers
+#                                  stol_reader_a and _b may select from it,
 #                                  and none may do more
 #   setup credentials writer|reader
 #                                  a new password for the user of the pair
@@ -39,10 +39,10 @@ JQ_IMAGE=ghcr.io/jqlang/jq:1.8.1
 DBMATE_IMAGE=ghcr.io/amacneil/dbmate:2.39.0
 # The oldest ClickHouse whose JSON type is production ready.
 OLDEST_MAJOR=25 OLDEST_MINOR=3
-TABLE=stoe_events
-IN_USE=stoe_users_in_use
+TABLE=stol_events
+IN_USE=stol_users_in_use
 ROLES="writer reader"
-INSERT_QUERY='query=INSERT%20INTO%20stoe_events%20FORMAT%20JSONEachRow&async_insert=1&wait_for_async_insert=1&date_time_input_format=best_effort&input_format_skip_unknown_fields=1'
+INSERT_QUERY='query=INSERT%20INTO%20stol_events%20FORMAT%20JSONEachRow&async_insert=1&wait_for_async_insert=1&date_time_input_format=best_effort&input_format_skip_unknown_fields=1'
 
 die() { printf 'setup: %s\n' "$*" >&2; exit 1; }
 say() { printf '\n== %s\n' "$*" >&2; }
@@ -61,7 +61,7 @@ grant_of() {
     reader) echo "SELECT ON default.$TABLE" ;;
   esac
 }
-pair_of() { echo "stoe_$1_a stoe_$1_b"; }
+pair_of() { echo "stol_$1_a stol_$1_b"; }
 
 # endpoint: ENDPOINT, from CLICKHOUSE_ENDPOINT, without a trailing slash. A
 # password never goes over a plain connection but to this machine.
@@ -160,7 +160,7 @@ cmd_table() {
   connect
   major=${VERSION%%.*}; minor=${VERSION#*.}; minor=${minor%%.*}
   [ "$major" -gt "$OLDEST_MAJOR" ] || { [ "$major" = "$OLDEST_MAJOR" ] && [ "$minor" -ge "$OLDEST_MINOR" ]; } \
-    || die "stoe's table needs ClickHouse $OLDEST_MAJOR.$OLDEST_MINOR or later; this is $VERSION"
+    || die "stol's table needs ClickHouse $OLDEST_MAJOR.$OLDEST_MINOR or later; this is $VERSION"
 
   say "The migrations, by dbmate ($DBMATE_IMAGE)"
   dbmate --no-dump-schema up >&2
@@ -263,11 +263,11 @@ cmd_intended() {
     SELECT subject, time, from, to, outcome FROM (
       SELECT subject, time, type, ifNull(data.from, '') AS from, ifNull(data.to, '') AS to,
         lagInFrame(type) OVER w AS before, lagInFrame(data.exit) OVER w AS exit,
-        multiIf(before != 'stoelzl.command.ended', 'none', exit = 0, 'passed', 'failed') AS outcome
+        multiIf(before != 'stol.command.ended', 'none', exit = 0, 'passed', 'failed') AS outcome
       FROM $TABLE
-      WHERE source = {source:String} AND type IN ('stoelzl.command.ended', 'stoelzl.record.moved')
+      WHERE source = {source:String} AND type IN ('stol.command.ended', 'stol.record.moved')
       WINDOW w AS (PARTITION BY source, subject ORDER BY time ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
-    ) WHERE type = 'stoelzl.record.moved'"
+    ) WHERE type = 'stol.record.moved'"
 
   say "Each statement of $(basename "$weave"), against the events of '$2'"
   admin "SELECT if(count(m.subject) > 0, 'held', 'never seen') AS verdict, count(m.subject) AS seen, i.statement

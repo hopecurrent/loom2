@@ -1,4 +1,4 @@
-//! Decision 0026, items 24.4, 24.17 and 24.18: `stoe graph <weave>` prints
+//! Decision 0026, items 24.4, 24.17 and 24.18: `stol graph <weave>` prints
 //! the weave as Mermaid's `stateDiagram-v2`, every state and every way out, run as a user runs it, as a
 //! process.
 //!
@@ -15,7 +15,7 @@ use std::process::{Command, Output, Stdio};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, from the crate's folder.
-const DEV: &str = "../../examples/weaves/dev.stoe.json";
+const DEV: &str = "../../examples/weaves/dev.stol.json";
 
 /// What the dev example is drawn as.
 const DEV_DRAWN: &str = include_str!("../../engine/tests/fixtures/dev.mmd");
@@ -25,7 +25,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn holding(name: &str, text: &str) -> std::io::Result<Self> {
-        let file = format!("stoe-graph-{}-{name}", std::process::id());
+        let file = format!("stol-graph-{}-{name}", std::process::id());
         let scratch = Self(std::env::temp_dir().join(file));
         std::fs::write(&scratch.0, text)?;
         Ok(scratch)
@@ -38,9 +38,9 @@ impl Drop for Scratch {
     }
 }
 
-/// `stoe graph <weave>`, its stdin `input`.
+/// `stol graph <weave>`, its stdin `input`.
 fn graph(weave: &Path, input: &str) -> std::io::Result<Output> {
-    let mut process = Command::new(env!("CARGO_BIN_EXE_stoe"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_stol"))
         .arg("graph")
         .arg(weave)
         .stdin(Stdio::piped())
@@ -53,7 +53,7 @@ fn graph(weave: &Path, input: &str) -> std::io::Result<Output> {
     process.wait_with_output()
 }
 
-/// Decision 0026, item 24.4: `stoe graph <weave>` prints the weave as
+/// Decision 0026, item 24.4: `stol graph <weave>` prints the weave as
 /// Mermaid and exits 0; the dev example is printed exactly so.
 #[test]
 fn graph_0026_24_4_prints_the_dev_example_and_exits_0() -> TestResult {
@@ -69,7 +69,7 @@ fn graph_0026_24_4_prints_the_dev_example_and_exits_0() -> TestResult {
 #[test]
 fn graph_0026_24_18_prints_the_design_loop_whole() -> TestResult {
     let output = graph(
-        Path::new("../engine/tests/fixtures/design-loop.stoe.json"),
+        Path::new("../engine/tests/fixtures/design-loop.stol.json"),
         "",
     )?;
     assert_eq!(output.status.code(), Some(0));
@@ -81,10 +81,10 @@ fn graph_0026_24_18_prints_the_design_loop_whole() -> TestResult {
 }
 
 /// Item 24.18: there is no `--all`, for nothing is left out: given, it is
-/// refused as any flag `stoe graph` does not have, before a weave is read.
+/// refused as any flag `stol graph` does not have, before a weave is read.
 #[test]
 fn graph_0026_24_18_refuses_all_as_any_unknown_flag() -> TestResult {
-    let output = Command::new(env!("CARGO_BIN_EXE_stoe"))
+    let output = Command::new(env!("CARGO_BIN_EXE_stol"))
         .args(["graph", "--all", DEV])
         .output()?;
     assert_eq!(output.status.code(), Some(2));
@@ -106,7 +106,7 @@ fn graph_0026_24_4_reads_the_weave_from_stdin() -> TestResult {
 }
 
 /// Decision 0026, items 24.4 and 25.4: a weave with faults is not drawn:
-/// each fault is printed on stderr as `stoe check` prints it on stdout,
+/// each fault is printed on stderr as `stol check` prints it on stdout,
 /// `<weave>:<line>:<column>: <message>`, and it exits 1.
 #[test]
 fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> TestResult {
@@ -126,10 +126,10 @@ fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> Tes
         String::from_utf8(output.stderr.clone())?,
         format!(
             "{name}:4:53: state \"a\": the way out to \"c\" can never be taken, it is written after a way out with no condition\n\
-             {name}:3:11: the start \"nowhere\" is not a state the stoe has\n"
+             {name}:3:11: the start \"nowhere\" is not a state the stol has\n"
         )
     );
-    let checked = Command::new(env!("CARGO_BIN_EXE_stoe"))
+    let checked = Command::new(env!("CARGO_BIN_EXE_stol"))
         .arg("check")
         .arg(&weave.0)
         .output()?;
@@ -140,7 +140,7 @@ fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> Tes
 
 /// Decision 0026, items 24.4 and 25.4: a weave that is not one, here JSON
 /// that does not parse, is a fault too: it is printed where serde stopped
-/// and it exits 1. From stdin the weave is `-`, as `stoe check` names it.
+/// and it exits 1. From stdin the weave is `-`, as `stol check` names it.
 #[test]
 fn graph_0026_25_4_names_a_weave_from_stdin_as_check_does() -> TestResult {
     let output = graph(Path::new("-"), "{ \"start\": ")?;
@@ -158,7 +158,7 @@ fn graph_0026_25_4_names_a_weave_from_stdin_as_check_does() -> TestResult {
 /// `ruling`, which only a post reaches.
 #[test]
 fn graph_0026_25_4_draws_a_weave_with_only_a_warning() -> TestResult {
-    let output = graph(Path::new("../../examples/intake/intake.stoe.json"), "")?;
+    let output = graph(Path::new("../../examples/intake/intake.stol.json"), "")?;
     assert_eq!(output.status.code(), Some(0));
     assert!(String::from_utf8(output.stdout)?.starts_with("stateDiagram-v2\n"));
     assert!(output.stderr.is_empty());
@@ -169,12 +169,12 @@ fn graph_0026_25_4_draws_a_weave_with_only_a_warning() -> TestResult {
 /// with faults: it says why and exits 2.
 #[test]
 fn graph_0026_24_4_says_a_file_it_cannot_read_and_exits_2() -> TestResult {
-    let missing = std::env::temp_dir().join(format!("stoe-graph-{}-none.json", std::process::id()));
+    let missing = std::env::temp_dir().join(format!("stol-graph-{}-none.json", std::process::id()));
     let output = graph(&missing, "")?;
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8(output.stderr)?;
-    assert!(stderr.starts_with("stoe: "), "{stderr}");
+    assert!(stderr.starts_with("stol: "), "{stderr}");
     assert!(stderr.contains(&missing.display().to_string()), "{stderr}");
     Ok(())
 }

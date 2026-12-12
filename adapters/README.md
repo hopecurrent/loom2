@@ -9,7 +9,7 @@ six types, then four that carry fields of their record (decision 0039).
 | file | what it is |
 |---|---|
 | `append-to-file` | a command: appends each event as one line of a file |
-| `clickhouse/migrations/` | the table `stoe_events`, for the address below, and `stoe_users_in_use`, as the changes that make them, in order |
+| `clickhouse/migrations/` | the table `stol_events`, for the address below, and `stol_users_in_use`, as the changes that make them, in order |
 | `clickhouse/schema.sql` | what those changes leave in the database, written by dbmate, never by hand |
 | `clickhouse/setup` | makes a ClickHouse ready for the events: the table, the users that write and read, their keys, and the address |
 | `examples.jsonl` | ten example events: one of each type, then four that carry fields of their record |
@@ -21,7 +21,7 @@ six types, then four that carry fields of their record (decision 0039).
 ```
 
 The file is `events.jsonl` in the directory the host runs in, or the one
-`STOE_EVENTS_FILE` names. It is JSON Lines: `jq`, `grep`, and the
+`STOL_EVENTS_FILE` names. It is JSON Lines: `jq`, `grep`, and the
 ClickHouse insert below read it as it is, so a file kept on a laptop can be
 loaded into ClickHouse later with one `curl --data-binary @events.jsonl`.
 
@@ -40,11 +40,11 @@ environment, never as an argument:
 | `CLICKHOUSE_ADMIN_KEY` | the password of `default` |
 
 Three identities, each with the least it needs: `default` changes the
-table and the users; a writer may insert into `stoe_events` and nothing
+table and the users; a writer may insert into `stol_events` and nothing
 else, and is what a host posts as; a reader may select from
-`stoe_events` and nothing else, and is what `stoe dash` and any check of a
-live service read as. Each role has two users, `stoe_writer_a` and
-`stoe_writer_b`, `stoe_reader_a` and `stoe_reader_b`, so that a new
+`stol_events` and nothing else, and is what `stol dash` and any check of a
+live service read as. Each role has two users, `stol_writer_a` and
+`stol_writer_b`, `stol_reader_a` and `stol_reader_b`, so that a new
 password never locks out a host still using the one before.
 
 | subcommand | what it does | stdout |
@@ -56,7 +56,7 @@ password never locks out a host still using the one before.
 | `intended <weave> <source>` | a sketch: each move the weave intends, held, never seen or broken, by the events of `<source>`, which is sent as a query parameter | two tables |
 
 Which user of a pair is in use is kept in the database, in the table
-`stoe_users_in_use` (a migration): one row each time `credentials` gives
+`stol_users_in_use` (a migration): one row each time `credentials` gives
 a password, the newest row of a role naming its user. Only `default`
 reads or writes it; it holds names, never a password.
 
@@ -71,7 +71,7 @@ adapters/clickhouse/setup table
 adapters/clickhouse/setup users
 adapters/clickhouse/setup credentials writer   # into the host's CLICKHOUSE_USER and CLICKHOUSE_KEY
 adapters/clickhouse/setup address              # into the host's CLICKHOUSE_URL
-adapters/clickhouse/setup credentials reader   # into stoe dash's CLICKHOUSE_READER_USER and CLICKHOUSE_READER_KEY, or a check's
+adapters/clickhouse/setup credentials reader   # into stol dash's CLICKHOUSE_READER_USER and CLICKHOUSE_READER_KEY, or a check's
 ```
 
 `table` and `users` may be run again at any time and change nothing that
@@ -132,7 +132,7 @@ Then, in the threading:
 host name in place of `abc123.eu-west-1.aws.clickhouse.cloud`:
 
 ```text
-https://abc123.eu-west-1.aws.clickhouse.cloud:8443/?query=INSERT%20INTO%20stoe_events%20FORMAT%20JSONEachRow&async_insert=1&wait_for_async_insert=1&date_time_input_format=best_effort&input_format_skip_unknown_fields=1
+https://abc123.eu-west-1.aws.clickhouse.cloud:8443/?query=INSERT%20INTO%20stol_events%20FORMAT%20JSONEachRow&async_insert=1&wait_for_async_insert=1&date_time_input_format=best_effort&input_format_skip_unknown_fields=1
 ```
 
 `CLICKHOUSE_USER` and `CLICKHOUSE_KEY` hold the writer's name and
@@ -142,31 +142,31 @@ is held as the key is (decision 0031): each is set where the host runs, on a lap
 its environment and on a Worker as a secret, and neither is written in the
 threading or in this repository. A host never says the address: where it
 names the adapter, in a refusal to start, in a line for a post that
-failed, or in `stoe dash`, it says `$CLICKHOUSE_URL`. An address written
+failed, or in `stol dash`, it says `$CLICKHOUSE_URL`. An address written
 out in the threading, `"url": "https://…"`, still works, and is said up to
 its query, as before. A variable named and not set stops the start, and
 the host says which.
 Each writer is given only what it needs, as `setup users` gives it:
 
 ```sql
-GRANT INSERT ON default.stoe_events TO stoe_writer_a;
+GRANT INSERT ON default.stol_events TO stol_writer_a;
 ```
 
-### Reading it back: `stoe dash`
+### Reading it back: `stol dash`
 
-`stoe dash` shows a stoe's newest events from ClickHouse at the adapter's
+`stol dash` shows a stol's newest events from ClickHouse at the adapter's
 address, its scheme, host and port only. It reads as a reader, never with
 the adapter's headers, which are a writer's and may not read. The reader
-is held in two variables where `stoe dash` runs, the two lines
+is held in two variables where `stol dash` runs, the two lines
 `setup credentials reader` writes:
 
 | variable | what it holds |
 |---|---|
-| `CLICKHOUSE_READER_USER` | the reader's name, `stoe_reader_a` or `stoe_reader_b` |
+| `CLICKHOUSE_READER_USER` | the reader's name, `stol_reader_a` or `stol_reader_b` |
 | `CLICKHOUSE_READER_KEY` | its password |
 
 They are sent as `setup` sends a user and a key, in `X-ClickHouse-User`
-and `X-ClickHouse-Key`. When either is not set, the stoe's ClickHouse
+and `X-ClickHouse-Key`. When either is not set, the stol's ClickHouse
 history says which, by name, and the rest of the page is as ever. Neither
 the address, the key nor a header reaches the page.
 
@@ -182,7 +182,7 @@ settings as `system.settings` describes them:
 | part | why |
 |---|---|
 | `:8443` | ClickHouse's HTTPS port |
-| `query=INSERT INTO stoe_events FORMAT JSONEachRow` | "write the beginning of the query in the URL parameter, and use POST to pass the data to insert". `JSONEachRow` reads one JSON object as one row, by its keys |
+| `query=INSERT INTO stol_events FORMAT JSONEachRow` | "write the beginning of the query in the URL parameter, and use POST to pass the data to insert". `JSONEachRow` reads one JSON object as one row, by its keys |
 | `async_insert=1&wait_for_async_insert=1` | one event is one tiny insert. ClickHouse advises against many small synchronous inserts (each makes a part on disk); an asynchronous insert is buffered with the others, and `wait_for_async_insert=1` answers only when the row is on disk, so a 200 still means written |
 | `date_time_input_format=best_effort` | reads the event's `time`, RFC 3339 with or without fractions or an offset, into `DateTime64(3, 'UTC')` |
 | `input_format_skip_unknown_fields=1` | a CloudEvent attribute the table has no column for (`datacontenttype`, an extension) is skipped, not refused |
@@ -203,7 +203,7 @@ event does not carry is `NULL`. A field no one declared yet is kept too,
 as a dynamic path. Chosen over the two others:
 
 - **Columns of their own, `data` dropped** (a `Tuple`, or ten top-level
-  columns filled by `MATERIALIZED` expressions): a field stoe adds later
+  columns filled by `MATERIALIZED` expressions): a field stol adds later
   is lost until the table is changed.
 - **`data` as a `String`, with materialized columns beside it**: every
   field is stored twice, `stderr` (up to 8 KB an event) the dearest.
@@ -214,13 +214,13 @@ production ready; ClickHouse Cloud is.
 
 ```sql
 SELECT time, subject, data.from, data.to, data.reason
-FROM stoe_events
-WHERE source = 'issues' AND type = 'stoelzl.record.moved'
+FROM stol_events
+WHERE source = 'issues' AND type = 'stol.record.moved'
 ORDER BY time;
 
 SELECT data.command, count(), avg(data.duration_ms), countIf(data.exit != 0)
-FROM stoe_events
-WHERE type = 'stoelzl.command.ended'
+FROM stol_events
+WHERE type = 'stol.command.ended'
 GROUP BY data.command;
 ```
 
@@ -240,8 +240,8 @@ values of more than one type is read with a type named, as `::String`:
 SELECT data.record.model::String AS model,
        sum(data.record.usage.in::UInt64) AS tokens_in,
        count() AS answers
-FROM stoe_events
-WHERE type = 'stoelzl.record.moved' AND data.event = 'model-answered'
+FROM stol_events
+WHERE type = 'stol.record.moved' AND data.event = 'model-answered'
 GROUP BY model
 ORDER BY model;
 ```
@@ -262,7 +262,7 @@ with a local password in place of the key. Each event of
 `examples.jsonl` was posted alone, as an address adapter posts it:
 
 ```sh
-URL='http://localhost:18123/?query=INSERT%20INTO%20stoe_events%20FORMAT%20JSONEachRow&async_insert=1&wait_for_async_insert=1&date_time_input_format=best_effort&input_format_skip_unknown_fields=1'
+URL='http://localhost:18123/?query=INSERT%20INTO%20stol_events%20FORMAT%20JSONEachRow&async_insert=1&wait_for_async_insert=1&date_time_input_format=best_effort&input_format_skip_unknown_fields=1'
 while IFS= read -r event; do
   printf '%s' "$event" | curl -sS -w 'HTTP %{http_code}\n' -X POST \
     -H 'Content-Type: application/cloudevents+json' \
@@ -276,7 +276,7 @@ column (the 23.11 brief records the output). A pretty-printed event with an
 extra attribute and an undeclared `data` field was taken too, its
 nanoseconds cut to milliseconds; an event whose `time` was not a time was
 answered `HTTP 400` with `CANNOT_PARSE_DATETIME`, and no row was written.
-A user then called `stoe_writer`, granted only `INSERT`, could insert (200) and
+A user then called `stol_writer`, granted only `INSERT`, could insert (200) and
 not read (403, `ACCESS_DENIED`). The six lines of `examples.jsonl` sent in
 one `POST` became six rows.
 

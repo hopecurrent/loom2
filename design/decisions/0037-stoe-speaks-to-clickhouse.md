@@ -72,7 +72,7 @@ brief, and built by plan item 30.1:
 
 ## What it supersedes, and what it leaves standing
 
-Nothing is superseded. "Not here" in `roadmap/stoe.md` lists "a database
+Nothing is superseded. "Not here" in `roadmap/stol.md` lists "a database
 adapter": an adapter is still a command or an address (decision 0025,
 point 2), and ClickHouse is reached as an address.
 

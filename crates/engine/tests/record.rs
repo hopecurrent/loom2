@@ -1,4 +1,4 @@
-//! **`STOE-step-record`.** One record, stepped by the pure function alone.
+//! **`STOL-step-record`.** One record, stepped by the pure function alone.
 //!
 //! No test here has a store, a clock or an engine: each hands
 //! `step_record` a record, the time it entered its state and a time, and
@@ -10,11 +10,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use stoe_core::Transition;
-use stoe_engine::construct::{StoeParts, Timeout};
-use stoe_engine::define::Weave;
-use stoe_engine::failure::FailureKind;
-use stoe_engine::{Arrival, Defined, Held, place, step_record};
+use stol_core::Transition;
+use stol_engine::construct::{StolParts, Timeout};
+use stol_engine::define::Weave;
+use stol_engine::failure::FailureKind;
+use stol_engine::{Arrival, Defined, Held, place, step_record};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -55,7 +55,7 @@ const DEPOT: &str = "http://depot.test";
 
 /// The parts of [`post`]. A posted parcel is placed at the start,
 /// `sorting`.
-fn parts() -> Result<StoeParts<Parcel>, String> {
+fn parts() -> Result<StolParts<Parcel>, String> {
     post().parts("post").map_err(|errors| format!("{errors:?}"))
 }
 
@@ -63,7 +63,7 @@ fn parts() -> Result<StoeParts<Parcel>, String> {
 /// at the start of `parts`, and held under `p1` at `now`, as a store would
 /// hold it under the ID it handed out.
 fn placed(
-    parts: &StoeParts<Parcel>,
+    parts: &StolParts<Parcel>,
     arrival: &Arrival,
     now: u64,
 ) -> Result<Held<Parcel>, Box<dyn Error>> {
@@ -71,11 +71,11 @@ fn placed(
     Ok(Held::new("p1", state, place(&arrival.record)?, now))
 }
 
-/// **`STOE-step-record`** / **`STOE-entry`**. An arriving record is a
+/// **`STOL-step-record`** / **`STOL-entry`**. An arriving record is a
 /// record of its own: placed in its entry state, and then moved by the one open way out. Nothing is performed.
 /// The next look is when the shelf's timeout opens.
 #[test]
-fn stoe_step_record_arrival_is_placed_and_moved_once() -> TestResult {
+fn stol_step_record_arrival_is_placed_and_moved_once() -> TestResult {
     let parts = parts()?;
     let arrival = Arrival::handed(json!({"state": "held", "grams": 7}));
 
@@ -95,13 +95,13 @@ fn stoe_step_record_arrival_is_placed_and_moved_once() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-timeout`** / **`STOE-ladder`.** A record with nothing arriving
+/// **`STOL-timeout`** / **`STOL-ladder`.** A record with nothing arriving
 /// stays while its timeout has not opened: the same record, the same time of
 /// entry, and the moment the timeout opens as its next
 /// look. At that moment it moves, and in a state with no way out it needs no
 /// further look.
 #[test]
-fn stoe_timeout_record_waits_for_its_timeout_and_says_when_it_opens() -> TestResult {
+fn stol_timeout_record_waits_for_its_timeout_and_says_when_it_opens() -> TestResult {
     let parts = parts()?;
     let shelved = Held::new("p1", "shelved", parcel(), 100);
 
@@ -118,11 +118,11 @@ fn stoe_timeout_record_waits_for_its_timeout_and_says_when_it_opens() -> TestRes
     Ok(())
 }
 
-/// **`STOE-ladder`.** At most one transition: a record placed in `returned`
+/// **`STOL-ladder`.** At most one transition: a record placed in `returned`
 /// goes to `sorting` and no further, though `sorting` has an open way out.
 /// Its next look is `now`, so whoever steps it steps it again.
 #[test]
-fn stoe_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestResult {
+fn stol_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestResult {
     let parts = parts()?;
     let back = Arrival::sent(json!({}), "returned");
 
@@ -136,12 +136,12 @@ fn stoe_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestRe
     Ok(())
 }
 
-/// **`STOE-entry`.** An arrival is a record of its own: its fields are the
+/// **`STOL-entry`.** An arrival is a record of its own: its fields are the
 /// ones it carries and no other, and the state its sender wrote is not
 /// read: it is not a field of a parcel, and the state the parcel is in is
 /// kept beside it (decision 0025, point 8).
 #[test]
-fn stoe_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResult {
+fn stol_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResult {
     let parts = parts()?;
     let back = Arrival::sent(json!({"state": "held", "note": "torn"}), "returned");
 
@@ -159,10 +159,10 @@ fn stoe_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResult
     Ok(())
 }
 
-/// **`STOE-entry`** / **`STOE-start`.** The state its sender named chooses
+/// **`STOL-entry`** / **`STOL-start`.** The state its sender named chooses
 /// an arrival's entry state, and one sent to none is placed at the start.
 #[test]
-fn stoe_entry_the_state_sent_to_decides() -> TestResult {
+fn stol_entry_the_state_sent_to_decides() -> TestResult {
     let parts = parts()?;
     let placed_in = |arrival: Arrival| placed(&parts, &arrival, 0).map(|held| held.state);
 
@@ -174,11 +174,11 @@ fn stoe_entry_the_state_sent_to_decides() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-entry`** / **`STOE-weave-reverify`.** A record the stoe cannot
+/// **`STOL-entry`** / **`STOL-weave-reverify`.** A record the stol cannot
 /// read is not placed: one that is not an object, and one that is not a
 /// parcel. Each is an input failure.
 #[test]
-fn stoe_entry_unreadable_record_is_not_placed() -> TestResult {
+fn stol_entry_unreadable_record_is_not_placed() -> TestResult {
     let not_an_object = json!(7);
     let not_a_parcel = json!({"grams": "heavy"});
 
@@ -190,17 +190,17 @@ fn stoe_entry_unreadable_record_is_not_placed() -> TestResult {
         assert!(
             error
                 .to_string()
-                .starts_with("the record is not one this stoe can read: "),
+                .starts_with("the record is not one this stol can read: "),
             "{error}"
         );
     }
     Ok(())
 }
 
-/// **`STOE-step-record`.** The function is pure: the same record, time of
+/// **`STOL-step-record`.** The function is pure: the same record, time of
 /// entry and time give the same result, whatever was stepped between.
 #[test]
-fn stoe_step_record_same_arguments_same_step() -> TestResult {
+fn stol_step_record_same_arguments_same_step() -> TestResult {
     let parts = parts()?;
     let shelved = Held::new("p1", "shelved", parcel(), 0);
 
@@ -223,14 +223,14 @@ impl Serialize for Unprintable {
     }
 }
 
-/// **`STOE-verb`** / **`STOE-stdin`.** A record that moves into a state
+/// **`STOL-verb`** / **`STOL-stdin`.** A record that moves into a state
 /// with a command, and cannot be written as JSON, is an error naming the
 /// record: the command is not handed a `null` record, and nothing of the
 /// step is returned.
 #[test]
-fn stoe_verb_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
+fn stol_verb_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
     #[rustfmt::skip]
-    let parts: StoeParts<Unprintable> = Weave::new()
+    let parts: StolParts<Unprintable> = Weave::new()
         .start("sorting")
         .state("sorting")
             .go("shelved")
@@ -253,11 +253,11 @@ fn stoe_verb_record_that_cannot_be_written_is_an_error_not_a_null_record() -> Te
     Ok(())
 }
 
-/// **`STOE-timeout`.** The next look is only ever ahead: a timeout whose
+/// **`STOL-timeout`.** The next look is only ever ahead: a timeout whose
 /// moment has passed while no way out is open gives none, so a record is not
 /// looked at again and again for a way out that is not there.
 #[test]
-fn stoe_timeout_one_that_has_passed_with_no_way_out_open_gives_no_wake() -> TestResult {
+fn stol_timeout_one_that_has_passed_with_no_way_out_open_gives_no_wake() -> TestResult {
     let table: [Transition<Parcel>; 0] = [];
     let timeouts = [
         Timeout {
@@ -273,10 +273,10 @@ fn stoe_timeout_one_that_has_passed_with_no_way_out_open_gives_no_wake() -> Test
             after: 20,
         },
     ];
-    let stoe = Defined::new(&table).timing(&timeouts);
+    let stol = Defined::new(&table).timing(&timeouts);
     let held = Held::new("p1", "held", parcel(), 100);
 
-    let wake_at = |now| step_record(&stoe, held.clone(), now).map(|step| step.wake);
+    let wake_at = |now| step_record(&stol, held.clone(), now).map(|step| step.wake);
     assert_eq!(wake_at(100)?, Some(110));
     assert_eq!(wake_at(110)?, Some(600));
     assert_eq!(wake_at(600)?, None);

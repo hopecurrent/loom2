@@ -42,8 +42,8 @@ please."
   deployed at either keeps its object's storage (none is deployed); the
   Worker's variable `STO` to `STOE`; the dash's `/stos` to `/stoes`; the
   example weaves and the fixture to `.stoe.json`; `specs/sto.md`,
-  `roadmap/sto.md` and `guides/running-a-sto.md` to `specs/stoe.md`,
-  `roadmap/stoe.md` and `guides/running-a-stoe.md`.
+  `roadmap/sto.md` and `guides/running-a-sto.md` to `specs/stol.md`,
+  `roadmap/stol.md` and `guides/running-a-stol.md`.
 - The one object a Worker's requests go to was named `sto` and is named
   `stoe`. A Worker deployed before this would find its records under the
   old name; none is deployed.

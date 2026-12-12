@@ -2,7 +2,7 @@
 //! Fly.io or to a Cloudflare Worker and asks its `GET /health`.
 //!
 //! The spec has no requirement id for it: these tests cite plan item 23.18
-//! and decisions 0029 (point 3: stoe runs on Cloudflare and on Fly.io, and
+//! and decisions 0029 (point 3: stol runs on Cloudflare and on Fly.io, and
 //! `scripts/deploy <directory>` is the one way in) and 0031 (no address in
 //! the source; a Fly.io app's name is read from `FLY_APP`).
 //!
@@ -18,13 +18,13 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use stoe_host::serve::WeaveId;
+use stol_host::serve::WeaveId;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The token values the tests set: no command may be handed one.
 const FLY_TOKEN: &str = "fly-token-never-an-argument";
-const STOE_TOKEN: &str = "stoe-token-never-an-argument";
+const STOL_TOKEN: &str = "stol-token-never-an-argument";
 const CF_TOKEN: &str = "cf-token-never-an-argument";
 
 /// The stand-ins: each logs `name`, then each argument, separated by 0x1f
@@ -59,7 +59,7 @@ struct Place(PathBuf);
 
 impl Place {
     fn new(test: &str) -> Result<Self, Box<dyn Error>> {
-        let root = std::env::temp_dir().join(format!("stoe-{test}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("stol-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let bin = root.join("bin");
         std::fs::create_dir_all(&bin)?;
@@ -104,7 +104,7 @@ impl Place {
             .env("PATH", path)
             .env("HOME", &self.0)
             .env("FAKE_LOG", &log)
-            .env("STOE_DEPLOY_WAIT", "0")
+            .env("STOL_DEPLOY_WAIT", "0")
             .envs(env.iter().copied())
             .current_dir(repo())
             .output()?;
@@ -157,7 +157,7 @@ impl Ran {
     fn no_token_in_arguments(&self) {
         for call in &self.calls {
             for word in call {
-                for token in [FLY_TOKEN, STOE_TOKEN, CF_TOKEN] {
+                for token in [FLY_TOKEN, STOL_TOKEN, CF_TOKEN] {
                     assert!(!word.contains(token), "a token is an argument: {call:?}");
                 }
             }
@@ -193,11 +193,11 @@ fn fly_env(health: &str) -> Vec<(&str, &str)> {
     vec![
         ("FLY_API_TOKEN", FLY_TOKEN),
         ("FLY_APP", "an-app"),
-        ("STOE_IMAGE", "registry.example/an-app:abc"),
-        ("STOE_TOKEN", STOE_TOKEN),
+        ("STOL_IMAGE", "registry.example/an-app:abc"),
+        ("STOL_TOKEN", STOL_TOKEN),
         (
             "FAKE_FLY_SECRETS",
-            r#"[{"Name":"STOE_TOKEN","Digest":"d"}]"#,
+            r#"[{"Name":"STOL_TOKEN","Digest":"d"}]"#,
         ),
         ("FAKE_HEALTH", health),
     ]
@@ -207,25 +207,25 @@ fn cloudflare_env(health: &str) -> Vec<(&str, &str)> {
     vec![
         ("CLOUDFLARE_API_TOKEN", CF_TOKEN),
         ("CLOUDFLARE_ACCOUNT_ID", "an-account"),
-        ("STOE_ENDPOINT", "https://stoe-issues.example.test/"),
-        ("STOE_TOKEN", STOE_TOKEN),
+        ("STOL_ENDPOINT", "https://stol-issues.example.test/"),
+        ("STOL_TOKEN", STOL_TOKEN),
         (
             "FAKE_WRANGLER_SECRETS",
-            r#"[{"name":"STOE_TOKEN","type":"secret_text"}]"#,
+            r#"[{"name":"STOL_TOKEN","type":"secret_text"}]"#,
         ),
         ("FAKE_HEALTH", health),
     ]
 }
 
 /// Plan item 23.18; decisions 0029, point 3, and 0031. For Fly.io the
-/// script asks the app's secrets, deploys the image `STOE_IMAGE` to the app
+/// script asks the app's secrets, deploys the image `STOL_IMAGE` to the app
 /// `FLY_APP` with the directory's `fly.toml` and one machine, then asks
 /// `https://$FLY_APP.fly.dev/health` and ends 0 when it serves the
 /// directory's weave. No token is an argument.
 #[test]
 fn deploy_fly_deploys_the_app_fly_app_names_and_asks_its_health() -> TestResult {
     let place = Place::new("deploy-fly")?;
-    let want = sha256_of(&repo().join(ISSUES).join("issues.stoe.json"))?;
+    let want = sha256_of(&repo().join(ISSUES).join("issues.stol.json"))?;
     let served = health(&want);
     let ran = place.deploy(&[ISSUES, "fly"], &fly_env(&served))?;
     assert_eq!(ran.code(), Some(0), "{}", ran.stderr());
@@ -263,7 +263,7 @@ fn deploy_fly_deploys_the_app_fly_app_names_and_asks_its_health() -> TestResult 
 #[test]
 fn deploy_fails_when_health_serves_another_weave() -> TestResult {
     let place = Place::new("deploy-other-weave")?;
-    let want = sha256_of(&repo().join(ISSUES).join("issues.stoe.json"))?;
+    let want = sha256_of(&repo().join(ISSUES).join("issues.stol.json"))?;
     let other = "0".repeat(64);
     let served = health(&other);
     let ran = place.deploy(&[ISSUES, "fly"], &fly_env(&served))?;
@@ -293,7 +293,7 @@ fn deploy_names_each_variable_not_set_and_runs_nothing() -> TestResult {
     assert_eq!(fly.code(), Some(1));
     assert!(
         fly.stderr()
-            .contains("not set: FLY_API_TOKEN FLY_APP STOE_IMAGE"),
+            .contains("not set: FLY_API_TOKEN FLY_APP STOL_IMAGE"),
         "{}",
         fly.stderr()
     );
@@ -301,7 +301,7 @@ fn deploy_names_each_variable_not_set_and_runs_nothing() -> TestResult {
 
     let some = place.deploy(
         &[ISSUES, "fly"],
-        &[("FLY_APP", "an-app"), ("STOE_IMAGE", "i")],
+        &[("FLY_APP", "an-app"), ("STOL_IMAGE", "i")],
     )?;
     assert!(
         some.stderr().contains("not set: FLY_API_TOKEN."),
@@ -315,7 +315,7 @@ fn deploy_names_each_variable_not_set_and_runs_nothing() -> TestResult {
     assert!(
         cloudflare
             .stderr()
-            .contains("not set: CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID STOE_ENDPOINT"),
+            .contains("not set: CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID STOL_ENDPOINT"),
         "{}",
         cloudflare.stderr()
     );
@@ -337,10 +337,10 @@ fn deploy_fly_stops_on_a_secret_the_app_does_not_hold() -> TestResult {
             ("weave.json", "{}\n"),
             (
                 "threading.fly.json",
-                r#"{ "weave": "weave.json", "token": { "env": "STOE_TOKEN" },
+                r#"{ "weave": "weave.json", "token": { "env": "STOL_TOKEN" },
                      "adapters": [{ "url": { "env": "CLICKHOUSE_URL" },
                                     "headers": { "X-Key": { "env": "CLICKHOUSE_KEY" }, "X-User": "u" } },
-                                  { "url": "https://events.example.com/stoe" }],
+                                  { "url": "https://events.example.com/stol" }],
                      "variables": ["CLICKHOUSE_LOOM_URL"] }"#,
             ),
         ],
@@ -353,7 +353,7 @@ fn deploy_fly_stops_on_a_secret_the_app_does_not_hold() -> TestResult {
     assert_eq!(ran.code(), Some(1));
     assert!(
         ran.stderr().contains(
-            "not secrets of the app an-app: CLICKHOUSE_KEY CLICKHOUSE_LOOM_URL STOE_TOKEN."
+            "not secrets of the app an-app: CLICKHOUSE_KEY CLICKHOUSE_LOOM_URL STOL_TOKEN."
         ),
         "{}",
         ran.stderr()
@@ -421,14 +421,14 @@ fn deploy_fly_without_fly_says_scripts_setup_installs_it() -> TestResult {
 #[test]
 fn deploy_dry_run_prints_what_it_would_run_and_runs_nothing() -> TestResult {
     let place = Place::new("deploy-dry")?;
-    let want = sha256_of(&repo().join(ISSUES).join("issues.stoe.json"))?;
+    let want = sha256_of(&repo().join(ISSUES).join("issues.stol.json"))?;
     let ran = place.deploy(&["--dry-run", ISSUES, "fly"], &fly_env(""))?;
     assert_eq!(ran.code(), Some(0), "{}", ran.stderr());
     assert_eq!(
         ran.stdout(),
         format!(
             "would run: fly secrets list --app an-app --json\n\
-             would check: each of STOE_TOKEN is a secret of the app\n\
+             would check: each of STOL_TOKEN is a secret of the app\n\
              would run: fly deploy --config examples/issues/fly.toml --app an-app --image registry.example/an-app:abc --ha=false\n\
              would ask: https://an-app.fly.dev/health until its weave.sha256 is {want}, for up to 0 seconds\n"
         )
@@ -471,13 +471,13 @@ fn deploy_is_told_the_place_by_the_directory_or_refuses_to_guess() -> TestResult
 }
 
 /// Plan item 23.18; decision 0029, point 3. For Cloudflare, on an amd64
-/// machine, the script asks the Worker's secrets for `STOE_TOKEN`, deploys
-/// with the weave's bytes as `WEAVE` and `STOE_ENDPOINT` as `ENDPOINT`, and
-/// asks `$STOE_ENDPOINT/health`.
+/// machine, the script asks the Worker's secrets for `STOL_TOKEN`, deploys
+/// with the weave's bytes as `WEAVE` and `STOL_ENDPOINT` as `ENDPOINT`, and
+/// asks `$STOL_ENDPOINT/health`.
 #[test]
 fn deploy_cloudflare_hands_the_weave_and_endpoint_and_asks_health() -> TestResult {
     let place = Place::new("deploy-cloudflare")?;
-    let weave = repo().join(ISSUES).join("issues.stoe.json");
+    let weave = repo().join(ISSUES).join("issues.stol.json");
     let want = sha256_of(&weave)?;
     let served = health(&want);
     let ran = place.deploy(&[ISSUES, "cloudflare"], &cloudflare_env(&served))?;
@@ -501,7 +501,7 @@ fn deploy_cloudflare_hands_the_weave_and_endpoint_and_asks_health() -> TestResul
                 "--var".into(),
                 format!("WEAVE:{text}"),
                 "--var".into(),
-                "ENDPOINT:https://stoe-issues.example.test".into(),
+                "ENDPOINT:https://stol-issues.example.test".into(),
             ],
         ]
     );
@@ -510,7 +510,7 @@ fn deploy_cloudflare_hands_the_weave_and_endpoint_and_asks_health() -> TestResul
         curl.first()
             .and_then(|call| call.last())
             .map(String::as_str),
-        Some("https://stoe-issues.example.test/health")
+        Some("https://stol-issues.example.test/health")
     );
     ran.no_token_in_arguments();
     Ok(())
@@ -542,7 +542,7 @@ fn deploy_cloudflare_with_containers_runs_only_where_amd64_is_native() -> TestRe
     Ok(())
 }
 
-/// Decision 0025, point 9: a Worker with no `STOE_TOKEN` secret is open to
+/// Decision 0025, point 9: a Worker with no `STOL_TOKEN` secret is open to
 /// anyone, so it is not deployed.
 #[test]
 fn deploy_cloudflare_stops_without_the_token_secret() -> TestResult {
@@ -553,7 +553,7 @@ fn deploy_cloudflare_stops_without_the_token_secret() -> TestResult {
     assert_eq!(ran.code(), Some(1));
     assert!(
         ran.stderr()
-            .contains("STOE_TOKEN is not a secret of the Worker"),
+            .contains("STOL_TOKEN is not a secret of the Worker"),
         "{}",
         ran.stderr()
     );

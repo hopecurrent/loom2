@@ -11,12 +11,12 @@ mod support;
 use std::error::Error;
 
 use serde_json::{Value, json};
-use stoe_core::Expr;
-use stoe_engine::define::Weave;
-use stoe_host::threading::Token;
-use stoe_worker::host::{Config, Host};
-use stoe_worker::http::Request;
-use stoe_worker::leaf::{Ended, Finished};
+use stol_core::Expr;
+use stol_engine::define::Weave;
+use stol_host::threading::Token;
+use stol_worker::host::{Config, Host};
+use stol_worker::http::Request;
+use stol_worker::leaf::{Ended, Finished};
 
 use support::{Sqlite, carrying};
 
@@ -153,11 +153,8 @@ fn a_record_keeps_its_log_on_a_worker() -> TestResult {
             .map(|event| event["data"].clone())
             .unwrap_or_default()
     };
-    assert_eq!(
-        of("stoelzl.command.ended", &bad)["stderr"],
-        "[cut]\n3456789"
-    );
-    assert_eq!(of("stoelzl.record.moved", &slow)["reason"], "TimedOut");
+    assert_eq!(of("stol.command.ended", &bad)["stderr"], "[cut]\n3456789");
+    assert_eq!(of("stol.record.moved", &slow)["reason"], "TimedOut");
 
     let (status, said) = record(&mut host, "99")?;
     assert_eq!(status, 404);

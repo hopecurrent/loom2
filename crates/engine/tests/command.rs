@@ -1,15 +1,15 @@
-//! **`STOE-verb`.** A state carries at most one command, with its verb and
+//! **`STOL-verb`.** A state carries at most one command, with its verb and
 //! its line. No builder word writes one yet: most of these tests build a
-//! stoe's parts by hand, and push the command onto them; one reads them from
+//! stol's parts by hand, and push the command onto them; one reads them from
 //! the JSON form.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use stoe_core::{Exited, Expr, Guard, Op, Times, Transition, all};
-use stoe_engine::construct::{ConstructionError, Stoe, StoeParts, Timeout};
-use stoe_engine::define::Weave;
-use stoe_engine::failure::FailureKind;
-use stoe_engine::{
+use stol_core::{Exited, Expr, Guard, Op, Times, Transition, all};
+use stol_engine::construct::{ConstructionError, Stol, StolParts, Timeout};
+use stol_engine::define::Weave;
+use stol_engine::failure::FailureKind;
+use stol_engine::{
     Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Started, Verb, step_record,
 };
 
@@ -27,8 +27,8 @@ fn checks() -> Weave {
 }
 
 /// The parts [`checks`] makes, with an endpoint so they build.
-fn parts() -> Result<StoeParts<Value>, String> {
-    let mut parts: StoeParts<Value> = checks()
+fn parts() -> Result<StolParts<Value>, String> {
+    let mut parts: StolParts<Value> = checks()
         .parts("checks")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://checks.test".to_string();
@@ -56,11 +56,11 @@ fn after(exited: Exited, from: &str, to: &str) -> Transition<Value> {
     }
 }
 
-/// **`STOE-verb`** / **`STOE-construct`.** Parts that give one state a
-/// command build, and the stoe says which state has it: `checking` has the
+/// **`STOL-verb`** / **`STOL-construct`.** Parts that give one state a
+/// command build, and the stol says which state has it: `checking` has the
 /// command it was given, and `queued` has none.
 #[test]
-fn stoe_verb_a_state_given_one_command_builds() -> Result<(), String> {
+fn stol_verb_a_state_given_one_command_builds() -> Result<(), String> {
     let mut parts = parts()?;
     parts
         .commands
@@ -68,23 +68,23 @@ fn stoe_verb_a_state_given_one_command_builds() -> Result<(), String> {
     parts
         .table
         .push(after(Exited::Completed, "checking", "landing"));
-    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let stol = Stol::new(parts).map_err(|errors| format!("{errors:?}"))?;
 
     assert_eq!(
-        stoe.command("checking"),
+        stol.command("checking"),
         Some(&command("checking", Verb::Run, "./check"))
     );
-    assert_eq!(stoe.command("queued"), None);
-    assert_eq!(stoe.commands(), [command("checking", Verb::Run, "./check")]);
-    assert_eq!(stoe.defined().commands, stoe.commands());
+    assert_eq!(stol.command("queued"), None);
+    assert_eq!(stol.commands(), [command("checking", Verb::Run, "./check")]);
+    assert_eq!(stol.defined().commands, stol.commands());
     Ok(())
 }
 
-/// **`STOE-construct`** / **`STOE-exit`.** A weave read from JSON
-/// whose `checking` runs `./check` builds a stoe with that one command, a
+/// **`STOL-construct`** / **`STOL-exit`.** A weave read from JSON
+/// whose `checking` runs `./check` builds a stol with that one command, a
 /// completed row to `landing`, a failed row to `queued`, and a timeout.
 #[test]
-fn stoe_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<(), String> {
+fn stol_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<(), String> {
     let weave = Weave::from_json(
         r#"{
           "weavecode": 0.1,
@@ -102,14 +102,14 @@ fn stoe_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<()
         }"#,
     )
     .map_err(|error| error.to_string())?;
-    let mut parts: StoeParts<Value> = weave
+    let mut parts: StolParts<Value> = weave
         .parts("checks")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://checks.test".to_string();
-    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let stol = Stol::new(parts).map_err(|errors| format!("{errors:?}"))?;
 
-    assert_eq!(stoe.commands(), [command("checking", Verb::Run, "./check")]);
-    let rows: Vec<_> = stoe
+    assert_eq!(stol.commands(), [command("checking", Verb::Run, "./check")]);
+    let rows: Vec<_> = stol
         .defined()
         .table
         .iter()
@@ -127,19 +127,19 @@ fn stoe_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<()
         state: "checking".to_string(),
         after: 1_800_000,
     };
-    assert_eq!(stoe.defined().timeouts, [timeout]);
+    assert_eq!(stol.defined().timeouts, [timeout]);
     Ok(())
 }
 
 /// The faults building `parts` reports, or none when it builds.
-fn faults(parts: StoeParts<Value>) -> Vec<ConstructionError> {
-    Stoe::new(parts).err().unwrap_or_default()
+fn faults(parts: StolParts<Value>) -> Vec<ConstructionError> {
+    Stol::new(parts).err().unwrap_or_default()
 }
 
-/// **`STOE-verb`** / **`STOE-construct`.** A state given two commands is
+/// **`STOL-verb`** / **`STOL-construct`.** A state given two commands is
 /// refused, once, however many it is given: two commands are two states.
 #[test]
-fn stoe_verb_a_state_given_two_commands_is_refused() -> Result<(), String> {
+fn stol_verb_a_state_given_two_commands_is_refused() -> Result<(), String> {
     let mut parts = parts()?;
     parts
         .commands
@@ -167,10 +167,10 @@ fn stoe_verb_a_state_given_two_commands_is_refused() -> Result<(), String> {
     Ok(())
 }
 
-/// **`STOE-verb`** / **`STOE-construct`.** A way out after a pass, out of a
+/// **`STOL-verb`** / **`STOL-construct`.** A way out after a pass, out of a
 /// state with no command, is refused: there is nothing for it to be after.
 #[test]
-fn stoe_verb_a_way_out_after_no_command_is_refused() -> Result<(), String> {
+fn stol_verb_a_way_out_after_no_command_is_refused() -> Result<(), String> {
     let mut parts = parts()?;
     let row = parts.table.len();
     parts
@@ -195,11 +195,11 @@ fn stoe_verb_a_way_out_after_no_command_is_refused() -> Result<(), String> {
     Ok(())
 }
 
-/// **`STOE-verb`** / **`STOE-construct`.** Every fault is reported, in order:
+/// **`STOL-verb`** / **`STOL-construct`.** Every fault is reported, in order:
 /// the table's own, then each state given two commands in the order first
 /// named, then each way out after no command in row order.
 #[test]
-fn stoe_construct_command_faults_follow_the_table_faults() -> Result<(), String> {
+fn stol_construct_command_faults_follow_the_table_faults() -> Result<(), String> {
     let mut parts = parts()?;
     let failed = parts.table.len();
     parts.table.push(after(Exited::Failed, "queued", "landing"));
@@ -242,7 +242,7 @@ fn stoe_construct_command_faults_follow_the_table_faults() -> Result<(), String>
 
 /// [`checks`], built, with `./check` run in `checking`: when it passes the
 /// record goes to `landing`, and when it fails back to `queued`.
-fn commanded() -> Result<Stoe<Value>, String> {
+fn commanded() -> Result<Stol<Value>, String> {
     let mut parts = parts()?;
     parts
         .commands
@@ -253,20 +253,20 @@ fn commanded() -> Result<Stoe<Value>, String> {
     parts
         .table
         .push(after(Exited::Failed, "checking", "queued"));
-    Stoe::new(parts).map_err(|errors| format!("{errors:?}"))
+    Stol::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 
-/// **`STOE-verb`** / **`STOE-effects`.** A record that moves into a state
+/// **`STOL-verb`** / **`STOL-effects`.** A record that moves into a state
 /// with a command starts it: the step says which command, with its verb and
 /// line, and hands the record as it stands there. Nothing is run. A
 /// record's step has no store, so the command has no number yet: it is 0,
-/// and the record holds none (`STOE-exit`).
+/// and the record holds none (`STOL-exit`).
 #[test]
-fn stoe_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(), String> {
-    let stoe = commanded()?;
+fn stol_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(), String> {
+    let stol = commanded()?;
     let queued = Held::new("w1", "queued", json!({ "sha": "abc" }), 5);
 
-    let step = step_record(&stoe.defined(), queued, 10).map_err(|error| error.to_string())?;
+    let step = step_record(&stol.defined(), queued, 10).map_err(|error| error.to_string())?;
 
     assert!(step.moved);
     assert_eq!(
@@ -284,17 +284,17 @@ fn stoe_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<()
     Ok(())
 }
 
-/// **`STOE-verb`.** A command is handed the record without the state it is
+/// **`STOL-verb`.** A command is handed the record without the state it is
 /// in: the state is beside it, in [`Started::state`]. A `state` field its
 /// sender wrote is its own, and is handed as it was sent (decision 0025,
 /// point 8).
 #[test]
 fn decision_0025_a_command_is_handed_the_record_without_its_state() -> Result<(), String> {
-    let stoe = commanded()?;
+    let stol = commanded()?;
     let sent = json!({ "state": "mine", "sha": "abc" });
     let queued = Held::new("w1", "queued", sent.clone(), 5);
 
-    let step = step_record(&stoe.defined(), queued, 10).map_err(|error| error.to_string())?;
+    let step = step_record(&stol.defined(), queued, 10).map_err(|error| error.to_string())?;
 
     let started = step.started.ok_or("no command started")?;
     assert_eq!(started.state, "checking");
@@ -302,18 +302,18 @@ fn decision_0025_a_command_is_handed_the_record_without_its_state() -> Result<()
     Ok(())
 }
 
-/// **`STOE-verb`.** A record that moves into a state with no command starts
+/// **`STOL-verb`.** A record that moves into a state with no command starts
 /// nothing, and a record that does not move, in a state with a command,
 /// starts nothing again.
 #[test]
-fn stoe_verb_a_record_moved_into_a_state_with_no_command_starts_nothing() -> Result<(), String> {
-    let plain: Stoe<Value> = Stoe::new(parts()?).map_err(|errors| format!("{errors:?}"))?;
-    let stoe = commanded()?;
+fn stol_verb_a_record_moved_into_a_state_with_no_command_starts_nothing() -> Result<(), String> {
+    let plain: Stol<Value> = Stol::new(parts()?).map_err(|errors| format!("{errors:?}"))?;
+    let stol = commanded()?;
     let queued = Held::new("w1", "queued", json!({}), 5);
     let checking = Held::new("w2", "checking", json!({}), 5);
 
     let moved = step_record(&plain.defined(), queued, 10).map_err(|e| e.to_string())?;
-    let waits = step_record(&stoe.defined(), checking, 10).map_err(|e| e.to_string())?;
+    let waits = step_record(&stol.defined(), checking, 10).map_err(|e| e.to_string())?;
 
     assert!(moved.moved);
     assert_eq!(moved.started, None);
@@ -332,12 +332,12 @@ impl Serialize for Unprintable {
     }
 }
 
-/// **`STOE-verb`.** A record that enters a state with a command, and cannot
+/// **`STOL-verb`.** A record that enters a state with a command, and cannot
 /// be written as JSON to be handed to it, is an error naming the record:
 /// nothing of the step is returned.
 #[test]
-fn stoe_verb_a_record_that_cannot_be_handed_to_its_command_is_an_error() -> Result<(), String> {
-    let mut parts: StoeParts<Unprintable> = checks()
+fn stol_verb_a_record_that_cannot_be_handed_to_its_command_is_an_error() -> Result<(), String> {
+    let mut parts: StolParts<Unprintable> = checks()
         .parts("checks")
         .map_err(|errors| format!("{errors:?}"))?;
     parts
@@ -353,14 +353,14 @@ fn stoe_verb_a_record_that_cannot_be_handed_to_its_command_is_an_error() -> Resu
     Ok(())
 }
 
-/// An engine for `stoe`, its records in memory.
-fn engine(stoe: Stoe<Value>) -> Engine<Value, MemoryStore<Value>> {
-    Engine::new(stoe, MemoryStore::new())
+/// An engine for `stol`, its records in memory.
+fn engine(stol: Stol<Value>) -> Engine<Value, MemoryStore<Value>> {
+    Engine::new(stol, MemoryStore::new())
 }
 
 /// `parts`, built: a posted change is placed at the start, `queued`.
-fn built(parts: StoeParts<Value>) -> Result<Stoe<Value>, String> {
-    Stoe::new(parts).map_err(|errors| format!("{errors:?}"))
+fn built(parts: StolParts<Value>) -> Result<Stol<Value>, String> {
+    Stol::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 
 /// A change posted, with one field of its own. The store hands out the ID
@@ -369,12 +369,12 @@ fn change() -> Arrival {
     Arrival::handed(json!({ "sha": "abc" }))
 }
 
-/// **`STOE-verb`** / **`STOE-effects`** / **`STOE-exit`.** `step` returns
+/// **`STOL-verb`** / **`STOL-effects`** / **`STOL-exit`.** `step` returns
 /// the command a record started by moving into a state with one, for the
 /// host to start, with a number the store handed out and the record keeps.
 /// It is not a record: nothing of it is kept but its number.
 #[test]
-fn stoe_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
+fn stol_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
     let mut parts = parts()?;
     parts
         .commands
@@ -402,10 +402,10 @@ fn stoe_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
     Ok(())
 }
 
-/// **`STOE-verb`.** A record that moves into a state with no command starts
+/// **`STOL-verb`.** A record that moves into a state with no command starts
 /// nothing.
 #[test]
-fn stoe_verb_step_starts_nothing_for_a_state_with_no_command() -> Result<(), String> {
+fn stol_verb_step_starts_nothing_for_a_state_with_no_command() -> Result<(), String> {
     let mut engine = engine(built(parts()?)?);
 
     let stepped = engine
@@ -416,14 +416,14 @@ fn stoe_verb_step_starts_nothing_for_a_state_with_no_command() -> Result<(), Str
     Ok(())
 }
 
-/// **`STOE-verb`** / **`STOE-effects`.** Being placed is entering: a record
+/// **`STOL-verb`** / **`STOL-effects`.** Being placed is entering: a record
 /// placed in an entry state with a command starts it, and when that command
 /// passes and the record moves into another state with a command, starts
 /// that too. `queued` leaves only by its command, as a state with a command
-/// does (`STOE-exit`); its `query` passed and printed one JSON object, as a
-/// `query` that passed does (`STOE-query`).
+/// does (`STOL-exit`); its `query` passed and printed one JSON object, as a
+/// `query` that passed does (`STOL-query`).
 #[test]
-fn stoe_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Result<(), String> {
+fn stol_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Result<(), String> {
     let mut parts = parts()?;
     for row in &mut parts.table {
         row.exited = Some(Exited::Completed);
@@ -466,10 +466,10 @@ fn stoe_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Res
     Ok(())
 }
 
-/// **`STOE-verb`.** A record the timer moves into a state with a command
+/// **`STOL-verb`.** A record the timer moves into a state with a command
 /// starts it, as a record moved by its arrival does.
 #[test]
-fn stoe_verb_a_record_the_timer_moves_starts_its_command() -> Result<(), String> {
+fn stol_verb_a_record_the_timer_moves_starts_its_command() -> Result<(), String> {
     let mut parts = parts()?;
     parts
         .commands
@@ -519,7 +519,7 @@ fn ended(number: u64, exited: Exited) -> Ended {
         number,
         exited,
         printed: Vec::new(),
-        ending: stoe_engine::step::Ending::default(),
+        ending: stol_engine::step::Ending::default(),
     }
 }
 
@@ -535,12 +535,12 @@ fn at(state: &str, record: Value, since: u64) -> Option<(String, Value, u64)> {
     Some((state.to_string(), record, since))
 }
 
-/// **`STOE-exit`** / **`STOE-verb`.** A `run` command that passed takes the
+/// **`STOL-exit`** / **`STOL-verb`.** A `run` command that passed takes the
 /// record by the way out written for a pass, and one that failed by the way
 /// out written for a failure. With `run` the record's fields are as they
 /// were.
 #[test]
-fn stoe_exit_a_run_command_moves_its_record_by_how_it_ended() -> Result<(), String> {
+fn stol_exit_a_run_command_moves_its_record_by_how_it_ended() -> Result<(), String> {
     let mut passed = checking()?;
     let mut failed = checking()?;
 
@@ -559,12 +559,12 @@ fn stoe_exit_a_run_command_moves_its_record_by_how_it_ended() -> Result<(), Stri
     Ok(())
 }
 
-/// **`STOE-exit`.** An ending counts only for the stay that started the
+/// **`STOL-exit`.** An ending counts only for the stay that started the
 /// command: once the record has left by its way out `after` the ending and
 /// come back, it holds a new number, the ending of the first command is
 /// shown to nothing, and the record waits for its new one.
 #[test]
-fn stoe_exit_an_exit_for_an_earlier_stay_changes_nothing() -> Result<(), String> {
+fn stol_exit_an_exit_for_an_earlier_stay_changes_nothing() -> Result<(), String> {
     let mut engine = checking()?;
     engine
         .step(&[], &[ended(1, Exited::Failed)], 20)
@@ -586,10 +586,10 @@ fn stoe_exit_an_exit_for_an_earlier_stay_changes_nothing() -> Result<(), String>
     Ok(())
 }
 
-/// **`STOE-exit`.** An ending whose number no held record has is shown to
+/// **`STOL-exit`.** An ending whose number no held record has is shown to
 /// nothing and changes nothing.
 #[test]
-fn stoe_exit_an_exit_for_a_record_not_held_changes_nothing() -> Result<(), String> {
+fn stol_exit_an_exit_for_a_record_not_held_changes_nothing() -> Result<(), String> {
     let mut engine = checking()?;
 
     let stepped = engine
@@ -605,10 +605,10 @@ fn stoe_exit_an_exit_for_a_record_not_held_changes_nothing() -> Result<(), Strin
     Ok(())
 }
 
-/// **`STOE-exit`.** The same exit told twice moves the record once: after
+/// **`STOL-exit`.** The same exit told twice moves the record once: after
 /// the first it has left the stay the command was for.
 #[test]
-fn stoe_exit_the_same_exit_twice_moves_the_record_once() -> Result<(), String> {
+fn stol_exit_the_same_exit_twice_moves_the_record_once() -> Result<(), String> {
     let mut engine = checking()?;
     let passed = ended(1, Exited::Completed);
 
@@ -635,12 +635,12 @@ fn gone_from_checking() -> Gone {
     }
 }
 
-/// **`STOE-gone`.** Only the record with nowhere to go is let go: the
+/// **`STOL-gone`.** Only the record with nowhere to go is let go: the
 /// record beside it is held as it was, and its command's ending still moves
 /// it. The ending of the gone record's command, told again, is shown to
 /// nothing.
 #[test]
-fn stoe_gone_only_the_record_with_nowhere_to_go_is_gone() -> Result<(), String> {
+fn stol_gone_only_the_record_with_nowhere_to_go_is_gone() -> Result<(), String> {
     let rows = vec![after(Exited::Completed, "checking", "landing")];
     let mut engine = engine(built(checked_by(rows)?)?);
     engine
@@ -666,11 +666,11 @@ fn stoe_gone_only_the_record_with_nowhere_to_go_is_gone() -> Result<(), String> 
     Ok(())
 }
 
-/// **`STOE-exit`.** Two records entering states with commands in one step
+/// **`STOL-exit`.** Two records entering states with commands in one step
 /// get two numbers, each kept by its own record; the ending of one moves
 /// that record and no other.
 #[test]
-fn stoe_exit_two_records_starting_commands_in_one_step_get_two_numbers() -> Result<(), String> {
+fn stol_exit_two_records_starting_commands_in_one_step_get_two_numbers() -> Result<(), String> {
     let mut parts = parts()?;
     parts
         .commands
@@ -701,12 +701,12 @@ fn stoe_exit_two_records_starting_commands_in_one_step_get_two_numbers() -> Resu
     Ok(())
 }
 
-/// **`STOE-exit`.** A record that leaves its state and comes back within
+/// **`STOL-exit`.** A record that leaves its state and comes back within
 /// the same millisecond holds a new number: the ending meant for its first
 /// stay is shown to nothing, though the record is in the same state, entered
 /// at the same time, and the ending of the new command moves it.
 #[test]
-fn stoe_exit_a_record_back_in_the_same_millisecond_has_a_new_number() -> Result<(), String> {
+fn stol_exit_a_record_back_in_the_same_millisecond_has_a_new_number() -> Result<(), String> {
     let mut engine = checking()?;
     engine
         .step(&[], &[ended(1, Exited::Failed)], 10)
@@ -746,7 +746,7 @@ fn when_green(row: Transition<Value>) -> Transition<Value> {
 }
 
 /// [`parts`], with `./check` run in `checking` and `rows` after it.
-fn checked_by(rows: Vec<Transition<Value>>) -> Result<StoeParts<Value>, String> {
+fn checked_by(rows: Vec<Transition<Value>>) -> Result<StolParts<Value>, String> {
     let mut parts = parts()?;
     parts
         .commands
@@ -755,13 +755,13 @@ fn checked_by(rows: Vec<Transition<Value>>) -> Result<StoeParts<Value>, String> 
     Ok(parts)
 }
 
-/// **`STOE-exit`** / **`STOE-construct`.** A condition may stand beside
+/// **`STOL-exit`** / **`STOL-construct`.** A condition may stand beside
 /// `completed` or `failed`: a guarded completed way out, then an unguarded one,
 /// builds, as does the same for failed. A passed and a failed way out to the
 /// same state, neither guarded, build too: they are after different
 /// endings, and neither hides the other.
 #[test]
-fn stoe_exit_a_guarded_way_out_after_a_command_then_an_unguarded_one_builds() -> Result<(), String>
+fn stol_exit_a_guarded_way_out_after_a_command_then_an_unguarded_one_builds() -> Result<(), String>
 {
     let parts = checked_by(vec![
         when_green(after(Exited::Completed, "checking", "landing")),
@@ -779,12 +779,12 @@ fn stoe_exit_a_guarded_way_out_after_a_command_then_an_unguarded_one_builds() ->
     Ok(())
 }
 
-/// **`STOE-exit`** / **`STOE-construct`.** A completed way out written after a
+/// **`STOL-exit`** / **`STOL-construct`.** A completed way out written after a
 /// passed one with no condition can never be taken, and is refused, and the
 /// same for failed; the refusal names the state, the ending and the way out.
 /// A guarded way out after the unguarded one is as dead as an unguarded one.
 #[test]
-fn stoe_exit_a_way_out_after_an_unguarded_one_of_the_same_ending_is_refused() -> Result<(), String>
+fn stol_exit_a_way_out_after_an_unguarded_one_of_the_same_ending_is_refused() -> Result<(), String>
 {
     let base = parts()?.table.len();
     let parts = checked_by(vec![
@@ -830,12 +830,12 @@ fn stoe_exit_a_way_out_after_an_unguarded_one_of_the_same_ending_is_refused() ->
     Ok(())
 }
 
-/// **`STOE-exit`** / **`STOE-construct`.** A way out of a state with a
+/// **`STOL-exit`** / **`STOL-construct`.** A way out of a state with a
 /// command that is not after it is refused, guarded or not: it could take
 /// the record away before the command ends. The refusal names the state and
 /// the way out.
 #[test]
-fn stoe_exit_a_way_out_beside_a_command_is_refused() -> Result<(), String> {
+fn stol_exit_a_way_out_beside_a_command_is_refused() -> Result<(), String> {
     let base = parts()?.table.len();
     let parts = checked_by(vec![
         after(Exited::Completed, "checking", "landing"),
@@ -878,13 +878,13 @@ fn stoe_exit_a_way_out_beside_a_command_is_refused() -> Result<(), String> {
     Ok(())
 }
 
-/// **`STOE-exit`** / **`STOE-timeout`** / **`STOE-construct`.** `after` may
+/// **`STOL-exit`** / **`STOL-timeout`** / **`STOL-construct`.** `after` may
 /// stand beside a command: a state with a command and a timeout builds,
 /// whether its timeout is written as a weave writes one, a guarded way
 /// out with no ending, or is in the parts' timeouts alone. A timeout's way
 /// out is one way out: a second guarded one beside it is refused.
 #[test]
-fn stoe_exit_a_state_with_a_command_and_a_timeout_builds() -> Result<(), String> {
+fn stol_exit_a_state_with_a_command_and_a_timeout_builds() -> Result<(), String> {
     let timeout = Timeout {
         state: "checking".to_string(),
         after: 60_000,
@@ -942,7 +942,7 @@ fn printing(number: u64, exited: Exited, printed: &str) -> Ended {
     }
 }
 
-/// **`STOE-take`** / **`STOE-exit`.** A `take` that passed replaces the
+/// **`STOL-take`** / **`STOL-exit`.** A `take` that passed replaces the
 /// record with what it printed: the state it printed is not read, and the
 /// record is in the state it was in, which is kept beside it: a command
 /// cannot move a record by rewriting it (decision 0025, point 8). The
@@ -950,7 +950,7 @@ fn printing(number: u64, exited: Exited, printed: &str) -> Ended {
 /// tried with the new record, so a completed way out whose condition reads a
 /// printed field opens.
 #[test]
-fn stoe_take_a_take_that_completed_replaces_its_record() -> Result<(), String> {
+fn stol_take_a_take_that_completed_replaces_its_record() -> Result<(), String> {
     let mut engine = taking()?;
     let printed = r#"{ "state": "queued", "sha": "def", "green": true }"#;
 
@@ -970,10 +970,10 @@ fn stoe_take_a_take_that_completed_replaces_its_record() -> Result<(), String> {
     Ok(())
 }
 
-/// **`STOE-take`** / **`STOE-exit`.** A `take` that failed leaves the record
+/// **`STOL-take`** / **`STOL-exit`.** A `take` that failed leaves the record
 /// as it was, whatever it printed, and the failed way out is taken.
 #[test]
-fn stoe_take_a_take_that_failed_leaves_its_record_as_it_was() -> Result<(), String> {
+fn stol_take_a_take_that_failed_leaves_its_record_as_it_was() -> Result<(), String> {
     let mut engine = taking()?;
     let printed = r#"{ "sha": "def", "green": true }"#;
 
@@ -985,12 +985,12 @@ fn stoe_take_a_take_that_failed_leaves_its_record_as_it_was() -> Result<(), Stri
     Ok(())
 }
 
-/// **`STOE-take`** / **`STOE-exit`.** A `take` that passed and printed
+/// **`STOL-take`** / **`STOL-exit`.** A `take` that passed and printed
 /// nothing that reads as one JSON object did not do what `take` says: it
 /// counts as failed, the failed way out is taken, and the record is as it
 /// was. Nothing, text, a list, and two objects are each not one.
 #[test]
-fn stoe_take_a_take_that_completed_printing_no_record_counts_as_failed() -> Result<(), String> {
+fn stol_take_a_take_that_completed_printing_no_record_counts_as_failed() -> Result<(), String> {
     for printed in ["", "landed", "[1, 2]", r#"{ "sha": "x" } { "sha": "y" }"#] {
         let mut engine = taking()?;
 
@@ -1050,13 +1050,13 @@ fn querying() -> Result<Engine<Value, MemoryStore<Value>>, String> {
     Ok(engine)
 }
 
-/// **`STOE-query`** / **`STOE-exit`.** A completed way out whose condition
+/// **`STOL-query`** / **`STOL-exit`.** A completed way out whose condition
 /// reads a field that came back opens when the field holds, and not
 /// otherwise: with none open the record goes to `landing`, and with two
 /// open the next completed way out is taken, round to `checking` again.
 /// Either way the record is untouched by what came back.
 #[test]
-fn stoe_query_a_way_out_reading_what_came_back_opens_when_it_holds() -> Result<(), String> {
+fn stol_query_a_way_out_reading_what_came_back_opens_when_it_holds() -> Result<(), String> {
     let mut none_open = querying()?;
     let mut two_open = querying()?;
 
@@ -1086,13 +1086,13 @@ fn stoe_query_a_way_out_reading_what_came_back_opens_when_it_holds() -> Result<(
     Ok(())
 }
 
-/// **`STOE-query`** / **`STOE-exit`.** A `query` that passed and printed
+/// **`STOL-query`** / **`STOL-exit`.** A `query` that passed and printed
 /// nothing that reads as one JSON object counts as failed: the failed way
 /// out is taken. Nothing, text, a list, and two objects are each not one.
 /// Of a `query` that failed nothing printed is read, so the failed way out
 /// is taken though what it printed has none open.
 #[test]
-fn stoe_query_exit_0_with_nothing_readable_takes_the_failed_way_out() -> Result<(), String> {
+fn stol_query_exit_0_with_nothing_readable_takes_the_failed_way_out() -> Result<(), String> {
     let failed = [
         (Exited::Completed, ""),
         (Exited::Completed, "0"),

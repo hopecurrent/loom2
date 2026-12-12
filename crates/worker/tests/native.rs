@@ -1,8 +1,8 @@
 //! The Worker's host beside the native one: the same requests, the same
 //! results.
 //!
-//! **`STOE-host`.** A stoe is the same stoe whatever hosts it. The native
-//! host here is `stoe-server`, serving a weave's JSON document over
+//! **`STOL-host`.** A stol is the same stol whatever hosts it. The native
+//! host here is `stol-server`, serving a weave's JSON document over
 //! real HTTP; the Worker's host is handed the same document and the same
 //! requests.
 
@@ -12,20 +12,20 @@ use std::error::Error;
 use std::time::Duration;
 
 use serde_json::Value;
-use stoe_server::stoe::{HostConfig, RunningStoe};
-use stoe_server::threading;
-use stoe_worker::host::{Config, Host};
-use stoe_worker::http::{Request, Response};
+use stol_server::stol::{HostConfig, RunningStol};
+use stol_server::threading;
+use stol_worker::host::{Config, Host};
+use stol_worker::http::{Request, Response};
 
 use support::{Sqlite, dev};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The native host serving the dev stoe the Worker is handed ([`dev`]) on
+/// The native host serving the dev stol the Worker is handed ([`dev`]) on
 /// a free local port, from a file `dev.json` in a folder of its own, so the
-/// stoe is called `dev`.
-async fn native() -> std::io::Result<RunningStoe> {
-    let folder = std::env::temp_dir().join(format!("stoe-native-{}", std::process::id()));
+/// stol is called `dev`.
+async fn native() -> std::io::Result<RunningStol> {
+    let folder = std::env::temp_dir().join(format!("stol-native-{}", std::process::id()));
     std::fs::create_dir_all(&folder)?;
     let path = folder.join("dev.json");
     std::fs::write(&path, dev())?;
@@ -124,11 +124,11 @@ fn read(body: &str) -> Body {
 
 async fn ask_native(
     client: &reqwest::Client,
-    stoe: &RunningStoe,
+    stol: &RunningStol,
     asked: &Asked,
 ) -> Result<Finished, reqwest::Error> {
     let method = reqwest::Method::from_bytes(asked.method.as_bytes()).unwrap_or_default();
-    let mut request = client.request(method, format!("{}{}", stoe.base_url(), asked.target));
+    let mut request = client.request(method, format!("{}{}", stol.base_url(), asked.target));
     if let Some(content_type) = asked.content_type {
         request = request.header(reqwest::header::CONTENT_TYPE, content_type);
     }
@@ -157,7 +157,7 @@ fn ask_worker(host: &mut Host<Sqlite>, asked: &Asked) -> (Response, Option<u64>)
     host.fetch(&request, now())
 }
 
-const WORK_ITEM: &str = r#"{"id":"w1","repository":"stoelzl","red_tests":["a"]}"#;
+const WORK_ITEM: &str = r#"{"id":"w1","repository":"stol","red_tests":["a"]}"#;
 
 /// The body that was an envelope, before a post's body was the record: a
 /// record like any other now (decision 0025, the standing rule).
@@ -166,9 +166,9 @@ const ENVELOPE: &str = r#"{"id":"w2","type":"work-item","schemaVersion":1,"produ
 
 /// The requests: each route, asked rightly and wrongly.
 const ASKED: [Asked; 39] = [
-    get("/.well-known/stoe.json"),
+    get("/.well-known/stol.json"),
     get("/records/work-item"),
-    // The same key twice is one record (`STOE-arrival`); no key is always
+    // The same key twice is one record (`STOL-arrival`); no key is always
     // new.
     keyed("\"w1\"", WORK_ITEM),
     keyed("\"w1\"", WORK_ITEM),
@@ -202,20 +202,20 @@ const ASKED: [Asked; 39] = [
         key: None,
         body: WORK_ITEM,
     },
-    // A poll, which no stoe serves: nothing produced is kept or served.
+    // A poll, which no stol serves: nothing produced is kept or served.
     get("/records/work-item"),
     get("/records/work-item?since=999"),
     get("/records/work-item?since=1000"),
     get("/records/lease"),
     get("/records/weather"),
     get("/records/work-item?since=soon"),
-    // What the stoe holds: all of it, and never by type.
+    // What the stol holds: all of it, and never by type.
     get("/held"),
     get("/held?since=5000"),
     get("/held/work-item"),
     get("/held/weather"),
     get("/held/work%2Ditem"),
-    // What no stoe serves, `/notify` among it.
+    // What no stol serves, `/notify` among it.
     Asked {
         method: "POST",
         target: "/notify",
@@ -245,15 +245,15 @@ const ASKED: [Asked; 39] = [
     },
 ];
 
-/// **`STOE-http-manifest`**, **`STOE-http-submit`**, **`STOE-http-poll`.**
+/// **`STOL-http-manifest`**, **`STOL-http-submit`**, **`STOL-http-poll`.**
 /// Every request gets from the Worker's host the status, the kind of body
 /// and the body the native host gives it.
 #[tokio::test]
-async fn stoe_host_worker_replies_as_the_native_host_does() -> TestResult {
+async fn stol_host_worker_replies_as_the_native_host_does() -> TestResult {
     let native = native().await?;
     let client = reqwest::Client::new();
     let mut config = Config::read(&dev(), native.base_url());
-    // Both hosts serve the stoe `dev`: the native one names it after its
+    // Both hosts serve the stol `dev`: the native one names it after its
     // weave's file, and the Worker is told the name.
     config.name = "dev".to_string();
     let mut worker = Host::start(&config, Sqlite::new()?)?;

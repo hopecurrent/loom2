@@ -1,8 +1,8 @@
-//! `stoe lsp`, driven through its own stdio as an editor drives it
+//! `stol lsp`, driven through its own stdio as an editor drives it
 //! (decision 0026, point 7; plan item 24.8).
 //!
 //! On open and on each change of a document it publishes every fault
-//! `stoe check` finds as a diagnostic: the range from the fault's line and
+//! `stol check` finds as a diagnostic: the range from the fault's line and
 //! column, the `code`, the message, severity error. A document with no
 //! fault gets an empty list, so old faults clear.
 
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The document every test opens.
-const URI: &str = "file:///weaves/two.stoe.json";
+const URI: &str = "file:///weaves/two.stol.json";
 
 /// A state `a` whose second way out can never be taken: one fault, the
 /// entry `{ "go": "c" }` at byte column 59 of the one line.
@@ -25,7 +25,7 @@ const DEAD: &str = r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move"
 const CLEAN: &str =
     r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "go": "b" }] }, "b": {} } }"#;
 
-/// `stoe lsp` as a child, spoken to over its stdin and stdout.
+/// `stol lsp` as a child, spoken to over its stdin and stdout.
 struct Server {
     child: Child,
     input: ChildStdin,
@@ -33,9 +33,9 @@ struct Server {
 }
 
 impl Server {
-    /// Start `stoe lsp` and initialize it.
+    /// Start `stol lsp` and initialize it.
     fn start() -> Result<Self, Box<dyn Error>> {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_stoe"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_stol"))
             .arg("lsp")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -155,7 +155,7 @@ fn lsp_0026_an_opened_weave_with_a_fault_gets_it_as_a_diagnostic() -> TestResult
                 },
                 "severity": 1,
                 "code": "dead-way-out",
-                "source": "stoe",
+                "source": "stol",
                 "message": "state \"a\": the way out to \"c\" can never be taken, it is written after a way out with no condition"
             }]
         })
@@ -184,7 +184,7 @@ fn lsp_0026_a_change_to_no_fault_clears_the_faults() -> TestResult {
 }
 
 /// Decision 0026, point 7; item 24.8: a weave that does not parse is a
-/// fault too, placed where `stoe check` places it.
+/// fault too, placed where `stol check` places it.
 #[test]
 fn lsp_0026_a_weave_that_does_not_parse_is_a_diagnostic() -> TestResult {
     let mut server = Server::start()?;
@@ -290,7 +290,7 @@ fn lsp_0026_an_editor_gone_before_shutdown_exits_1() -> TestResult {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
-        "stoe lsp: the editor went away before shutdown\n"
+        "stol lsp: the editor went away before shutdown\n"
     );
     Ok(())
 }
@@ -299,14 +299,14 @@ fn lsp_0026_an_editor_gone_before_shutdown_exits_1() -> TestResult {
 /// `initialize` is a broken protocol: the server says so and exits 1.
 #[test]
 fn lsp_0026_an_editor_gone_before_initialize_exits_1() -> TestResult {
-    let output = Command::new(env!("CARGO_BIN_EXE_stoe"))
+    let output = Command::new(env!("CARGO_BIN_EXE_stol"))
         .arg("lsp")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()?;
     assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).starts_with("stoe lsp: "));
+    assert!(String::from_utf8_lossy(&output.stderr).starts_with("stol lsp: "));
     Ok(())
 }
 

@@ -1,7 +1,7 @@
-//! `scripts/setup`, which sets up a machine to build, check and run stoe.
+//! `scripts/setup`, which sets up a machine to build, check and run stol.
 //!
 //! The spec has no requirement id for it: these tests cite plan item 23.20
-//! ("everything stoe needs is installed by a script and by its containers,
+//! ("everything stol needs is installed by a script and by its containers,
 //! never by hand"). They run `scripts/setup --check`, which installs
 //! nothing, so they run anywhere bash does, CI included, whatever is
 //! installed there.

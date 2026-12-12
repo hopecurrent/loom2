@@ -4,9 +4,9 @@
     {
       "id": "c1",
       "instruction": "split never makes more than five parts",
-      "weave": "refine/refine.stoe.json",
+      "weave": "refine/refine.stol.json",
       "may_change": [
-        "refine/refine.stoe.json",
+        "refine/refine.stol.json",
         "refine/prompts/"
       ],
       "set": "refine/test/set"
@@ -29,7 +29,7 @@
           "set": {
             "faulty": true,
             "faults": [
-              "refine/refine.stoe.json:9:9: the state `sorted` is not written under `state`"
+              "refine/refine.stol.json:9:9: the state `sorted` is not written under `state`"
             ],
             "round": 1
           }

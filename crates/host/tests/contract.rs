@@ -1,7 +1,7 @@
 //! The contract every place passes, run against the host alone (decision
 //! 0035, point 5).
 //!
-//! **`STOE-host`.** The place here is the test: it hands the host each
+//! **`STOL-host`.** The place here is the test: it hands the host each
 //! request with the time of a clock that moves only when a case lets time
 //! pass, wakes it when that time comes, and says how each command ended as
 //! a process would say it, once: an ending the store could not keep the
@@ -16,13 +16,13 @@ mod contract;
 use std::error::Error;
 
 use serde_json::{Value, json};
-use stoe_engine::define::{Weave, read_duration};
-use stoe_engine::{Line, Started};
-use stoe_host::event::LOG_KEEP;
-use stoe_host::host::{End, Host, Ran, Told, placed, reasons};
-use stoe_host::request::Request;
-use stoe_host::serve::{WeaveId, command_not_started, command_out_of_time};
-use stoe_host::threading::{Adapter, Token};
+use stol_engine::define::{Weave, read_duration};
+use stol_engine::{Line, Started};
+use stol_host::event::LOG_KEEP;
+use stol_host::host::{End, Host, Ran, Told, placed, reasons};
+use stol_host::request::Request;
+use stol_host::serve::{WeaveId, command_not_started, command_out_of_time};
+use stol_host::threading::{Adapter, Token};
 
 use contract::{Asked, Breaker, Case, Clock, Due, Ends, Flaky, Place, Sent};
 
@@ -54,7 +54,7 @@ impl Alone {
         let parts = Weave::from_json(contract::WEAVE)?
             .parts::<Value, ()>(contract::NAME)
             .map_err(reasons)?;
-        let stoe = placed(parts, contract::ENDPOINT)?;
+        let stol = placed(parts, contract::ENDPOINT)?;
         let adapter: Adapter = serde_json::from_value(json!({
             "url": format!("{}/events", contract::ENDPOINT)
         }))?;
@@ -66,7 +66,7 @@ impl Alone {
         };
         let breaker = Breaker::default();
         Ok(Self {
-            host: Host::new(stoe, Flaky::new(breaker.clone()), told),
+            host: Host::new(stol, Flaky::new(breaker.clone()), told),
             breaker,
             clock: Clock::default(),
             running: Vec::new(),
@@ -229,19 +229,19 @@ macro_rules! cases {
 }
 
 cases![
-    stoe_arrival_a_post_is_held,
-    stoe_side_channel_a_post_refused,
-    stoe_arrival_the_same_key_posted_twice,
+    stol_arrival_a_post_is_held,
+    stol_side_channel_a_post_refused,
+    stol_arrival_the_same_key_posted_twice,
     decision_0025_a_post_with_no_token,
-    stoe_http_each_refusal_route_gives,
-    stoe_http_submit_a_post_past_two_mebibytes,
-    stoe_exit_a_command_that_completes,
-    stoe_exit_a_command_that_fails,
-    stoe_exit_a_command_past_its_limit,
-    stoe_exit_a_command_that_never_starts,
-    stoe_gone_a_record_with_nowhere_to_go,
-    stoe_timeout_a_wait_that_ends,
-    stoe_timeout_a_wake_the_store_could_not_keep,
+    stol_http_each_refusal_route_gives,
+    stol_http_submit_a_post_past_two_mebibytes,
+    stol_exit_a_command_that_completes,
+    stol_exit_a_command_that_fails,
+    stol_exit_a_command_past_its_limit,
+    stol_exit_a_command_that_never_starts,
+    stol_gone_a_record_with_nowhere_to_go,
+    stol_timeout_a_wait_that_ends,
+    stol_timeout_a_wake_the_store_could_not_keep,
     decision_0035_an_ending_the_store_could_not_keep,
     decision_0035_a_never_started_ending_the_store_could_not_keep,
     decision_0035_a_refused_post_the_store_could_not_keep,

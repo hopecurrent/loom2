@@ -1,12 +1,12 @@
 //! What a request asks, and how one is refused, read once for every host.
 //!
-//! **`STOE-http-manifest`**, **`STOE-http-held`**, **`STOE-http-submit`.**
+//! **`STOL-http-manifest`**, **`STOL-http-held`**, **`STOL-http-submit`.**
 //! Decision 0035, point 4: the path, the method, the content type and the
 //! status of each refusal are decided here, for the laptop and the Worker
 //! alike. One test below for each status [`route`] gives.
 
 use serde_json::{Value, json};
-use stoe_host::request::{BODY_LIMIT, Request, Response, Route, route};
+use stol_host::request::{BODY_LIMIT, Request, Response, Route, route};
 
 fn get(target: &str) -> Result<Route, Response> {
     route(&Request::get(target))
@@ -39,12 +39,12 @@ fn submit(record: &Value, state: Option<&str>) -> Result<Route, Response> {
     })
 }
 
-/// **`STOE-http-manifest`** / **`STOE-http-held`** / **decision 0025.**
-/// What a stoe serves is read as what it asks: its manifest, its health,
+/// **`STOL-http-manifest`** / **`STOL-http-held`** / **decision 0025.**
+/// What a stol serves is read as what it asks: its manifest, its health,
 /// what it holds, a record by its ID, and a post.
 #[test]
-fn stoe_http_each_path_a_stoe_serves_is_read() {
-    assert_eq!(get("/.well-known/stoe.json"), Ok(Route::Manifest));
+fn stol_http_each_path_a_stol_serves_is_read() {
+    assert_eq!(get("/.well-known/stol.json"), Ok(Route::Manifest));
     assert_eq!(get("/health"), Ok(Route::Health));
     assert_eq!(get("/held"), Ok(Route::Held));
     assert_eq!(get("/records/7"), Ok(Route::Record { id: "7".into() }));
@@ -52,14 +52,14 @@ fn stoe_http_each_path_a_stoe_serves_is_read() {
     assert_eq!(route(&request), submit(&record, None));
 }
 
-/// **`STOE-no-produce`.** 404: nothing produced is served: a path under
-/// `/records/` deeper than one segment is a path the stoe does not serve,
-/// whatever the method or the query. A path no stoe serves is 404 whatever
+/// **`STOL-no-produce`.** 404: nothing produced is served: a path under
+/// `/records/` deeper than one segment is a path the stol does not serve,
+/// whatever the method or the query. A path no stol serves is 404 whatever
 /// the method, with no body and no `Allow`. **Decision 0025, point 7.**
 /// One segment is a record's ID, percent-decoded: whether a record is held
 /// under it is the host's to say.
 #[test]
-fn stoe_no_produce_a_path_not_served_is_404() {
+fn stol_no_produce_a_path_not_served_is_404() {
     for target in [
         "/records/lease/w1",
         "/records/lease/w1?since=42",
@@ -78,11 +78,11 @@ fn stoe_no_produce_a_path_not_served_is_404() {
     );
 }
 
-/// **`STOE-http-held`.** What a stoe holds is read whole, at `/held`, and
+/// **`STOL-http-held`.** What a stol holds is read whole, at `/held`, and
 /// with no `since`: a query string is not read. `/held/{anything}` is a
-/// path the stoe does not serve: there is no record type to ask by.
+/// path the stol does not serve: there is no record type to ask by.
 #[test]
-fn stoe_http_held_is_every_record_and_not_by_type() {
+fn stol_http_held_is_every_record_and_not_by_type() {
     assert_eq!(get("/held"), Ok(Route::Held));
     assert_eq!(get("/held?since=42"), Ok(Route::Held));
     assert_eq!(status(get("/held/")), Some(404));
@@ -92,10 +92,10 @@ fn stoe_http_held_is_every_record_and_not_by_type() {
 }
 
 #[test]
-fn stoe_http_manifest_and_held_take_head_as_get() {
+fn stol_http_manifest_and_held_take_head_as_get() {
     let head = |path: &str| route(&with_method("HEAD", Request::get(path)));
 
-    assert_eq!(head("/.well-known/stoe.json"), Ok(Route::Manifest));
+    assert_eq!(head("/.well-known/stol.json"), Ok(Route::Manifest));
     assert_eq!(head("/health"), Ok(Route::Health));
     assert_eq!(head("/held"), Ok(Route::Held));
     assert_eq!(head("/records/7"), Ok(Route::Record { id: "7".into() }));
@@ -104,7 +104,7 @@ fn stoe_http_manifest_and_held_take_head_as_get() {
 /// 405: a method a path does not take, with the `Allow` the path does
 /// take, and no body.
 #[test]
-fn stoe_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
+fn stol_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
     let allowed = |method: &str, path: &str| {
         route(&with_method(method, Request::get(path)))
             .err()
@@ -120,7 +120,7 @@ fn stoe_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
     let refused = |allow| Some((405, Some(allow), None, String::new()));
 
     assert_eq!(
-        allowed("POST", "/.well-known/stoe.json"),
+        allowed("POST", "/.well-known/stol.json"),
         refused("GET,HEAD")
     );
     assert_eq!(allowed("GET", "/records"), refused("POST"));
@@ -129,11 +129,11 @@ fn stoe_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
     assert_eq!(allowed("PUT", "/records/lease"), refused("GET,HEAD"));
 }
 
-/// **`STOE-http-submit`.** 415: a post that does not say its body is JSON,
+/// **`STOL-http-submit`.** 415: a post that does not say its body is JSON,
 /// in words. JSON of any kind is read: `application/json` or
 /// `application/<anything>+json`, whatever parameters follow.
 #[test]
-fn stoe_http_submit_a_post_not_json_is_415() {
+fn stol_http_submit_a_post_not_json_is_415() {
     let (request, record) = posted();
     let typed = |content_type: Option<&str>| {
         let mut request = request.clone();
@@ -162,12 +162,12 @@ fn stoe_http_submit_a_post_not_json_is_415() {
     }
 }
 
-/// **`STOE-http-submit`** / finding 129. 413: a post of JSON whose body is
+/// **`STOL-http-submit`** / finding 129. 413: a post of JSON whose body is
 /// past [`BODY_LIMIT`], 2 MiB, before any of it is read as JSON, in the
 /// words every place says it with; one of the limit exactly is read. One
 /// not said to be JSON is 415 whatever its length.
 #[test]
-fn stoe_http_submit_a_post_past_the_limit_is_413() {
+fn stol_http_submit_a_post_past_the_limit_is_413() {
     let at_limit = |extra: usize| {
         let body = format!("\"{}\"", "x".repeat(BODY_LIMIT + extra - 2));
         Request::post("/records", body)
@@ -187,10 +187,10 @@ fn stoe_http_submit_a_post_past_the_limit_is_413() {
     assert_eq!(status(route(&untyped)), Some(415));
 }
 
-/// **`STOE-http-submit`.** 400: a post said to be JSON that does not parse,
+/// **`STOL-http-submit`.** 400: a post said to be JSON that does not parse,
 /// in words, the JSON reader's own after the colon.
 #[test]
-fn stoe_http_submit_json_that_does_not_parse_is_400() {
+fn stol_http_submit_json_that_does_not_parse_is_400() {
     for body in ["{", "", "{\"id\": }"] {
         let refused = route(&Request::post("/records", body)).err();
         let said = refused.as_ref().map(|response| {
@@ -219,7 +219,7 @@ fn stoe_http_submit_json_that_does_not_parse_is_400() {
 /// owner, 2026-12-11: "400 - it's an \"i don't get you\", right?" A
 /// method the path does not take is still 405.
 #[test]
-fn stoe_http_record_id_not_utf8_is_400() {
+fn stol_http_record_id_not_utf8_is_400() {
     assert_eq!(
         get("/records/%E2%82"),
         Err(Response::text(
@@ -242,11 +242,11 @@ fn stoe_http_record_id_not_utf8_is_400() {
     assert_eq!(get("/records/%ZZ"), Ok(Route::Record { id: "%ZZ".into() }));
 }
 
-/// **`STOE-side-channel`** / **`STOE-http-submit`.** The state a post
+/// **`STOL-side-channel`** / **`STOL-http-submit`.** The state a post
 /// names is read from its query string, as a query is read: percent-decoded,
 /// `+` a space, the last of two, and none when it names none.
 #[test]
-fn stoe_side_channel_a_post_names_its_state_in_the_query() {
+fn stol_side_channel_a_post_names_its_state_in_the_query() {
     let (request, record) = posted();
     let sent = |query: Option<&str>| {
         let mut request = request.clone();

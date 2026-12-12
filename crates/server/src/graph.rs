@@ -1,19 +1,19 @@
-//! `stoe graph`: print a weave as Mermaid, DOT or SVG, to be read by a
+//! `stol graph`: print a weave as Mermaid, DOT or SVG, to be read by a
 //! person (item 24.17).
 //!
-//! The drawing is made by [`stoe_tools::graph`], in this process, from the
-//! weave alone; this file reads the weave, says its faults as `stoe check`
+//! The drawing is made by [`stol_tools::graph`], in this process, from the
+//! weave alone; this file reads the weave, says its faults as `stol check`
 //! says them, and lays the DOT out as SVG inside the binary.
 
 use std::io::{Read, Write};
 
 use clap::ValueEnum;
-use stoe_engine::define::Weave;
-use stoe_tools::graph::Drawing;
+use stol_engine::define::Weave;
+use stol_tools::graph::Drawing;
 
 use crate::check::print_said;
 
-/// What `stoe graph` writes the drawing in (decision 0026).
+/// What `stol graph` writes the drawing in (decision 0026).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Format {
     /// Mermaid's stateDiagram-v2.
@@ -24,7 +24,7 @@ pub enum Format {
     Svg,
 }
 
-/// `stoe graph <weave>`: read the weave, from `stdin` when it is `-`, print
+/// `stol graph <weave>`: read the weave, from `stdin` when it is `-`, print
 /// it to `out` in `format`, and return 0, every state and every way out
 /// drawn. A weave with faults, or that is not one, prints each fault to
 /// `err` as [`crate::check::check`] prints it to its `out`,
@@ -48,11 +48,11 @@ pub fn draw(
         Ok(text) => text,
         Err(error) => {
             // Nowhere is left to say that stderr could not be written.
-            let _ = writeln!(err, "stoe: {weave}: {error}");
+            let _ = writeln!(err, "stol: {weave}: {error}");
             return 2;
         }
     };
-    let faults = stoe_tools::check::check(&text);
+    let faults = stol_tools::check::check(&text);
     if !faults.is_empty() {
         print_said(err, weave, &faults, &[]);
         return 1;
@@ -77,8 +77,8 @@ pub fn draw(
 }
 
 /// The DOT `dot` laid out and drawn as SVG by `layout-rs`, inside the
-/// binary: no program outside it and nothing from the network. `stoe
-/// dash` draws each stoe's weave with it too.
+/// binary: no program outside it and nothing from the network. `stol
+/// dash` draws each stol's weave with it too.
 pub fn svg(dot: &str) -> Result<String, String> {
     let parsed = layout::gv::DotParser::new(dot)
         .process()

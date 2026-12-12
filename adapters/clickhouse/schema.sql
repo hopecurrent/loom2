@@ -16,7 +16,7 @@ PRIMARY KEY version
 ORDER BY version
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE default.stoe_events
+CREATE TABLE default.stol_events
 (
     `specversion` LowCardinality(String),
     `id` String,
@@ -31,7 +31,7 @@ ENGINE = MergeTree
 ORDER BY (source, subject, time)
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE default.stoe_users_in_use
+CREATE TABLE default.stol_users_in_use
 (
     `role` LowCardinality(String),
     `user` String,

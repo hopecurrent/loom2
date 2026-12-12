@@ -1,22 +1,22 @@
 //! A weave with faults of two kinds says both (item 25.2, finding 81).
 //!
-//! **`STOE-construct`.** A stoe MUST report every inconsistency. A weave's
+//! **`STOL-construct`.** A stol MUST report every inconsistency. A weave's
 //! own faults (no start, a dead way out, a start it does not have) and the
 //! faults of its table and its commands are said at once, its own first:
 //! not the first kind alone.
 
-use stoe_core::Exited;
-use stoe_engine::construct::{ConstructionError, Stoe};
-use stoe_engine::define::Weave;
+use stol_core::Exited;
+use stol_engine::construct::{ConstructionError, Stol};
+use stol_engine::define::Weave;
 
 /// Every fault `weave` is refused with: by [`Weave::parts`], or
-/// by [`Stoe::new`] when the parts are made. Empty when it is a stoe.
+/// by [`Stol::new`] when the parts are made. Empty when it is a stol.
 fn faults(weave: impl Into<Weave>) -> Vec<ConstructionError> {
-    match weave.into().parts::<(), ()>("test-stoe") {
+    match weave.into().parts::<(), ()>("test-stol") {
         Err(errors) => errors,
         Ok(mut parts) => {
             parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
-            Stoe::new(parts).err().unwrap_or_default()
+            Stol::new(parts).err().unwrap_or_default()
         }
     }
 }
@@ -29,10 +29,10 @@ fn no_command(row: usize, state: &str, to: &str) -> ConstructionError {
     }
 }
 
-/// **`STOE-construct`.** The finding's weave, with no start and a `failed`
+/// **`STOL-construct`.** The finding's weave, with no start and a `failed`
 /// way out of a state with no command, gives both faults, its own first.
 #[test]
-fn stoe_construct_a_weave_with_faults_of_two_kinds_says_both() -> Result<(), serde_json::Error> {
+fn stol_construct_a_weave_with_faults_of_two_kinds_says_both() -> Result<(), serde_json::Error> {
     let weave = Weave::from_json(
         r#"{ "weavecode": 0.1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#,
     )?;
@@ -44,12 +44,12 @@ fn stoe_construct_a_weave_with_faults_of_two_kinds_says_both() -> Result<(), ser
     Ok(())
 }
 
-/// **`STOE-construct`.** A start the stoe does not have, with a way out
+/// **`STOL-construct`.** A start the stol does not have, with a way out
 /// beside a command and a dead `completed` way out: all three are said, the
-/// weave's own first, then the commands' in the order `Stoe::new` says
+/// weave's own first, then the commands' in the order `Stol::new` says
 /// them.
 #[test]
-fn stoe_construct_an_unknown_start_does_not_hide_the_commands_faults() {
+fn stol_construct_an_unknown_start_does_not_hide_the_commands_faults() {
     let weave = Weave::new()
         .start("nowhere")
         .state("a")
@@ -58,7 +58,7 @@ fn stoe_construct_an_unknown_start_does_not_hide_the_commands_faults() {
         .completed("c")
         .state("d")
         .run("./check")
-        .when(stoe_core::Expr::field("green"))
+        .when(stol_core::Expr::field("green"))
         .go("e");
 
     assert_eq!(
@@ -82,11 +82,11 @@ fn stoe_construct_an_unknown_start_does_not_hide_the_commands_faults() {
     );
 }
 
-/// **`STOE-construct`.** A way out said as a dead way out is not said
+/// **`STOL-construct`.** A way out said as a dead way out is not said
 /// again as a dead row: the same state, the same state it goes to, no
 /// condition on either is one fault, said once.
 #[test]
-fn stoe_construct_a_dead_way_out_is_said_once() {
+fn stol_construct_a_dead_way_out_is_said_once() {
     let weave = Weave::new().start("a").state("a").go("b").go("b");
 
     assert_eq!(
@@ -99,10 +99,10 @@ fn stoe_construct_a_dead_way_out_is_said_once() {
     );
 }
 
-/// **`STOE-construct`.** A weave whose faults are all of one kind is
+/// **`STOL-construct`.** A weave whose faults are all of one kind is
 /// refused as before: its own alone, or its table's alone.
 #[test]
-fn stoe_construct_faults_of_one_kind_are_said_as_before() {
+fn stol_construct_faults_of_one_kind_are_said_as_before() {
     let own = Weave::new().state("a").go("b");
     assert_eq!(faults(own), [ConstructionError::NoStart]);
 

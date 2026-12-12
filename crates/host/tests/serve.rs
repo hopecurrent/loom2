@@ -1,7 +1,7 @@
 //! What a sender is told of the step that took its record.
 //!
-//! **`STOE-http-submit`.** A store that could not keep the record is the
-//! stoe's own failure, replied with 500; a record the gate refused is still
+//! **`STOL-http-submit`.** A store that could not keep the record is the
+//! stol's own failure, replied with 500; a record the gate refused is still
 //! the sender's, replied with 422.
 
 use std::error::Error;
@@ -10,13 +10,13 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use stoe_core::Exited;
-use stoe_engine::construct::{Stoe, StoeParts};
-use stoe_engine::define::Weave;
-use stoe_engine::{Engine, Held, MemoryStore, Outcome, StepError, Store};
-use stoe_host::serve;
-use stoe_host::serve::{Exit, as_it_stands, exited, verdict};
-use stoe_host::{Reply, SubmitError};
+use stol_core::Exited;
+use stol_engine::construct::{Stol, StolParts};
+use stol_engine::define::Weave;
+use stol_engine::{Engine, Held, MemoryStore, Outcome, StepError, Store};
+use stol_host::serve;
+use stol_host::serve::{Exit, as_it_stands, exited, verdict};
+use stol_host::{Reply, SubmitError};
 
 /// A store's error, as a step returns it.
 #[derive(Debug)]
@@ -28,10 +28,10 @@ impl fmt::Display for Full {
     }
 }
 
-/// **`STOE-http-submit`.** A step whose store failed is
+/// **`STOL-http-submit`.** A step whose store failed is
 /// [`SubmitError::Local`], replied with 500 and the store's own words.
 #[test]
-fn stoe_http_submit_a_store_that_cannot_write_is_a_local_failure() {
+fn stol_http_submit_a_store_that_cannot_write_is_a_local_failure() {
     let error = verdict::<StepError<Full>>(Err(StepError::Store(Full)));
 
     assert_eq!(
@@ -48,9 +48,9 @@ fn stoe_http_submit_a_store_that_cannot_write_is_a_local_failure() {
     );
 }
 
-/// **`STOE-http-submit`.** A refusal is still a gate error, replied with 422.
+/// **`STOL-http-submit`.** A refusal is still a gate error, replied with 422.
 #[test]
-fn stoe_http_submit_a_refusal_is_still_a_gate_error() {
+fn stol_http_submit_a_refusal_is_still_a_gate_error() {
     let error = verdict::<Full>(Ok(Some(Outcome::Refused {
         reason: "no room".to_string(),
     })));
@@ -64,21 +64,21 @@ fn stoe_http_submit_a_refusal_is_still_a_gate_error() {
     assert_eq!(Reply::submitted(&error).status, 422);
 }
 
-/// **`STOE-http-submit`.** A sender is never told a record is held when
-/// the step gave no outcome for it: that is the stoe's own failure, 500.
+/// **`STOL-http-submit`.** A sender is never told a record is held when
+/// the step gave no outcome for it: that is the stol's own failure, 500.
 #[test]
-fn stoe_http_submit_no_outcome_is_a_local_failure() {
+fn stol_http_submit_no_outcome_is_a_local_failure() {
     let error = verdict::<Full>(Ok(None));
 
     assert!(matches!(error, Err(SubmitError::Local { .. })), "{error:?}");
     assert_eq!(Reply::submitted(&error).status, 500);
 }
 
-/// **`STOE-exit`.** One reading of an exit for both hosts: status 0 is
+/// **`STOL-exit`.** One reading of an exit for both hosts: status 0 is
 /// passed; any other status, a kill, and a command that could not be
 /// started or did not end in time are failed.
 #[test]
-fn stoe_exit_status_zero_passes_and_every_other_end_fails() {
+fn stol_exit_status_zero_passes_and_every_other_end_fails() {
     assert_eq!(exited(Some(Exit::Status(0))), Exited::Completed);
     for status in [1, 2, -1] {
         assert_eq!(exited(Some(Exit::Status(status))), Exited::Failed);
@@ -90,13 +90,13 @@ fn stoe_exit_status_zero_passes_and_every_other_end_fails() {
     assert_eq!(exited(None), Exited::Failed);
 }
 
-/// **`STOE-http-held`.** A held record is served as `{"id", "state",
+/// **`STOL-http-held`.** A held record is served as `{"id", "state",
 /// "since", "record"}`: the state it is in and since when sit beside the
 /// record, `since` written as RFC 3339 in UTC to the millisecond (decision
 /// 0025, point 8). The record is served as it is held: it has no `state`
 /// unless its sender wrote one, and one its sender wrote is served as sent.
 #[test]
-fn stoe_http_held_state_and_since_are_served_beside_the_record() -> Result<(), String> {
+fn stol_http_held_state_and_since_are_served_beside_the_record() -> Result<(), String> {
     let held = Held::new("7", "shelved", json!({ "grams": 250 }), 1_765_359_000_000);
     let posted = Held::new("8", "shelved", json!({ "state": "held" }), 0);
 
@@ -119,13 +119,13 @@ fn stoe_http_held_state_and_since_are_served_beside_the_record() -> Result<(), S
     Ok(())
 }
 
-/// **`STOE-http-held`.** `since` is written as JavaScript's
+/// **`STOL-http-held`.** `since` is written as JavaScript's
 /// `Date.toISOString` writes it, across leap days, the end of a year and a
 /// century; a time past the year 9999, which RFC 3339 cannot write and no
 /// clock gives, is written as the last moment of that year (decision 0025,
 /// point 8).
 #[test]
-fn stoe_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
+fn stol_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
     let cases = [
         (0, "1970-01-01T00:00:00.000Z"),
         (951_825_599_999, "2000-02-29T11:59:59.999Z"),
@@ -149,8 +149,8 @@ fn stoe_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
 /// SHA-256 of its bytes, in lower-case hex. A weave handed as parts alone
 /// has no `sha256`.
 #[test]
-fn health_says_the_stoe_runs_and_what_it_is() {
-    use stoe_host::serve::{HEALTH_PATH, HEALTH_TYPE, Reply, WeaveId, release_id, sha256};
+fn health_says_the_stol_runs_and_what_it_is() {
+    use stol_host::serve::{HEALTH_PATH, HEALTH_TYPE, Reply, WeaveId, release_id, sha256};
 
     // The FIPS 180-2 example: "abc".
     assert_eq!(
@@ -186,7 +186,7 @@ fn health_says_the_stoe_runs_and_what_it_is() {
 /// has one, the first twelve characters of the commit it was built from.
 #[test]
 fn health_release_is_the_version_and_the_commit() {
-    use stoe_host::serve::{release_id, release_of};
+    use stol_host::serve::{release_id, release_of};
 
     assert!(release_id().starts_with(env!("CARGO_PKG_VERSION")));
     assert_eq!(release_of("0.1.0", None), "0.1.0");
@@ -225,19 +225,19 @@ impl Serialize for Unprintable {
     }
 }
 
-/// **`STOE-http-held`.** A held record that cannot be written as JSON is
+/// **`STOL-http-held`.** A held record that cannot be written as JSON is
 /// not served as `null`: `serve::held` is an error naming it.
 #[test]
-fn stoe_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
-    let mut parts: StoeParts<Unprintable> = post()
+fn stol_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
+    let mut parts: StolParts<Unprintable> = post()
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
-    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let stol = Stol::new(parts).map_err(|errors| format!("{errors:?}"))?;
     let held = Held::new("p1", "shelved", Unprintable {}, 100);
     let mut store = MemoryStore::new();
     let Ok(()) = store.save(held, None);
-    let engine = Engine::new(stoe, store);
+    let engine = Engine::new(stol, store);
 
     let Err(error) = serve::held(&engine) else {
         return Err("a record that cannot be written was served".into());

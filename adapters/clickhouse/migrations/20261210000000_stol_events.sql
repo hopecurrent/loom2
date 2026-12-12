@@ -1,4 +1,4 @@
--- The table stoe's events are posted into: the first migration.
+-- The table stol's events are posted into: the first migration.
 --
 -- One row is one event: a CloudEvent, version 1.0, as JSON (decision 0025,
 -- "Read without asking"). The event is inserted as it is, with
@@ -16,13 +16,13 @@
 
 
 -- migrate:up
-CREATE TABLE IF NOT EXISTS stoe_events
+CREATE TABLE IF NOT EXISTS stol_events
 (
-    -- The CloudEvents attributes stoe sends.
+    -- The CloudEvents attributes stol sends.
     specversion LowCardinality(String),
     id          String,                     -- unique within its source
     source      LowCardinality(String),     -- the weave's name
-    type        LowCardinality(String),     -- stoelzl.record.posted, ...
+    type        LowCardinality(String),     -- stol.record.posted, ...
     time        DateTime64(3, 'UTC'),       -- RFC 3339, read best effort
     subject     String,                     -- the record's ID
 
@@ -46,4 +46,4 @@ ENGINE = MergeTree
 ORDER BY (source, subject, time);
 
 -- migrate:down
-DROP TABLE IF EXISTS stoe_events;
+DROP TABLE IF EXISTS stol_events;

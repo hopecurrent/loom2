@@ -1,4 +1,4 @@
-//! `stoe check <weave>`, run as a process (decision 0026, point 2; plan
+//! `stol check <weave>`, run as a process (decision 0026, point 2; plan
 //! item 24.1).
 //!
 //! It prints every fault the host would refuse the weave for at start, one
@@ -14,7 +14,7 @@ use std::process::{Command, Output, Stdio};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, by its path from this crate's directory.
-const DEV: &str = "../../examples/weaves/dev.stoe.json";
+const DEV: &str = "../../examples/weaves/dev.stol.json";
 
 /// A weave with two faults: a completed way out after one with no condition,
 /// and a way out beside a command.
@@ -42,7 +42,7 @@ struct WeaveFile(PathBuf);
 
 impl WeaveFile {
     fn holding(name: &str, text: &str) -> std::io::Result<Self> {
-        let file = format!("stoe-check-{}-{name}", std::process::id());
+        let file = format!("stol-check-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(file);
         std::fs::write(&path, text)?;
         Ok(Self(path))
@@ -59,9 +59,9 @@ impl Drop for WeaveFile {
     }
 }
 
-/// `stoe check <weave>`, with `stdin` handed to it.
+/// `stol check <weave>`, with `stdin` handed to it.
 fn check(weave: &str, stdin: &str) -> std::io::Result<Output> {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_stoe"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_stol"))
         .args(["check", weave])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -89,18 +89,18 @@ fn check_0026_a_weave_with_no_fault_prints_nothing_and_exits_0() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, point 8: `*.stoe.json` is a convention, not a rule.
-/// `stoe check` and `stoe graph` read a weave by its bytes, whatever its
-/// file is called: `.stoe.json`, `.json`, another suffix, or none.
+/// Decision 0026, point 8: `*.stol.json` is a convention, not a rule.
+/// `stol check` and `stol graph` read a weave by its bytes, whatever its
+/// file is called: `.stol.json`, `.json`, another suffix, or none.
 #[test]
 fn check_0026_a_weave_is_read_whatever_its_file_is_called() -> TestResult {
     let dev = std::fs::read_to_string(DEV)?;
-    for name in ["any.stoe.json", "any.json", "any.weave", "any"] {
+    for name in ["any.stol.json", "any.json", "any.weave", "any"] {
         let weave = WeaveFile::holding(name, &dev)?;
         let output = check(&weave.path(), "")?;
         assert_eq!(output.status.code(), Some(0), "check {name}");
         assert_eq!(text(&output.stdout), "", "check {name}");
-        let graph = Command::new(env!("CARGO_BIN_EXE_stoe"))
+        let graph = Command::new(env!("CARGO_BIN_EXE_stol"))
             .args(["graph", &weave.path()])
             .output()?;
         assert_eq!(graph.status.code(), Some(0), "graph {name}");
@@ -162,7 +162,7 @@ fn check_0026_a_weave_that_cannot_be_read_exits_2_with_the_reason() -> TestResul
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(text(&output.stdout), "");
     let said = text(&output.stderr);
-    assert!(said.starts_with("stoe: no/such/weave.json: "), "{said}");
+    assert!(said.starts_with("stol: no/such/weave.json: "), "{said}");
     assert!(said.contains("No such file or directory"), "{said}");
     Ok(())
 }
@@ -199,7 +199,7 @@ const UNWRITTEN: &str = r#"{
 /// The warning [`UNWRITTEN`] has, said of `file`.
 fn unwritten(file: &str) -> String {
     format!(
-        "{file}:5:60: warning: state \"new\": the way out to \"acepted\" goes to a state the weave does not write under \"state\"; the stoe makes it a state with no way out\n"
+        "{file}:5:60: warning: state \"new\": the way out to \"acepted\" goes to a state the weave does not write under \"state\"; the stol makes it a state with no way out\n"
     )
 }
 
@@ -227,7 +227,7 @@ fn check_0026_a_weave_with_a_fault_and_a_warning_prints_both_and_exits_1() -> Te
     assert_eq!(
         text(&output.stdout),
         "-:1:77: state \"a\": the way out to \"b\" can never be taken, it is written after a way out with no condition\n\
-         -:1:77: warning: state \"a\": the way out to \"b\" goes to a state the weave does not write under \"state\"; the stoe makes it a state with no way out\n"
+         -:1:77: warning: state \"a\": the way out to \"b\" goes to a state the weave does not write under \"state\"; the stol makes it a state with no way out\n"
     );
     Ok(())
 }
@@ -243,7 +243,7 @@ fn check_0026_host_says_the_weaves_warnings() -> TestResult {
         &serde_json::json!({ "weave": file }).to_string(),
     )?;
 
-    let output = Command::new(env!("CARGO_BIN_EXE_stoe"))
+    let output = Command::new(env!("CARGO_BIN_EXE_stol"))
         .args(["check", "--host", &threading.path()])
         .output()?;
 

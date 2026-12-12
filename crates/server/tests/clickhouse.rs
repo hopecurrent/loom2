@@ -2,11 +2,11 @@
 //! Docker.
 //!
 //! No requirement id names the script: each test cites decision 0037. The
-//! proof that the table takes stoe's events is here, not on a service: a
+//! proof that the table takes stol's events is here, not on a service: a
 //! ClickHouse is started for the test and removed after it, the script
 //! makes the table and the users, every event of `adapters/examples.jsonl`
 //! is posted as a writer and read back as a reader, what a weave named of
-//! a record (decision 0039) with it, and `stoe dash` reads them as the
+//! a record (decision 0039) with it, and `stol dash` reads them as the
 //! reader and is refused as the writer. The test that needs
 //! Docker is skipped, and says so, when `docker` cannot be run; the
 //! pipeline's runner has it.
@@ -45,8 +45,8 @@ const CARRIED: [&str; 2] = ["event", "record_cut"];
 /// number summed by a name, both fields of the record.
 const SUMMED: &str = "SELECT data.record.model::String AS model, \
     sum(data.record.usage.in::UInt64) AS tokens_in, count() AS answers \
-    FROM stoe_events \
-    WHERE type = 'stoelzl.record.moved' AND data.event = 'model-answered' \
+    FROM stol_events \
+    WHERE type = 'stol.record.moved' AND data.event = 'model-answered' \
     GROUP BY model ORDER BY model FORMAT JSONEachRow";
 
 fn adapters() -> PathBuf {
@@ -86,7 +86,7 @@ fn credentials(endpoint: &str, key: &str, role: &str) -> Result<(String, String)
     let [user, password] = lines.as_slice() else {
         return Err(format!("credentials {role} wrote {} lines, not 2", lines.len()).into());
     };
-    assert!(user.starts_with(&format!("stoe_{role}_")), "{user}");
+    assert!(user.starts_with(&format!("stol_{role}_")), "{user}");
     assert_eq!(password.len(), 40);
     assert!(password.chars().all(|c| c.is_ascii_alphanumeric()));
     assert!(!String::from_utf8_lossy(&ran.stderr).contains(password));
@@ -141,7 +141,7 @@ fn docker_is_here(test: &str) -> bool {
 /// a free port of 127.0.0.1, and wait until it answers.
 async fn start(client: &reqwest::Client) -> Result<ClickHouse, Failure> {
     let key = random()?;
-    let name = format!("stoe-clickhouse-test-{}", std::process::id());
+    let name = format!("stol-clickhouse-test-{}", std::process::id());
     // The password reaches docker in its environment, not as an argument.
     let started = Command::new("docker")
         .args(["run", "-d", "--name", &name])
@@ -188,10 +188,10 @@ async fn start(client: &reqwest::Client) -> Result<ClickHouse, Failure> {
     Err("the ClickHouse did not answer in two minutes".into())
 }
 
-/// What `stoe dash` says of ClickHouse's history for a stoe of the issues
-/// weave whose adapter posts to `address` as `writer`, `stoe dash` told the
+/// What `stol dash` says of ClickHouse's history for a stol of the issues
+/// weave whose adapter posts to `address` as `writer`, `stol dash` told the
 /// reader `reader` in `CLICKHOUSE_READER_USER` and `CLICKHOUSE_READER_KEY`,
-/// or neither when `None`: the history, and all `stoe dash` wrote and
+/// or neither when `None`: the history, and all `stol dash` wrote and
 /// served, for the test to look for what must not be there.
 async fn dash_reads(
     address: &str,
@@ -199,7 +199,7 @@ async fn dash_reads(
     reader: Option<(&str, &str)>,
 ) -> Result<(Value, String), Failure> {
     use tokio::io::AsyncBufReadExt;
-    let weave = adapters().join("../examples/issues/issues.stoe.json");
+    let weave = adapters().join("../examples/issues/issues.stol.json");
     let nothing = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = nothing.local_addr()?.port();
     drop(nothing);
@@ -215,12 +215,12 @@ async fn dash_reads(
         }]
     });
     let path = std::env::temp_dir().join(format!(
-        "stoe-clickhouse-dash-{}-{}.json",
+        "stol-clickhouse-dash-{}-{}.json",
         std::process::id(),
         reader.map_or("none", |reader| reader.0)
     ));
     std::fs::write(&path, threading.to_string())?;
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_stoe"));
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_stol"));
     command
         .arg("dash")
         .arg(&path)
@@ -251,11 +251,11 @@ async fn dash_reads(
             break url.to_string();
         }
     };
-    let body = reqwest::get(format!("{url}/stoes")).await?.text().await?;
+    let body = reqwest::get(format!("{url}/stols")).await?.text().await?;
     drop(process);
     let _ = std::fs::remove_file(&path);
-    let stoes: Value = serde_json::from_str(&body)?;
-    let history = stoes[0]["history"][0].clone();
+    let stols: Value = serde_json::from_str(&body)?;
+    let history = stols[0]["history"][0].clone();
     assert_eq!(history["adapter"], "clickhouse", "{body}");
     assert_eq!(history["at"], "ClickHouse", "{body}");
     Ok((history, format!("{said}{body}")))
@@ -314,10 +314,10 @@ async fn decision_0037_setup_makes_a_clickhouse_take_every_event() -> TestResult
     let users = setup_ok(endpoint, admin, &["users"])?;
     assert_eq!(
         users,
-        "GRANT INSERT ON default.stoe_events TO stoe_writer_a\n\
-         GRANT INSERT ON default.stoe_events TO stoe_writer_b\n\
-         GRANT SELECT ON default.stoe_events TO stoe_reader_a\n\
-         GRANT SELECT ON default.stoe_events TO stoe_reader_b\n"
+        "GRANT INSERT ON default.stol_events TO stol_writer_a\n\
+         GRANT INSERT ON default.stol_events TO stol_writer_b\n\
+         GRANT SELECT ON default.stol_events TO stol_reader_a\n\
+         GRANT SELECT ON default.stol_events TO stol_reader_b\n"
     );
     let address = setup_ok(endpoint, admin, &["address"])?;
     assert_eq!(address.lines().count(), 1);
@@ -343,7 +343,7 @@ async fn decision_0037_setup_makes_a_clickhouse_take_every_event() -> TestResult
         data.command AS command, data.exit AS exit, data.stderr AS stderr, \
         data.duration_ms AS duration_ms, \
         data.^record AS record, data.event AS event, data.record_cut AS record_cut \
-        FROM stoe_events WHERE id = {id:String} FORMAT JSONEachRow";
+        FROM stol_events WHERE id = {id:String} FORMAT JSONEachRow";
     for line in events.lines() {
         let event: Value = serde_json::from_str(line)?;
         let id = event["id"].as_str().ok_or("an event with no id")?;
@@ -406,7 +406,7 @@ async fn decision_0037_setup_makes_a_clickhouse_take_every_event() -> TestResult
         json!({ "model": "m", "tokens_in": 5000, "answers": 2 })
     );
 
-    // `stoe dash` reads them as the reader its two variables hold, newest
+    // `stol dash` reads them as the reader its two variables hold, newest
     // first; as the writer, which the adapter's headers name, it is
     // refused; with neither variable set, it says so by their names.
     // Neither the address, its port nor a key is in what it says.
@@ -464,7 +464,7 @@ async fn decision_0037_setup_makes_a_clickhouse_take_every_event() -> TestResult
     }
 
     // The writer may not read; the reader may not write.
-    let count = "SELECT count() FROM stoe_events".to_string();
+    let count = "SELECT count() FROM stol_events".to_string();
     let (status, answer) = ask(&client, &query, as_writer, &[], count.clone()).await?;
     assert_ne!(status, 200, "the writer read: {answer}");
     assert!(answer.contains("ACCESS_DENIED") || answer.contains("Not enough privileges"));
@@ -494,24 +494,24 @@ async fn decision_0037_setup_makes_a_clickhouse_take_every_event() -> TestResult
     // A grant beyond the one is revoked by `users`; a role stops it.
     let grant = |sql: &str| ask(&client, &query, ("default", admin), &[], sql.to_string());
     assert_eq!(
-        grant("GRANT SELECT ON default.* TO stoe_writer_a").await?.0,
+        grant("GRANT SELECT ON default.* TO stol_writer_a").await?.0,
         200
     );
     assert_eq!(setup_ok(endpoint, admin, &["users"])?, users);
     for sql in [
-        "CREATE ROLE stoe_test_reads",
-        "GRANT SELECT ON *.* TO stoe_test_reads",
-        "GRANT stoe_test_reads TO stoe_reader_b",
+        "CREATE ROLE stol_test_reads",
+        "GRANT SELECT ON *.* TO stol_test_reads",
+        "GRANT stol_test_reads TO stol_reader_b",
     ] {
         assert_eq!(grant(sql).await?.0, 200, "{sql}");
     }
     let refused = setup(endpoint, admin, &["users"])?;
     assert!(!refused.status.success());
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("stoe_reader_b may do more"));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("stol_reader_b may do more"));
 
     // `intended`: the source is a parameter, so a quote in it is only a
     // name no event has.
-    let weave = adapters().join("../examples/issues/issues.stoe.json");
+    let weave = adapters().join("../examples/issues/issues.stol.json");
     let weave = weave.to_str().ok_or("a path that is not UTF-8")?;
     let said = setup_ok(endpoint, admin, &["intended", weave, "issues"])?;
     assert!(

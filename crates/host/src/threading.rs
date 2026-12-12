@@ -1,6 +1,6 @@
 //! What every host is told, whichever host it is.
 //!
-//! **`STOE-host`.** A native host and a Worker run one engine, and each is
+//! **`STOL-host`.** A native host and a Worker run one engine, and each is
 //! told the same things, in the same threading ([`Threading`]):
 //! which command a state's line names, how long a command may run, how
 //! long to wait before a store is tried again. They are written here once. What a host does
@@ -14,9 +14,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Deserializer};
 
-use stoe_engine::define::read_duration;
+use stol_engine::define::read_duration;
 
-use stoe_engine::Line;
+use stol_engine::Line;
 
 use crate::event::{self, Kind, LOG_KEEP};
 
@@ -205,7 +205,7 @@ impl Leaves {
         self.0.get(name)
     }
 
-    /// **`STOE-command`.** The leaf that runs a state's command, `line`
+    /// **`STOL-command`.** The leaf that runs a state's command, `line`
     /// (R8, decision 0017): the first of
     ///
     /// 1. the leaf these give for `line` as a name, when it names a
@@ -230,7 +230,7 @@ impl Leaves {
         Leaf::command(command).limited(limit)
     }
 
-    /// **`STOE-command`.** The state's command `line` as it is run, and
+    /// **`STOL-command`.** The state's command `line` as it is run, and
     /// its limit, `file` the host's own way to find the file
     /// `leaves/<name>` beside the weave, as [`Leaves::for_line`] takes it.
     ///
@@ -305,7 +305,7 @@ impl FromIterator<(String, Leaf)> for Leaves {
 /// decided ([`over`](Self::over)), and what neither says is filled in last,
 /// by the host that reads it.
 ///
-/// **`STOE-host`.** A key it does not have, at the top, in a leaf or in
+/// **`STOL-host`.** A key it does not have, at the top, in a leaf or in
 /// the token, is a read error on both hosts, which both read it here: the
 /// error names the key and lists every key that is read there. A key
 /// added here is added to that list by itself.
@@ -324,7 +324,7 @@ pub struct Threading {
     /// The address to listen on; left out, loopback.
     #[serde(default)]
     pub listen: Option<String>,
-    /// The file the stoe's records are kept in.
+    /// The file the stol's records are kept in.
     #[serde(default)]
     pub data: Option<PathBuf>,
     /// The leaf for each name a state's command line may be.
@@ -523,7 +523,7 @@ impl FromEnv {
 /// ```json
 /// { "command": "adapters/append-to-file" }
 /// { "url": "https://…", "headers": { "X-Key": { "env": "KEY" } },
-///   "events": ["stoelzl.record.moved"] }
+///   "events": ["stol.record.moved"] }
 /// { "url": { "env": "CLICKHOUSE_URL" } }
 /// ```
 ///
@@ -848,7 +848,7 @@ impl std::fmt::Debug for Token {
 }
 
 /// The path served to anyone, token or none: `GET /health`, the path the
-/// engine says a stoe answers its health at.
+/// engine says a stol answers its health at.
 pub const OPEN_PATH: &str = crate::serve::HEALTH_PATH;
 
 /// The header a request refused for want of the token is answered with,

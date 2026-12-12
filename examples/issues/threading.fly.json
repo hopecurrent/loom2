@@ -1,7 +1,7 @@
 {
-  "weave": "issues.stoe.json",
+  "weave": "issues.stol.json",
   "port": 8080,
   "listen": "0.0.0.0",
   "data": "/data/issues.journal",
-  "token": { "env": "STOE_TOKEN" }
+  "token": { "env": "STOL_TOKEN" }
 }

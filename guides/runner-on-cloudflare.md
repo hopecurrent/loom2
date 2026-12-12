@@ -1,7 +1,7 @@
 # The runner on Cloudflare
 
-> **The runner stoe is gone (plan item 22.19, 2026-12-10).** The examples
-> are one stoe now, `dev`: its start, `queued`, takes `work`, and
+> **The runner stol is gone (plan item 22.19, 2026-12-10).** The examples
+> are one stol now, `dev`: its start, `queued`, takes `work`, and
 > `checking` runs `check`. On a Worker each of the two commands runs in a
 > container that exists only while it runs, as
 > [`crates/worker/wrangler.jsonc`](../crates/worker/wrangler.jsonc) sets it
@@ -12,12 +12,12 @@
 > rewritten for `dev` in plan item 22.26; until then, read what follows
 > for how a container is reached and what it costs, and not for the steps.
 
-This guide takes the runner stoe from your machine to a Cloudflare Worker,
+This guide takes the runner stol from your machine to a Cloudflare Worker,
 where each piece of work is done in a container that exists only while the
 work runs. Nothing exists, and nothing is billed, between pieces of work.
 
 [`design/hosts.md`](../design/hosts.md) sets this beside the other places a
-stoe runs, and says step by step what the Worker does with an effect.
+stol runs, and says step by step what the Worker does with an effect.
 
 ## Where it stands
 
@@ -38,7 +38,7 @@ containers. **It has not been deployed.** On 2026-12-08 the local run showed:
 Not yet shown: the deploy itself, how long a container takes to start on
 Cloudflare, and the image being built and pushed to Cloudflare's registry.
 
-**Before you deploy:** a stoe does not yet check who sent it a record. A
+**Before you deploy:** a stol does not yet check who sent it a record. A
 runner on the open internet starts a container for anyone who posts a lease to
 it. Hold the deploy until that is in place, or keep the address private.
 
@@ -52,7 +52,7 @@ it. Hold the deploy until that is in place, or keep the address private.
 - A repository token that may read and write the repositories worked on. For
   GitHub, a fine-grained token with read and write on Contents, for those
   repositories only.
-- A dev stoe the runner can reach, and that can reach the runner.
+- A dev stol the runner can reach, and that can reach the runner.
 
 ## How it works
 
@@ -89,23 +89,23 @@ the Worker's configuration, not in the threading or the weave.
 There are two images:
 
 - **The base image**, [`containers/command/Dockerfile`](../containers/command/Dockerfile),
-  is stoe's. It is Debian with curl and one script,
-  [`stoe-command`](../containers/command/stoe-command), as its entry. The
+  is stol's. It is Debian with curl and one script,
+  [`stol-command`](../containers/command/stol-command), as its entry. The
   entry asks the Worker for the command line and the envelope, runs
   `sh -c <command>` in the image's working directory, and sends back the
   status, stdout and the end of stderr. Build it once, for linux/amd64,
   which wrangler builds your image for:
 
   ```bash
-  STOE_PLATFORM=linux/amd64 scripts/build-command-image
+  STOL_PLATFORM=linux/amd64 scripts/build-command-image
   ```
 
-  Without `STOE_PLATFORM` it is built for the machine's own platform. On
+  Without `STOL_PLATFORM` it is built for the machine's own platform. On
   a machine that is not amd64, an amd64 build is emulated: build it where
   amd64 is native, in a pipeline.
 
-- **Your image** starts `FROM stoe-command:local` and adds what your
-  commands need. It holds nothing else of stoe's.
+- **Your image** starts `FROM stol-command:local` and adds what your
+  commands need. It holds nothing else of stol's.
   [`containers/runner/Dockerfile`](../containers/runner/Dockerfile) is the
   runner's, as a worked example: git, jq, a C toolchain, Node, pi and Rust,
   and `scripts/work` where the threading says it is. In a container
@@ -138,10 +138,10 @@ GIT_TOKEN=your repository token
 ## Deploy
 
 1. Build the base image for linux/amd64, if you have not:
-   `STOE_PLATFORM=linux/amd64 scripts/build-command-image`.
+   `STOL_PLATFORM=linux/amd64 scripts/build-command-image`.
 2. In `crates/worker/wrangler.runner.jsonc`
    set `ENDPOINT` to the address the Worker will have, and in `HOST` the
-   dev stoe's address, twice. Give the dev stoe this Worker's address as an
+   dev stol's address, twice. Give the dev stol this Worker's address as an
    upstream for `work-result`, and in its `notify`.
 3. Log in, and put the two secrets:
 
@@ -176,12 +176,12 @@ The work item's `repository` must be an HTTPS address on `GIT_ORIGIN`, as
 1. Ask the Worker for its manifest. It should name `runner`:
 
    ```bash
-   curl https://your-runner-address/.well-known/stoe.json
+   curl https://your-runner-address/.well-known/stol.json
    ```
 
-2. Post a work item to the dev stoe, as in the README's "Run it yourself",
+2. Post a work item to the dev stol, as in the README's "Run it yourself",
    with `repository` set to an HTTPS address on the git host.
-3. Ask the dev stoe where the work stands. It should reach `done`, and the
+3. Ask the dev stol where the work stands. It should reach `done`, and the
    repository should have a `work/<id>` branch:
 
    ```bash
@@ -219,8 +219,8 @@ whose build downloads something will fail until that host is allowed in
 
 Two limits to know. The agent runs in the same container as the command,
 so it can push to a `work/` branch of that repository itself, and it can
-say the command has ended before it has; the dev stoe's gate and the ci
-stoe check what comes back, and the runner's word is not trusted for more
+say the command has ended before it has; the dev stol's gate and the ci
+stol check what comes back, and the runner's word is not trusted for more
 than that. And a start that is lost because the Worker was dropped between
 the step and the container is not made again: the lease runs out and the
 work is leased again.
@@ -234,11 +234,11 @@ exists only inside the container, the name of the secret that holds the
 address it leads to, and the name of the secret that holds its key:
 
 ```jsonc
-"WAYS_OUT": "[{ \"at\": \"http://memory.stoe.internal\", \"to\": \"CLICKHOUSE_LOOM_URL\", \"bearer\": \"CLICKHOUSE_LOOM_TOKEN\" }]",
-"CONTAINER_ENV": "{ \"CLICKHOUSE_LOOM_URL\": \"http://memory.stoe.internal\", \"CLICKHOUSE_LOOM_TOKEN\": \"added-on-the-way-out\" }"
+"WAYS_OUT": "[{ \"at\": \"http://memory.stol.internal\", \"to\": \"CLICKHOUSE_LOOM_URL\", \"bearer\": \"CLICKHOUSE_LOOM_TOKEN\" }]",
+"CONTAINER_ENV": "{ \"CLICKHOUSE_LOOM_URL\": \"http://memory.stol.internal\", \"CLICKHOUSE_LOOM_TOKEN\": \"added-on-the-way-out\" }"
 ```
 
-A request the command sends to `http://memory.stoe.internal` goes on to the
+A request the command sends to `http://memory.stol.internal` goes on to the
 address `CLICKHOUSE_LOOM_URL` holds, the same method, path, query and
 body, with `Authorization: Bearer <CLICKHOUSE_LOOM_TOKEN>` in place of
 what it carried. The address and the key are the Worker's secrets, and
@@ -291,7 +291,7 @@ Cloudflare's published prices on 2026-12-08.
 
 ## Why part of it is JavaScript
 
-The stoe and its host are Rust, the same crate as before. The class that
+The stol and its host are Rust, the same crate as before. The class that
 owns a container, and its ways out, are about 350 lines of JavaScript
 in [`crates/worker/runner/index.js`](../crates/worker/runner/index.js):
 workers-rs 0.9 can start and destroy a container but cannot intercept what

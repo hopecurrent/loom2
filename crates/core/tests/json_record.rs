@@ -1,19 +1,19 @@
 //! A record with no Rust type: a JSON object, held in a state kept beside
 //! it (decision 0025, point 8).
 //!
-//! **`STOE-ladder`.** This is the record a stoe served from a weave
+//! **`STOL-ladder`.** This is the record a stol served from a weave
 //! file holds (decision 0003): a table walks it as it walks any other.
 
 use serde_json::{Value, json};
-use stoe_core::{Expr, Transition, WayOut, way_out};
+use stol_core::{Expr, Transition, WayOut, way_out};
 
-/// **`STOE-ladder`.** A table whose record is plain JSON takes the first
+/// **`STOL-ladder`.** A table whose record is plain JSON takes the first
 /// open way out of the state it is handed, its guard reading the record's
 /// fields. A field of the record named `state` is not its state
 /// (decision 0025, point 8): it is not read.
 #[test]
-fn stoe_ladder_json_record_takes_its_way_out() {
-    let enough = Expr::compare(stoe_core::Op::Ge, Expr::field("votes"), Expr::literal(3));
+fn stol_ladder_json_record_takes_its_way_out() {
+    let enough = Expr::compare(stol_core::Op::Ge, Expr::field("votes"), Expr::literal(3));
     let table: Vec<Transition<Value>> = vec![
         Transition {
             from: "proposed".to_string(),

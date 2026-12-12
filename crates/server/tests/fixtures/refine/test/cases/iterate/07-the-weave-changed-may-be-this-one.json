@@ -4,9 +4,9 @@
     {
       "id": "c2",
       "instruction": "split never makes more than five parts",
-      "weave": "iterate/iterate.stoe.json",
+      "weave": "iterate/iterate.stol.json",
       "may_change": [
-        "iterate/iterate.stoe.json"
+        "iterate/iterate.stol.json"
       ],
       "set": "test/cases/iterate"
     }
@@ -52,7 +52,7 @@
         "shown"
       ],
       "record": {
-        "weave": "iterate/iterate.stoe.json"
+        "weave": "iterate/iterate.stol.json"
       }
     }
   }

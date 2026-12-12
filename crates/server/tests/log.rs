@@ -1,5 +1,5 @@
 //! The laptop host keeps each record's log and serves it at
-//! `GET /records/{id}`: a stoe started from a threading, talked to over
+//! `GET /records/{id}`: a stol started from a threading, talked to over
 //! HTTP, its commands real shell lines.
 //!
 //! The spec has no requirement id for the log yet: each test cites
@@ -10,9 +10,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use stoe_host::threading::Threading;
-use stoe_server::http::RECORDS_PATH;
-use stoe_server::threading;
+use stol_host::threading::Threading;
+use stol_server::http::RECORDS_PATH;
+use stol_server::threading;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -22,7 +22,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> std::io::Result<Self> {
-        let path = std::env::temp_dir().join(format!("stoe-log-{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("stol-log-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path)?;
         Ok(Self(path))
@@ -81,19 +81,19 @@ async fn a_record_keeps_its_log_on_the_laptop() -> TestResult {
         "leaves": { "work": { "command": WORK, "limit": "1s" } },
         "adapters": [{
             "command": format!(
-                "STOE_EVENTS_FILE='{}' '{}'",
+                "STOL_EVENTS_FILE='{}' '{}'",
                 kept.display(),
                 append_to_file().display()
             ),
-            "events": ["stoelzl.command.ended", "stoelzl.record.moved"]
+            "events": ["stol.command.ended", "stol.record.moved"]
         }]
     });
     let document = Threading::from_json(&threading.to_string())?;
     let host = threading::settle_with(document, |name| {
         (name == "LOG_TOKEN").then(|| "t0ken".to_string())
     })?;
-    let stoe = host.start().await?;
-    let base = stoe.base_url().to_string();
+    let stol = host.start().await?;
+    let base = stol.base_url().to_string();
     let client = reqwest::Client::new();
 
     let mut ids = Vec::new();
@@ -198,8 +198,8 @@ async fn a_record_keeps_its_log_on_the_laptop() -> TestResult {
             .map(|event| event["data"].clone())
             .unwrap_or_default()
     };
-    assert_eq!(of("stoelzl.command.ended", bad)["stderr"], "[cut]\n3456789");
-    assert_eq!(of("stoelzl.record.moved", slow)["reason"], "TimedOut");
+    assert_eq!(of("stol.command.ended", bad)["stderr"], "[cut]\n3456789");
+    assert_eq!(of("stol.record.moved", slow)["reason"], "TimedOut");
 
     // Nothing held under an ID: 404, in words. Behind the token.
     let response = record("99").await?;
@@ -211,6 +211,6 @@ async fn a_record_keeps_its_log_on_the_laptop() -> TestResult {
         .send()
         .await?;
     assert_eq!(response.status().as_u16(), 401);
-    stoe.shutdown().await;
+    stol.shutdown().await;
     Ok(())
 }

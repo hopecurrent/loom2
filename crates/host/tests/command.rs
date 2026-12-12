@@ -1,14 +1,14 @@
-//! **`STOE-gone`**, **`STOE-take`**, **`STOE-query`.** What a host serves
+//! **`STOL-gone`**, **`STOL-take`**, **`STOL-query`.** What a host serves
 //! of a record after its command ended: one gone is served by nothing, and
 //! what a `query` brought back is not served. The step itself is tested in
 //! the engine's `tests/command.rs`; these read what `serve::held` shows.
 
 use serde_json::{Value, json};
-use stoe_core::{Exited, Expr, Guard, Op, Times, Transition, all};
-use stoe_engine::construct::{Stoe, StoeParts, Timeout};
-use stoe_engine::define::Weave;
-use stoe_engine::{Arrival, Command, Ended, Engine, Gone, MemoryStore, Started, Store, Verb};
-use stoe_host::serve;
+use stol_core::{Exited, Expr, Guard, Op, Times, Transition, all};
+use stol_engine::construct::{Stol, StolParts, Timeout};
+use stol_engine::define::Weave;
+use stol_engine::{Arrival, Command, Ended, Engine, Gone, MemoryStore, Started, Store, Verb};
+use stol_host::serve;
 
 /// A record is queued, and goes at once to `checking`, which has no way out
 /// of its own: the tests give it its command and its ways out by hand.
@@ -24,8 +24,8 @@ fn checks() -> Weave {
 }
 
 /// The parts [`checks`] makes, with an endpoint so they build.
-fn parts() -> Result<StoeParts<Value>, String> {
-    let mut parts: StoeParts<Value> = checks()
+fn parts() -> Result<StolParts<Value>, String> {
+    let mut parts: StolParts<Value> = checks()
         .parts("checks")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://checks.test".to_string();
@@ -53,14 +53,14 @@ fn after(exited: Exited, from: &str, to: &str) -> Transition<Value> {
     }
 }
 
-/// An engine for `stoe`, its records in memory.
-fn engine(stoe: Stoe<Value>) -> Engine<Value, MemoryStore<Value>> {
-    Engine::new(stoe, MemoryStore::new())
+/// An engine for `stol`, its records in memory.
+fn engine(stol: Stol<Value>) -> Engine<Value, MemoryStore<Value>> {
+    Engine::new(stol, MemoryStore::new())
 }
 
 /// `parts`, built: a posted change is placed at the start, `queued`.
-fn built(parts: StoeParts<Value>) -> Result<Stoe<Value>, String> {
-    Stoe::new(parts).map_err(|errors| format!("{errors:?}"))
+fn built(parts: StolParts<Value>) -> Result<Stol<Value>, String> {
+    Stol::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 
 /// A change posted, with one field of its own. The store hands out the ID
@@ -75,7 +75,7 @@ fn ended(number: u64, exited: Exited) -> Ended {
         number,
         exited,
         printed: Vec::new(),
-        ending: stoe_engine::step::Ending::default(),
+        ending: stol_engine::step::Ending::default(),
     }
 }
 
@@ -125,11 +125,11 @@ fn is_gone(engine: &Engine<Value, MemoryStore<Value>>) -> Result<(), String> {
     Ok(())
 }
 
-/// **`STOE-gone`.** A `run` command with only a completed way out written: on
+/// **`STOL-gone`.** A `run` command with only a completed way out written: on
 /// a failure the record has nowhere to go. It is not held, nothing goes out
 /// for it, and the step names it and the state it left (decision 0025).
 #[test]
-fn stoe_gone_a_failure_with_only_a_completed_way_out_lets_the_record_go() -> Result<(), String> {
+fn stol_gone_a_failure_with_only_a_completed_way_out_lets_the_record_go() -> Result<(), String> {
     let mut engine = checking_by(vec![after(Exited::Completed, "checking", "landing")])?;
 
     let stepped = engine
@@ -142,10 +142,10 @@ fn stoe_gone_a_failure_with_only_a_completed_way_out_lets_the_record_go() -> Res
     is_gone(&engine)
 }
 
-/// **`STOE-gone`.** A `run` command with only a failed way out written: on
+/// **`STOL-gone`.** A `run` command with only a failed way out written: on
 /// a pass the record is gone.
 #[test]
-fn stoe_gone_a_pass_with_only_a_failed_way_out_lets_the_record_go() -> Result<(), String> {
+fn stol_gone_a_pass_with_only_a_failed_way_out_lets_the_record_go() -> Result<(), String> {
     let mut engine = checking_by(vec![after(Exited::Failed, "checking", "queued")])?;
 
     let stepped = engine
@@ -157,11 +157,11 @@ fn stoe_gone_a_pass_with_only_a_failed_way_out_lets_the_record_go() -> Result<()
     is_gone(&engine)
 }
 
-/// **`STOE-gone`.** A `run` command with neither way out written: the
+/// **`STOL-gone`.** A `run` command with neither way out written: the
 /// record is gone however the command ended. Nothing is assumed in place
 /// of the ways out not written.
 #[test]
-fn stoe_gone_a_command_with_no_way_out_lets_the_record_go_either_way() -> Result<(), String> {
+fn stol_gone_a_command_with_no_way_out_lets_the_record_go_either_way() -> Result<(), String> {
     for exited in [Exited::Completed, Exited::Failed] {
         let mut engine = checking_by(Vec::new())?;
 
@@ -176,11 +176,11 @@ fn stoe_gone_a_command_with_no_way_out_lets_the_record_go_either_way() -> Result
     Ok(())
 }
 
-/// **`STOE-gone`.** A completed way out is written, and its condition does not
+/// **`STOL-gone`.** A completed way out is written, and its condition does not
 /// hold: on a pass no way out is open, and the record is gone as when none
 /// is written (R2).
 #[test]
-fn stoe_gone_a_pass_whose_way_out_is_not_open_lets_the_record_go() -> Result<(), String> {
+fn stol_gone_a_pass_whose_way_out_is_not_open_lets_the_record_go() -> Result<(), String> {
     let mut engine = checking_by(vec![
         when_green(after(Exited::Completed, "checking", "landing")),
         after(Exited::Failed, "checking", "queued"),
@@ -194,11 +194,11 @@ fn stoe_gone_a_pass_whose_way_out_is_not_open_lets_the_record_go() -> Result<(),
     is_gone(&engine)
 }
 
-/// **`STOE-gone`.** A record in a state with no command and no way out is
+/// **`STOL-gone`.** A record in a state with no command and no way out is
 /// held there: it has nowhere to go, but no command ended, so it is not
 /// gone.
 #[test]
-fn stoe_gone_a_record_in_a_state_with_no_command_and_no_way_out_is_held() -> Result<(), String> {
+fn stol_gone_a_record_in_a_state_with_no_command_and_no_way_out_is_held() -> Result<(), String> {
     let mut engine = engine(built(parts()?)?);
 
     let placed = engine
@@ -229,7 +229,7 @@ fn when_green(row: Transition<Value>) -> Transition<Value> {
 }
 
 /// [`parts`], with `./check` run in `checking` and `rows` after it.
-fn checked_by(rows: Vec<Transition<Value>>) -> Result<StoeParts<Value>, String> {
+fn checked_by(rows: Vec<Transition<Value>>) -> Result<StolParts<Value>, String> {
     let mut parts = parts()?;
     parts
         .commands
@@ -263,11 +263,11 @@ fn printing(number: u64, exited: Exited, printed: &str) -> Ended {
     }
 }
 
-/// **`STOE-take`** / **`STOE-gone`.** A record a `take` replaced, and that
+/// **`STOL-take`** / **`STOL-gone`.** A record a `take` replaced, and that
 /// no way out takes, has nowhere to go: it is gone, and nothing of it is
 /// kept, the record printed included.
 #[test]
-fn stoe_take_a_replaced_record_no_way_out_takes_is_gone() -> Result<(), String> {
+fn stol_take_a_replaced_record_no_way_out_takes_is_gone() -> Result<(), String> {
     let mut engine = taking()?;
 
     let stepped = engine
@@ -325,14 +325,14 @@ fn querying() -> Result<Engine<Value, MemoryStore<Value>>, String> {
     Ok(engine)
 }
 
-/// **`STOE-query`.** What came back lasts for one decision: after the step
+/// **`STOL-query`.** What came back lasts for one decision: after the step
 /// it was handed to, the record, the store, what is served and the command
 /// started again hold no field of it. The
 /// next step, by the timer, does not see it: the timeout's way out, which
 /// opens a minute in when two came back open, stays shut, and the record
 /// waits.
 #[test]
-fn stoe_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> {
+fn stol_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> {
     let mut engine = querying()?;
 
     let stepped = engine

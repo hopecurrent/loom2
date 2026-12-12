@@ -1,4 +1,4 @@
-//! The one shared token, on the laptop host: the `stoe` binary run as a
+//! The one shared token, on the laptop host: the `stol` binary run as a
 //! process, told by a threading which variable holds its token, and talked
 //! to over HTTP.
 //!
@@ -13,7 +13,7 @@ use std::time::Duration;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
-use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
+use stol_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -24,7 +24,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn holding(name: &str, text: &str) -> std::io::Result<Self> {
-        let file = format!("stoe-token-{}-{name}", std::process::id());
+        let file = format!("stol-token-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(file);
         std::fs::write(&path, text)?;
         Ok(Self(path))
@@ -37,7 +37,7 @@ impl Drop for Scratch {
     }
 }
 
-/// A stoe with no command: what is posted goes to `done`, and stays.
+/// A stol with no command: what is posted goes to `done`, and stays.
 const DESK: &str = r#"{ "weavecode": 0.1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#;
 
 /// A threading for `weave`, on a port the system picks, with `token`
@@ -50,10 +50,10 @@ fn threading(name: &str, weave: &Scratch, token: Option<Value>) -> std::io::Resu
     Scratch::holding(name, &document.to_string())
 }
 
-/// The `stoe` binary, started with `--host <threading>` and `STOE_TOKEN`
+/// The `stol` binary, started with `--host <threading>` and `STOL_TOKEN`
 /// set to `token`, or unset, with its output piped.
-fn stoe(threading: &Scratch, token: Option<&str>) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_stoe"));
+fn stol(threading: &Scratch, token: Option<&str>) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_stol"));
     command
         .arg("--host")
         .arg(&threading.0)
@@ -61,8 +61,8 @@ fn stoe(threading: &Scratch, token: Option<&str>) -> Command {
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     match token {
-        Some(token) => command.env("STOE_TOKEN", token),
-        None => command.env_remove("STOE_TOKEN"),
+        Some(token) => command.env("STOL_TOKEN", token),
+        None => command.env_remove("STOL_TOKEN"),
     };
     command
 }
@@ -72,7 +72,7 @@ async fn listening(process: &mut Child) -> Result<String, Box<dyn Error + Send +
     let stdout = process.stdout.take().ok_or("the process has no stdout")?;
     let mut lines = BufReader::new(stdout).lines();
     loop {
-        let line = lines.next_line().await?.ok_or("the stoe never listened")?;
+        let line = lines.next_line().await?.ok_or("the stol never listened")?;
         if let Some((_, url)) = line.split_once(" listening on ") {
             return Ok(url.to_string());
         }
@@ -95,7 +95,7 @@ fn question() -> Value {
 }
 
 /// Decision 0025, point 9. A threading that says
-/// `"token": { "env": "STOE_TOKEN" }` guards every request but
+/// `"token": { "env": "STOL_TOKEN" }` guards every request but
 /// `GET /health`: one without `Authorization: Bearer <token>`, or with
 /// another token, is answered 401 with `WWW-Authenticate: Bearer` and
 /// nothing is done; a post refused is not held. One that carries it is
@@ -107,9 +107,9 @@ async fn token_guards_every_request_but_get_health() -> TestResult {
     let document = threading(
         "guarded-host.json",
         &weave,
-        Some(json!({ "env": "STOE_TOKEN" })),
+        Some(json!({ "env": "STOL_TOKEN" })),
     )?;
-    let mut process = stoe(&document, Some("s3cret")).spawn()?;
+    let mut process = stol(&document, Some("s3cret")).spawn()?;
     let base = listening(&mut process).await?;
     let client = reqwest::Client::new();
 
@@ -173,7 +173,7 @@ async fn token_guards_every_request_but_get_health() -> TestResult {
 async fn token_none_serves_every_request_and_says_it_is_open() -> TestResult {
     let weave = Scratch::holding("open.json", DESK)?;
     let document = threading("open-host.json", &weave, None)?;
-    let mut process = stoe(&document, Some("s3cret")).spawn()?;
+    let mut process = stol(&document, Some("s3cret")).spawn()?;
     let base = listening(&mut process).await?;
 
     let posted = reqwest::Client::new()
@@ -185,7 +185,7 @@ async fn token_none_serves_every_request_and_says_it_is_open() -> TestResult {
 
     let stderr = stopped(process).await?;
     assert!(stderr.contains("no token is set"), "{stderr}");
-    assert!(stderr.contains("this stoe is open"), "{stderr}");
+    assert!(stderr.contains("this stol is open"), "{stderr}");
     Ok(())
 }
 
@@ -198,15 +198,15 @@ async fn token_named_and_not_set_stops_the_host() -> TestResult {
     let document = threading(
         "unset-host.json",
         &weave,
-        Some(json!({ "env": "STOE_TOKEN" })),
+        Some(json!({ "env": "STOL_TOKEN" })),
     )?;
 
-    let output = stoe(&document, None).output().await?;
+    let output = stol(&document, None).output().await?;
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("the environment variable STOE_TOKEN is not set"),
+        stderr.contains("the environment variable STOL_TOKEN is not set"),
         "{stderr}"
     );
     Ok(())

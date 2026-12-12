@@ -1,8 +1,8 @@
 //! The contract every place passes, run against the laptop's adapter
 //! (decision 0035, point 5).
 //!
-//! **`STOE-host`.** The place here is the laptop as `stoe` runs it: a stoe
-//! started on a free local port ([`stoe::start_at`]), asked over real HTTP,
+//! **`STOL-host`.** The place here is the laptop as `stol` runs it: a stol
+//! started on a free local port ([`stol::start_at`]), asked over real HTTP,
 //! with real time and real processes. Each leaf of the contract's
 //! threading is run with `sh -c`, as it is written, after a line that says
 //! what it was handed; the program that is not there is run as a list, and
@@ -20,12 +20,12 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use stoe_engine::define::{Weave, read_duration};
-use stoe_host::host::reasons;
-use stoe_host::serve::WeaveId;
-use stoe_host::threading::{Adapter, Token};
-use stoe_server::command::{Leaf, Leaves};
-use stoe_server::stoe::{self, HostConfig, RunningStoe};
+use stol_engine::define::{Weave, read_duration};
+use stol_host::host::reasons;
+use stol_host::serve::WeaveId;
+use stol_host::threading::{Adapter, Token};
+use stol_server::command::{Leaf, Leaves};
+use stol_server::stol::{self, HostConfig, RunningStol};
 
 use contract::{Asked, Breaker, Case, Flaky, Place, Sent};
 
@@ -49,7 +49,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> std::io::Result<Self> {
-        let folder = format!("stoe-contract-{}-{name}", std::process::id());
+        let folder = format!("stol-contract-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(folder);
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path)?;
@@ -77,9 +77,9 @@ impl Drop for Scratch {
     }
 }
 
-/// The laptop serving the contract's stoe, and where it writes.
+/// The laptop serving the contract's stol, and where it writes.
 struct Laptop {
-    stoe: RunningStoe,
+    stol: RunningStol,
     client: reqwest::Client,
     breaker: Breaker,
     scratch: Scratch,
@@ -119,9 +119,9 @@ impl Laptop {
             .map_err(reasons)?;
         let breaker = Breaker::default();
         let store = Flaky::new(breaker.clone());
-        let stoe = stoe::start_at(("127.0.0.1", 0), parts, store, config).await?;
+        let stol = stol::start_at(("127.0.0.1", 0), parts, store, config).await?;
         Ok(Self {
-            stoe,
+            stol,
             client: reqwest::Client::new(),
             breaker,
             scratch,
@@ -153,7 +153,7 @@ impl Place for Laptop {
     async fn send(&mut self, asked: &Asked) -> Result<Sent, String> {
         let method = reqwest::Method::from_bytes(asked.method.as_bytes())
             .map_err(|error| error.to_string())?;
-        let url = format!("{}{}", self.stoe.base_url(), asked.target);
+        let url = format!("{}{}", self.stol.base_url(), asked.target);
         let mut request = self.client.request(method, url);
         if let Some(content_type) = asked.content_type {
             request = request.header(reqwest::header::CONTENT_TYPE, content_type);
@@ -199,7 +199,7 @@ impl Place for Laptop {
         let ended = |lines: &[String]| {
             let ended = lines
                 .iter()
-                .filter(|line| line.contains("\"stoelzl.command.ended\""))
+                .filter(|line| line.contains("\"stol.command.ended\""))
                 .count();
             ended >= said
         };
@@ -237,7 +237,7 @@ async fn check(name: &str) -> TestResult {
     let case = contract::case(name)?;
     let mut place = Laptop::open(&case).await?;
     let ran = contract::run(&mut place, &case).await;
-    place.stoe.shutdown().await;
+    place.stol.shutdown().await;
     ran?;
     Ok(())
 }
@@ -259,19 +259,19 @@ macro_rules! cases {
 }
 
 cases![
-    stoe_arrival_a_post_is_held,
-    stoe_side_channel_a_post_refused,
-    stoe_arrival_the_same_key_posted_twice,
+    stol_arrival_a_post_is_held,
+    stol_side_channel_a_post_refused,
+    stol_arrival_the_same_key_posted_twice,
     decision_0025_a_post_with_no_token,
-    stoe_http_each_refusal_route_gives,
-    stoe_http_submit_a_post_past_two_mebibytes,
-    stoe_exit_a_command_that_completes,
-    stoe_exit_a_command_that_fails,
-    stoe_exit_a_command_past_its_limit,
-    stoe_exit_a_command_that_never_starts,
-    stoe_gone_a_record_with_nowhere_to_go,
-    stoe_timeout_a_wait_that_ends,
-    stoe_timeout_a_wake_the_store_could_not_keep,
+    stol_http_each_refusal_route_gives,
+    stol_http_submit_a_post_past_two_mebibytes,
+    stol_exit_a_command_that_completes,
+    stol_exit_a_command_that_fails,
+    stol_exit_a_command_past_its_limit,
+    stol_exit_a_command_that_never_starts,
+    stol_gone_a_record_with_nowhere_to_go,
+    stol_timeout_a_wait_that_ends,
+    stol_timeout_a_wake_the_store_could_not_keep,
     decision_0035_an_ending_the_store_could_not_keep,
     decision_0035_a_never_started_ending_the_store_could_not_keep,
     decision_0035_a_refused_post_the_store_could_not_keep,

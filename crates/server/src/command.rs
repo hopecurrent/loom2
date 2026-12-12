@@ -1,7 +1,7 @@
 //! The host's commands: a state's command, run in a process group of its
 //! own, within its limit.
 //!
-//! **`STOE-verb`** / **`STOE-exit`** / **`STOE-command`.** A step returns
+//! **`STOL-verb`** / **`STOL-exit`** / **`STOL-command`.** A step returns
 //! each command it started, with its number. The host finds the command for
 //! its line (`found`): the threading's leaf of that
 //! name, else the file `leaves/<line>` beside the weave, else the line
@@ -28,7 +28,7 @@
 //! threading names an `image`, every command of the weave is run in a new
 //! container of it (`Container`): the program is `docker`, found on the
 //! `PATH`, and the command is
-//! `docker run --rm -i --name stoe-<the host's pid>-<the command's number>
+//! `docker run --rm -i --name stol-<the host's pid>-<the command's number>
 //! --entrypoint "" <image>` followed by what is run without one, `sh -c
 //! <line>` or the list. A name found in the `leaves/` folder is named
 //! `leaves/<name>`, relative to the image's working directory, as on a
@@ -55,15 +55,15 @@ use std::time::Duration;
 
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
-use stoe_core::Exited;
-use stoe_engine::Line;
-use stoe_engine::construct::{Command as EngineCommand, Verb};
-use stoe_host::host::{self, End};
-use stoe_host::serve::{self, Exit, STDERR_TAIL, command_not_started, command_out_of_time};
+use stol_core::Exited;
+use stol_engine::Line;
+use stol_engine::construct::{Command as EngineCommand, Verb};
+use stol_host::host::{self, End};
+use stol_host::serve::{self, Exit, STDERR_TAIL, command_not_started, command_out_of_time};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-pub use stoe_host::threading::{DEFAULT_LIMIT, Leaf, Leaves};
+pub use stol_host::threading::{DEFAULT_LIMIT, Leaf, Leaves};
 
 /// The path the file `leaves/<name>` in `folder` is run by, when it is
 /// there: its path on this machine, or, run `inside` an image,
@@ -79,7 +79,7 @@ fn leaf_file(folder: &Path, name: &str, inside: bool) -> Option<String> {
     })
 }
 
-/// **`STOE-command`.** The state's command `line` as it is run, and its
+/// **`STOL-command`.** The state's command `line` as it is run, and its
 /// limit, as [`Leaves::found`] finds it: the host's leaf of that name, else
 /// the file `leaves/<name>` in `folder`, `leaves/<name>` when it is run
 /// `inside` an image, else the line itself.
@@ -87,7 +87,7 @@ pub(crate) fn found(leaves: &Leaves, line: Line, folder: &Path, inside: bool) ->
     leaves.found(line, |name| leaf_file(folder, name, inside))
 }
 
-/// **`STOE-command`.** Why each of `commands` cannot be run, one line for
+/// **`STOL-command`.** Why each of `commands` cannot be run, one line for
 /// each, as [`unfound`] finds them: what a host's start refuses with.
 pub(crate) fn missing(leaves: &Leaves, commands: &[EngineCommand], folder: &Path) -> Vec<String> {
     unfound(leaves, commands, folder)
@@ -126,9 +126,9 @@ impl fmt::Display for Missing {
     }
 }
 
-/// **`STOE-command`.** Each of `commands` that cannot be run, found as
+/// **`STOL-command`.** Each of `commands` that cannot be run, found as
 /// `found` finds it, before any is started: what a
-/// host's start and `stoe check --host` both ask.
+/// host's start and `stol check --host` both ask.
 ///
 /// A command that is a name, a line or a list's first item, and that the
 /// host names no command for, is the file `leaves/<name>` in `folder`:
@@ -268,7 +268,7 @@ pub struct Ran {
 }
 
 impl Ran {
-    /// **`STOE-exit`.** How the command ended, as a way out reads it:
+    /// **`STOL-exit`.** How the command ended, as a way out reads it:
     /// completed on status 0, failed on any other end, and failed when it was
     /// not started or was killed at its limit.
     #[must_use]
@@ -280,7 +280,7 @@ impl Ran {
         serve::exited(Some(exit_of(*status, &words)))
     }
 
-    /// **`STOE-host`.** What the host writes of the command to its own
+    /// **`STOL-host`.** What the host writes of the command to its own
     /// standard error: the end of what the command wrote there,
     /// [`STDERR_TAIL`] bytes at most, trimmed; or why it has no exit.
     #[must_use]
@@ -365,7 +365,7 @@ pub async fn run_list(list: &[String], limit: Duration, stdin: Vec<u8>) -> Ran {
 pub(crate) struct Container {
     /// The image, as `docker run` takes it.
     image: String,
-    /// The container's name: `stoe-<the host's pid>-<the command's number>`.
+    /// The container's name: `stol-<the host's pid>-<the command's number>`.
     name: String,
     /// The variables it is handed, by name, each one set in the host's
     /// environment.
@@ -378,7 +378,7 @@ impl Container {
     pub(crate) fn of(image: &str, variables: &[String], number: u64) -> Self {
         Self {
             image: image.to_string(),
-            name: format!("stoe-{}-{number}", std::process::id()),
+            name: format!("stol-{}-{number}", std::process::id()),
             variables: variables
                 .iter()
                 .filter(|name| std::env::var_os(name).is_some())

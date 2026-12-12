@@ -13,9 +13,9 @@
 #
 # It is also what the Fly.io image starts from (containers/host/Dockerfile):
 # that image adds the host, which reads the weave and the threading from
-# /work. The entry stays stoe-command, the Worker's; the Fly.io image
+# /work. The entry stays stol-command, the Worker's; the Fly.io image
 # names its own.
-FROM stoe-command:local
+FROM stol-command:local
 
 # jq at a written version (decision 0029, point 1): Debian bookworm's.
 # When Debian replaces it, this build fails, and the version is changed
@@ -25,6 +25,6 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --chmod=755 leaves/validate /work/leaves/validate
-COPY issues.stoe.json threading.fly.json /work/
+COPY issues.stol.json threading.fly.json /work/
 
 WORKDIR /work

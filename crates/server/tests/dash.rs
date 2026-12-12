@@ -1,6 +1,6 @@
-//! Decision 0026, point 5, item 24.12: `stoe dash <threading>… [--port N]`
-//! serves one page on `127.0.0.1` that shows each stoe's health and what
-//! it holds. Run as a user runs it, as a process, beside stoes started
+//! Decision 0026, point 5, item 24.12: `stol dash <threading>… [--port N]`
+//! serves one page on `127.0.0.1` that shows each stol's health and what
+//! it holds. Run as a user runs it, as a process, beside stols started
 //! here; no spec id names the dashboard yet, so each test names the
 //! decision.
 
@@ -15,9 +15,9 @@ use axum::routing::get;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
-use stoe_host::serve::sha256;
-use stoe_server::stoe::RunningStoe;
-use stoe_server::threading::{self, Threading};
+use stol_host::serve::sha256;
+use stol_server::stol::RunningStol;
+use stol_server::threading::{self, Threading};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -35,7 +35,7 @@ const DESK: &str = r#"{
 }
 "#;
 
-/// The token the guarded stoes here are started with, and its variable.
+/// The token the guarded stols here are started with, and its variable.
 const SECRET: &str = "dash-s3cret-token";
 const VARIABLE: &str = "DASH_TEST_TOKEN";
 
@@ -44,7 +44,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn holding(name: &str, text: &str) -> std::io::Result<Self> {
-        let path = std::env::temp_dir().join(format!("stoe-dash-{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("stol-dash-{}-{name}", std::process::id()));
         std::fs::write(&path, text)?;
         Ok(Self(path))
     }
@@ -56,15 +56,15 @@ impl Drop for Scratch {
     }
 }
 
-/// A stoe started here from the weave `name`, with the token when
+/// A stol started here from the weave `name`, with the token when
 /// `guarded`, and the threading that says where it is.
-struct Stoe {
-    running: RunningStoe,
+struct Stol {
+    running: RunningStol,
     weave: Scratch,
     threading: Scratch,
 }
 
-async fn stoe(name: &str, guarded: bool) -> Result<Stoe, Box<dyn Error + Send + Sync>> {
+async fn stol(name: &str, guarded: bool) -> Result<Stol, Box<dyn Error + Send + Sync>> {
     let weave = Scratch::holding(&format!("{name}.json"), DESK)?;
     let mut document = json!({ "weave": weave.0, "port": 0 });
     if guarded {
@@ -76,14 +76,14 @@ async fn stoe(name: &str, guarded: bool) -> Result<Stoe, Box<dyn Error + Send + 
     let running = host.start().await?;
     document["port"] = json!(running.bound().port());
     let threading = Scratch::holding(&format!("{name}-threading.json"), &document.to_string())?;
-    Ok(Stoe {
+    Ok(Stol {
         running,
         weave,
         threading,
     })
 }
 
-/// `stoe dash`, running, and the address it serves on.
+/// `stol dash`, running, and the address it serves on.
 struct Dash {
     process: Child,
     url: String,
@@ -91,13 +91,13 @@ struct Dash {
 }
 
 impl Dash {
-    /// `stoe dash` started with `threadings` on a port the system picks,
+    /// `stol dash` started with `threadings` on a port the system picks,
     /// with the token's variable set when `token` is.
     async fn start(
         threadings: &[&PathBuf],
         token: bool,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_stoe"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_stol"));
         command
             .arg("dash")
             .args(threadings)
@@ -128,9 +128,9 @@ impl Dash {
         Ok((reply.status().as_u16(), reply.text().await?))
     }
 
-    /// What `GET /stoes` says.
-    async fn stoes(&self) -> Result<Vec<Value>, Box<dyn Error + Send + Sync>> {
-        let (status, body) = self.get("/stoes").await?;
+    /// What `GET /stols` says.
+    async fn stols(&self) -> Result<Vec<Value>, Box<dyn Error + Send + Sync>> {
+        let (status, body) = self.get("/stols").await?;
         assert_eq!(status, 200, "{body}");
         Ok(serde_json::from_str(&body)?)
     }
@@ -146,13 +146,13 @@ impl Dash {
     }
 }
 
-/// Post `record` to `stoe`, at its start or in `state`, with the token.
-async fn post(stoe: &RunningStoe, state: Option<&str>, record: &Value) -> TestResult {
+/// Post `record` to `stol`, at its start or in `state`, with the token.
+async fn post(stol: &RunningStol, state: Option<&str>, record: &Value) -> TestResult {
     let query = state
         .map(|state| format!("?state={state}"))
         .unwrap_or_default();
     let reply = reqwest::Client::new()
-        .post(format!("{}/records{query}", stoe.base_url()))
+        .post(format!("{}/records{query}", stol.base_url()))
         .bearer_auth(SECRET)
         .json(record)
         .send()
@@ -167,13 +167,13 @@ async fn closed_port() -> std::io::Result<u16> {
     listener.local_addr().map(|address| address.port())
 }
 
-/// Decision 0026, point 5. `stoe dash` serves one page, on `127.0.0.1`
+/// Decision 0026, point 5. `stol dash` serves one page, on `127.0.0.1`
 /// and nowhere else, built into the binary: it loads nothing from the
-/// network, asks the dashboard's own `stoes` and asks again every three
-/// seconds. It says where it serves and where each stoe is.
+/// network, asks the dashboard's own `stols` and asks again every three
+/// seconds. It says where it serves and where each stol is.
 #[tokio::test]
 async fn dash_serves_one_page_on_loopback_that_asks_again() -> TestResult {
-    let desk = stoe("page", false).await?;
+    let desk = stol("page", false).await?;
     let dash = Dash::start(&[&desk.threading.0], false).await?;
     assert!(dash.url.starts_with("http://127.0.0.1:"), "{}", dash.url);
     assert!(
@@ -196,7 +196,7 @@ async fn dash_serves_one_page_on_loopback_that_asks_again() -> TestResult {
     let page = reply.text().await?;
     assert!(page.starts_with("<!DOCTYPE html>"));
     assert!(
-        page.contains("fetch(\"stoes\""),
+        page.contains("fetch(\"stols\""),
         "the page asks the dashboard"
     );
     assert!(page.contains("const EVERY = 3000;"), "every three seconds");
@@ -214,13 +214,13 @@ async fn dash_serves_one_page_on_loopback_that_asks_again() -> TestResult {
 
     let (status, _) = dash.get("/nothing").await?;
     assert_eq!(status, 404);
-    // Decision 0033: `/looms`, the name `/stoes` had, is not served, and
+    // Decision 0033: `/looms`, the name `/stols` had, is not served, and
     // the reply says the path to ask.
     for old in ["/looms", "/looms/0/records/1"] {
         let (status, said) = dash.get(old).await?;
         assert_eq!(status, 404, "{old}");
         assert_eq!(
-            said, r#"{"error":"/looms is not served: ask /stoes"}"#,
+            said, r#"{"error":"/looms is not served: ask /stols"}"#,
             "{old}"
         );
     }
@@ -229,23 +229,23 @@ async fn dash_serves_one_page_on_loopback_that_asks_again() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, point 5. For each stoe, in the order the threadings
+/// Decision 0026, point 5. For each stol, in the order the threadings
 /// were given, the page is told its health from `GET /health` (up, the
 /// release, the weave's name and SHA-256), whether that SHA-256 is the
 /// weave file's here, and the number of records `GET /held` says are in
 /// each state, drawn in the weave as SVG.
 #[tokio::test]
-async fn dash_shows_health_and_what_each_stoe_holds() -> TestResult {
-    let first = stoe("held-first", true).await?;
-    let second = stoe("held-second", true).await?;
+async fn dash_shows_health_and_what_each_stol_holds() -> TestResult {
+    let first = stol("held-first", true).await?;
+    let second = stol("held-second", true).await?;
     post(&first.running, None, &json!({ "n": 1 })).await?;
     post(&first.running, None, &json!({ "n": 2 })).await?;
     post(&first.running, Some("done"), &json!({ "n": 3 })).await?;
     let dash = Dash::start(&[&first.threading.0, &second.threading.0], true).await?;
 
-    let stoes = dash.stoes().await?;
-    assert_eq!(stoes.len(), 2);
-    let seen = &stoes[0];
+    let stols = dash.stols().await?;
+    assert_eq!(stols.len(), 2);
+    let seen = &stols[0];
     assert_eq!(
         seen["threading"],
         json!(first.threading.0.display().to_string())
@@ -257,7 +257,7 @@ async fn dash_shows_health_and_what_each_stoe_holds() -> TestResult {
         seen["health"],
         json!({
             "up": true,
-            "release": stoe_host::serve::release_id(),
+            "release": stol_host::serve::release_id(),
             "version": seen["health"]["version"],
             "name": threading::name_of(&first.weave.0),
             "sha256": here,
@@ -278,11 +278,11 @@ async fn dash_shows_health_and_what_each_stoe_holds() -> TestResult {
     }
 
     assert_eq!(
-        stoes[1]["threading"],
+        stols[1]["threading"],
         json!(second.threading.0.display().to_string())
     );
-    assert_eq!(stoes[1]["held"], json!({ "states": {}, "total": 0 }));
-    let svg = stoes[1]["drawing"]["svg"].as_str().ok_or("no drawing")?;
+    assert_eq!(stols[1]["held"], json!({ "states": {}, "total": 0 }));
+    let svg = stols[1]["drawing"]["svg"].as_str().ok_or("no drawing")?;
     assert!(svg.contains("0 held"));
 
     dash.stop().await?;
@@ -292,17 +292,17 @@ async fn dash_shows_health_and_what_each_stoe_holds() -> TestResult {
 }
 
 /// Decision 0026, point 5. The page asks again, and what it is told is
-/// what the stoe holds now: a record posted between two asks is counted
+/// what the stol holds now: a record posted between two asks is counted
 /// in the second.
 #[tokio::test]
-async fn dash_says_what_a_stoe_holds_now() -> TestResult {
-    let desk = stoe("again", false).await?;
+async fn dash_says_what_a_stol_holds_now() -> TestResult {
+    let desk = stol("again", false).await?;
     let dash = Dash::start(&[&desk.threading.0], false).await?;
-    assert_eq!(dash.stoes().await?[0]["held"]["total"], json!(0));
+    assert_eq!(dash.stols().await?[0]["held"]["total"], json!(0));
     post(&desk.running, None, &json!({})).await?;
-    let stoes = dash.stoes().await?;
+    let stols = dash.stols().await?;
     assert_eq!(
-        stoes[0]["held"],
+        stols[0]["held"],
         json!({ "states": { "new": 1 }, "total": 1 })
     );
     dash.stop().await?;
@@ -311,16 +311,16 @@ async fn dash_says_what_a_stoe_holds_now() -> TestResult {
 }
 
 /// Decision 0026, point 5: "did I deploy what I thought". A weave file
-/// here that is not what the stoe runs is said: its SHA-256 is not the
-/// one the stoe says, and `same` is false. One that cannot be read is
+/// here that is not what the stol runs is said: its SHA-256 is not the
+/// one the stol says, and `same` is false. One that cannot be read is
 /// said too, and not drawn.
 #[tokio::test]
 async fn dash_says_when_the_weave_here_is_not_what_runs() -> TestResult {
-    let desk = stoe("changed", false).await?;
+    let desk = stol("changed", false).await?;
     let dash = Dash::start(&[&desk.threading.0], false).await?;
     let changed = DESK.replace("\"1h\"", "\"2h\"");
     std::fs::write(&desk.weave.0, &changed)?;
-    let seen = &dash.stoes().await?[0];
+    let seen = &dash.stols().await?[0];
     assert_eq!(seen["health"]["sha256"], json!(sha256(DESK.as_bytes())));
     assert_eq!(seen["weave"]["sha256"], json!(sha256(changed.as_bytes())));
     assert_eq!(seen["weave"]["same"], json!(false));
@@ -331,7 +331,7 @@ async fn dash_says_when_the_weave_here_is_not_what_runs() -> TestResult {
         &desk.weave.0,
         "{ \"weavecode\": 0.1, \"start\": \"nowhere\", \"state\": {} }",
     )?;
-    let seen = &dash.stoes().await?[0];
+    let seen = &dash.stols().await?[0];
     assert!(seen["drawing"].get("svg").is_none());
     assert!(
         !seen["drawing"]["faults"]
@@ -341,7 +341,7 @@ async fn dash_says_when_the_weave_here_is_not_what_runs() -> TestResult {
     );
 
     std::fs::remove_file(&desk.weave.0)?;
-    let seen = &dash.stoes().await?[0];
+    let seen = &dash.stols().await?[0];
     assert!(seen["weave"]["error"].is_string(), "{seen}");
     assert!(seen["drawing"]["faults"].is_array());
     assert_eq!(seen["health"]["up"], json!(true));
@@ -351,12 +351,12 @@ async fn dash_says_when_the_weave_here_is_not_what_runs() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, point 5, item 25.5a (`STOE-host`): run from another
+/// Decision 0026, point 5, item 25.5a (`STOL-host`): run from another
 /// folder, `dash` finds the weave a threading names beside the threading,
-/// as the host does, and says the stoe runs what is here.
+/// as the host does, and says the stol runs what is here.
 #[tokio::test]
 async fn dash_finds_the_weave_beside_the_threading() -> TestResult {
-    let desk = stoe("beside", false).await?;
+    let desk = stol("beside", false).await?;
     let name = desk
         .weave
         .0
@@ -368,7 +368,7 @@ async fn dash_finds_the_weave_beside_the_threading() -> TestResult {
     assert_ne!(std::env::current_dir()?, std::env::temp_dir());
 
     let dash = Dash::start(&[&threading.0], false).await?;
-    let seen = &dash.stoes().await?[0];
+    let seen = &dash.stols().await?[0];
     assert_eq!(seen["weave"]["path"], json!(desk.weave.0), "{seen}");
     assert_eq!(seen["weave"]["same"], json!(true), "{seen}");
 
@@ -377,36 +377,36 @@ async fn dash_finds_the_weave_beside_the_threading() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, point 5. A stoe that does not answer is shown as down,
+/// Decision 0026, point 5. A stol that does not answer is shown as down,
 /// with why, and its weave is still drawn, with no counts; the page does
-/// not fail, and the stoe that answers beside it is shown as ever.
+/// not fail, and the stol that answers beside it is shown as ever.
 #[tokio::test]
-async fn a_stoe_that_does_not_answer_is_shown_down() -> TestResult {
-    let up = stoe("up", false).await?;
+async fn a_stol_that_does_not_answer_is_shown_down() -> TestResult {
+    let up = stol("up", false).await?;
     let weave = Scratch::holding("gone.json", DESK)?;
     let gone = json!({ "weave": weave.0, "port": closed_port().await? });
     let gone = Scratch::holding("gone-threading.json", &gone.to_string())?;
     let dash = Dash::start(&[&gone.0, &up.threading.0], false).await?;
 
-    let stoes = dash.stoes().await?;
-    assert_eq!(stoes[0]["health"]["up"], json!(false));
-    assert!(stoes[0]["health"]["reason"].is_string());
-    assert!(stoes[0]["held"]["error"].is_string());
-    assert_eq!(stoes[0]["weave"]["same"], Value::Null);
-    let svg = stoes[0]["drawing"]["svg"].as_str().ok_or("no drawing")?;
+    let stols = dash.stols().await?;
+    assert_eq!(stols[0]["health"]["up"], json!(false));
+    assert!(stols[0]["health"]["reason"].is_string());
+    assert!(stols[0]["held"]["error"].is_string());
+    assert_eq!(stols[0]["weave"]["same"], Value::Null);
+    let svg = stols[0]["drawing"]["svg"].as_str().ok_or("no drawing")?;
     assert!(!svg.contains(" held"));
-    assert_eq!(stoes[1]["health"]["up"], json!(true));
+    assert_eq!(stols[1]["health"]["up"], json!(true));
 
     dash.stop().await?;
     up.running.shutdown().await;
     Ok(())
 }
 
-/// What a stoe made up here was asked: each request's method, path and
+/// What a stol made up here was asked: each request's method, path and
 /// `Authorization`.
 type Asked = Arc<Mutex<Vec<(String, String, Option<String>)>>>;
 
-/// A stoe made up here that answers `/health` with `health` and `/held`
+/// A stol made up here that answers `/health` with `health` and `/held`
 /// with `held`, and writes down what it is asked. Its address.
 async fn made_up(health: (u16, String), held: (u16, String), asked: Asked) -> std::io::Result<u16> {
     let answer = |reply: (u16, String)| {
@@ -439,9 +439,9 @@ async fn made_up(health: (u16, String), held: (u16, String), asked: Asked) -> st
     Ok(port)
 }
 
-/// Decision 0026, point 5. The dashboard asks each stoe `GET /health`
+/// Decision 0026, point 5. The dashboard asks each stol `GET /health`
 /// without the token and `GET /held` with it, and nothing else: it changes
-/// nothing on any stoe. The token reaches neither the page nor what the
+/// nothing on any stol. The token reaches neither the page nor what the
 /// page is told; only its variable's name does.
 #[tokio::test]
 async fn dash_asks_only_and_keeps_the_token_from_the_page() -> TestResult {
@@ -461,21 +461,21 @@ async fn dash_asks_only_and_keeps_the_token_from_the_page() -> TestResult {
     let dash = Dash::start(&[&threading.0], true).await?;
 
     let (_, page) = dash.get("/").await?;
-    let (_, told) = dash.get("/stoes").await?;
+    let (_, told) = dash.get("/stols").await?;
     assert!(!page.contains(SECRET) && !told.contains(SECRET));
-    let stoes: Vec<Value> = serde_json::from_str(&told)?;
-    assert_eq!(stoes[0]["token"], json!(VARIABLE));
+    let stols: Vec<Value> = serde_json::from_str(&told)?;
+    assert_eq!(stols[0]["token"], json!(VARIABLE));
     assert_eq!(
-        stoes[0]["address"],
+        stols[0]["address"],
         json!(format!("http://127.0.0.1:{port}"))
     );
-    assert_eq!(stoes[0]["health"]["name"], json!("desk"));
+    assert_eq!(stols[0]["health"]["name"], json!("desk"));
     assert_eq!(
-        stoes[0]["weave"]["same"],
+        stols[0]["weave"]["same"],
         Value::Null,
-        "the stoe said no SHA-256"
+        "the stol said no SHA-256"
     );
-    assert_eq!(stoes[0]["held"]["states"], json!({ "new": 1 }));
+    assert_eq!(stols[0]["held"]["states"], json!({ "new": 1 }));
 
     let asked = asked.lock().map_err(|_| "poisoned")?.clone();
     assert_eq!(asked.len(), 2, "{asked:?}");
@@ -488,13 +488,13 @@ async fn dash_asks_only_and_keeps_the_token_from_the_page() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, point 5. A stoe whose answers are not a stoe's is
+/// Decision 0026, point 5. A stol whose answers are not a stol's is
 /// shown as down, or its holdings as not read, with why: a health that is
 /// not 200, not JSON, or not `pass`; a held that is refused or not a
 /// list. A token whose variable is not set is said, and `/held` is not
 /// asked without it.
 #[tokio::test]
-async fn answers_that_are_not_a_stoes_are_said() -> TestResult {
+async fn answers_that_are_not_a_stols_are_said() -> TestResult {
     let weave = Scratch::holding("odd.json", DESK)?;
     let answers = [
         ((503, String::new()), (401, String::new()), "503", "401"),
@@ -533,8 +533,8 @@ async fn answers_that_are_not_a_stoes_are_said() -> TestResult {
     let paths: Vec<&PathBuf> = threadings.iter().map(|scratch| &scratch.0).collect();
     let dash = Dash::start(&paths, false).await?;
 
-    let stoes = dash.stoes().await?;
-    for (seen, (down, unread)) in stoes.iter().zip(&expected) {
+    let stols = dash.stols().await?;
+    for (seen, (down, unread)) in stols.iter().zip(&expected) {
         assert_eq!(seen["health"]["up"], json!(false), "{seen}");
         let reason = seen["health"]["reason"].as_str().ok_or("no reason")?;
         assert!(reason.contains(down), "{reason}");
@@ -545,22 +545,22 @@ async fn answers_that_are_not_a_stoes_are_said() -> TestResult {
             assert!(error.contains(unread), "{error}");
         }
     }
-    let error = stoes[3]["held"]["error"].as_str().ok_or("no error")?;
+    let error = stols[3]["held"]["error"].as_str().ok_or("no error")?;
     assert!(error.contains(VARIABLE), "{error}");
     dash.stop().await?;
     Ok(())
 }
 
 /// Decision 0026, point 5. A threading that cannot be read, or that
-/// names no weave, refuses the start: `stoe dash` exits 1 and says why.
+/// names no weave, refuses the start: `stol dash` exits 1 and says why.
 /// One with no threading is refused by the command line.
 #[tokio::test]
 async fn a_threading_that_cannot_be_read_refuses_the_start() -> TestResult {
     let missing =
-        std::env::temp_dir().join(format!("stoe-dash-{}-missing.json", std::process::id()));
+        std::env::temp_dir().join(format!("stol-dash-{}-missing.json", std::process::id()));
     let nameless = Scratch::holding("nameless.json", "{ \"port\": 3000 }")?;
     for threading in [&missing, &nameless.0] {
-        let output = Command::new(env!("CARGO_BIN_EXE_stoe"))
+        let output = Command::new(env!("CARGO_BIN_EXE_stol"))
             .arg("dash")
             .arg(threading)
             .output()
@@ -569,7 +569,7 @@ async fn a_threading_that_cannot_be_read_refuses_the_start() -> TestResult {
         let said = String::from_utf8(output.stderr)?;
         assert!(said.contains(&threading.display().to_string()), "{said}");
     }
-    let output = Command::new(env!("CARGO_BIN_EXE_stoe"))
+    let output = Command::new(env!("CARGO_BIN_EXE_stol"))
         .arg("dash")
         .output()
         .await?;
@@ -588,7 +588,7 @@ async fn a_port_in_use_refuses_the_start() -> TestResult {
         "taken-threading.json",
         &json!({ "weave": weave.0 }).to_string(),
     )?;
-    let output = Command::new(env!("CARGO_BIN_EXE_stoe"))
+    let output = Command::new(env!("CARGO_BIN_EXE_stol"))
         .arg("dash")
         .arg(&threading.0)
         .args(["--port", &port.to_string()])
@@ -601,7 +601,7 @@ async fn a_port_in_use_refuses_the_start() -> TestResult {
 }
 
 /// Decision 0032, with decision 0026, point 5. A threading and a weave
-/// that each say `"$schema"` are read by `dash` as by the host: the stoe
+/// that each say `"$schema"` are read by `dash` as by the host: the stol
 /// is shown, its weave drawn and the same as the one that runs.
 #[tokio::test]
 async fn dash_reads_a_threading_and_a_weave_that_say_their_schema() -> TestResult {
@@ -623,7 +623,7 @@ async fn dash_reads_a_threading_and_a_weave_that_say_their_schema() -> TestResul
     let threading = Scratch::holding("schema-threading.json", &document.to_string())?;
 
     let dash = Dash::start(&[&threading.0], false).await?;
-    let seen = &dash.stoes().await?[0];
+    let seen = &dash.stols().await?[0];
     assert_eq!(seen["health"]["up"], json!(true), "{seen}");
     assert_eq!(seen["weave"]["sha256"], json!(sha256(text.as_bytes())));
     assert_eq!(seen["weave"]["same"], json!(true), "{seen}");

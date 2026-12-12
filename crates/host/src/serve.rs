@@ -1,8 +1,8 @@
-//! What a host replies: a stoe's HTTP surface, decided with no HTTP in it.
+//! What a host replies: a stol's HTTP surface, decided with no HTTP in it.
 //!
-//! **`STOE-http-manifest`**, **`STOE-http-held`**, **`STOE-http-submit`.** A
+//! **`STOL-http-manifest`**, **`STOL-http-held`**, **`STOL-http-submit`.** A
 //! host has the socket; what goes back over it is decided here, once, so a
-//! stoe replies to the same request the same way whatever hosts it: a process,
+//! stol replies to the same request the same way whatever hosts it: a process,
 //! a Durable Object, a test. Nothing here reads a request or writes a
 //! response. A [`Reply`] is a status and a JSON body, and the host sends it.
 //!
@@ -10,18 +10,18 @@
 //! - One post is read: its body is the record ([`posted`]), and its
 //!   `Idempotency-Key` ([`idempotency_key`]) is the post's own ID. The
 //!   record is handed to `step` by the host, which drops a post whose key
-//!   it handed before (`STOE-arrival`), and replied to ([`verdict`],
+//!   it handed before (`STOL-arrival`), and replied to ([`verdict`],
 //!   [`Reply::submitted`]).
-//! - [`held`] and [`Reply::held`]: every record the stoe holds, each as it
+//! - [`held`] and [`Reply::held`]: every record the stol holds, each as it
 //!   stands now, at [`HELD_PATH`]. It reads the store through [`Served`].
 //!
 //! - [`record`] and [`Reply::record`]: one record with its log, at
 //!   `GET /records/{id}` ([`WithLog`]). It reads the store through
 //!   [`Served::held_under`].
-//! - [`Reply::health`]: that the stoe is running, and what it is, at
+//! - [`Reply::health`]: that the stol is running, and what it is, at
 //!   [`HEALTH_PATH`].
 //!
-//! **`STOE-no-produce`.** Nothing produced is served: a stoe serves no
+//! **`STOL-no-produce`.** Nothing produced is served: a stol serves no
 //! `GET /records/{type}`.
 
 use std::fmt::{self, Display};
@@ -30,41 +30,41 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use stoe_core::{Exited, StoeManifest};
+use stol_core::{Exited, StolManifest};
 
-use stoe_engine::record::{Entry, Held, Unwritable};
-use stoe_engine::step::{Engine, Outcome, Reason, StepError};
-use stoe_engine::store::{MemoryStore, Store};
+use stol_engine::record::{Entry, Held, Unwritable};
+use stol_engine::step::{Engine, Outcome, Reason, StepError};
+use stol_engine::store::{MemoryStore, Store};
 
-/// Where a stoe serves its manifest (`STOE-http-manifest`).
-pub const MANIFEST_PATH: &str = "/.well-known/stoe.json";
+/// Where a stol serves its manifest (`STOL-http-manifest`).
+pub const MANIFEST_PATH: &str = "/.well-known/stol.json";
 
-/// Where a stoe accepts records (`STOE-http-submit`).
+/// Where a stol accepts records (`STOL-http-submit`).
 pub const RECORDS_PATH: &str = "/records";
 
-/// The request header that is a post's own ID (`STOE-arrival`): the IETF
+/// The request header that is a post's own ID (`STOL-arrival`): the IETF
 /// httpapi weave "The Idempotency-Key HTTP Header Field" (decision 0025,
 /// the standing rule).
 pub const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
 
-/// Where a stoe serves every record it holds: `GET /held`
-/// (`STOE-http-held`).
+/// Where a stol serves every record it holds: `GET /held`
+/// (`STOL-http-held`).
 pub const HELD_PATH: &str = "/held";
 
-/// Where a stoe says it is running and what it is: `GET /health`, served
+/// Where a stol says it is running and what it is: `GET /health`, served
 /// with or without the token (decision 0025). The threading's
-/// `OPEN_PATH`, in `stoe-host`, is read from here.
+/// `OPEN_PATH`, in `stol-host`, is read from here.
 pub const HEALTH_PATH: &str = "/health";
 
 /// The media type the health reply is sent as, from the IETF weave
 /// "Health Check Response Format for HTTP APIs".
 pub const HEALTH_TYPE: &str = "application/health+json";
 
-/// The weavecode version a stoe says in its health reply: the one its
+/// The weavecode version a stol says in its health reply: the one its
 /// reader reads (decision 0039, point 17).
-pub use stoe_engine::define::WEAVECODE_VERSION;
+pub use stol_engine::define::WEAVECODE_VERSION;
 
-/// The build of this stoe: the crate's version and, when the build was
+/// The build of this stol: the crate's version and, when the build was
 /// told one in `GITHUB_SHA` or `WORKERS_CI_COMMIT_SHA`, its git commit, as
 /// semver build metadata: `0.1.0+1a2b3c4d5e6f`.
 #[must_use]
@@ -83,14 +83,14 @@ pub fn release_of(version: &str, commit: Option<&str>) -> String {
     }
 }
 
-/// What a stoe says of the weave it runs: its name, and the SHA-256 of
+/// What a stol says of the weave it runs: its name, and the SHA-256 of
 /// the weave's bytes as the host was handed them, in lower-case hex.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WeaveId {
-    /// The stoe's name, as its manifest says it.
+    /// The stol's name, as its manifest says it.
     pub name: String,
     /// The SHA-256 of the weave's bytes; none when the host was handed no
-    /// bytes, only a stoe's parts.
+    /// bytes, only a stol's parts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
 }
@@ -129,7 +129,7 @@ pub enum Exit<'a> {
 /// How much of the end of a command's stderr a host says, in bytes.
 pub const STDERR_TAIL: usize = 2_000;
 
-/// **`STOE-exit`.** How a state's command ended, as a way out reads it: the
+/// **`STOL-exit`.** How a state's command ended, as a way out reads it: the
 /// one reading of an exit, for both hosts. `exit` is how it came to its end,
 /// or `None` for a command that could not be started or was still running
 /// at its time limit.
@@ -152,7 +152,7 @@ pub fn exited(exit: Option<Exit<'_>>) -> Exited {
 pub fn command_out_of_time(limit: Duration) -> String {
     format!(
         "the command ran out of time: it was still running after its limit of {}, and was killed",
-        stoe_engine::define::write_duration(limit)
+        stol_engine::define::write_duration(limit)
     )
 }
 
@@ -162,15 +162,15 @@ pub fn command_not_started(reason: &str) -> String {
     format!("the command could not be started: {reason}")
 }
 
-/// The reason a submit was refused (`STOE-http-submit`).
+/// The reason a submit was refused (`STOL-http-submit`).
 ///
-/// `Gate` is the stoe's reply about the record's substance; `Shape` is its
-/// reply about the post's form; `Local` is the stoe's own failure, not
+/// `Gate` is the stol's reply about the record's substance; `Shape` is its
+/// reply about the post's form; `Local` is the stol's own failure, not
 /// the sender's. The three are exhaustive so that a new variant breaks
 /// [`SubmitError::status`] at compile time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubmitError {
-    /// The stoe's gate refused the record.
+    /// The stol's gate refused the record.
     Gate {
         /// Why the gate refused it.
         message: String,
@@ -213,10 +213,10 @@ impl Display for SubmitError {
 
 impl std::error::Error for SubmitError {}
 
-/// A store a host can serve a stoe's records from.
+/// A store a host can serve a stol's records from.
 ///
 /// The engine's [`Store`] returns what a step asks. A host also replies to
-/// `GET /held`, which asks for every record the stoe holds. A store replies
+/// `GET /held`, which asks for every record the stol holds. A store replies
 /// from wherever it keeps them.
 pub trait Served<R>: Store<R> {
     /// Every record held, in the order each was first saved.
@@ -250,7 +250,7 @@ impl<R: Clone> Served<R> for MemoryStore<R> {
 
 /// One record with its log, as `GET /records/{id}` shows it (decision
 /// 0025, points 7 and 8): `{"id", "state", "since", "log", "record"}`. The
-/// stoe's own facts of the record sit beside it, and the record is as it
+/// stol's own facts of the record sit beside it, and the record is as it
 /// stands now, with no `state` written into it. `GET /held` serves no log.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WithLog {
@@ -348,8 +348,8 @@ where
     with_log(&held).map(Some).map_err(StepError::Unwritable)
 }
 
-/// **`STOE-http-held`.** A held record as `GET /held` shows it:
-/// `{"id", "state", "since", "record"}`. The stoe's own facts of the
+/// **`STOL-http-held`.** A held record as `GET /held` shows it:
+/// `{"id", "state", "since", "record"}`. The stol's own facts of the
 /// record sit beside it, and the record is as it stands now (decision 0025,
 /// point 8): it has a `state` field only when its sender wrote one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -375,9 +375,9 @@ pub struct Reply {
 }
 
 impl Reply {
-    /// `GET /.well-known/stoe.json`: the manifest, 200.
+    /// `GET /.well-known/stol.json`: the manifest, 200.
     #[must_use]
-    pub fn manifest(manifest: &StoeManifest) -> Self {
+    pub fn manifest(manifest: &StolManifest) -> Self {
         Self {
             status: 200,
             // A manifest is strings and lists of them, which are always written.
@@ -385,7 +385,7 @@ impl Reply {
         }
     }
 
-    /// `GET /health`: 200, and that the stoe is running and what it is, in
+    /// `GET /health`: 200, and that the stol is running and what it is, in
     /// the health check response format, sent as [`HEALTH_TYPE`]:
     /// `status` `pass`, `releaseId` the build ([`release_id`]), `version`
     /// the weavecode version, and `weave`.
@@ -421,7 +421,7 @@ impl Reply {
 
     /// `GET /held`, as replied to: 200 and the records as they stand. A
     /// store that could not be read is a 500 with the same JSON error body a
-    /// refused submit gets: the failure is this stoe's, not the caller's.
+    /// refused submit gets: the failure is this stol's, not the caller's.
     #[must_use]
     pub fn held<E: Display>(result: Result<Vec<AsItStands>, E>) -> Self {
         match result {
@@ -481,7 +481,7 @@ pub fn posted(body: Value) -> Result<Value, SubmitError> {
 }
 
 /// The post's own ID, read from its `Idempotency-Key` header, when it has
-/// one (`STOE-arrival`). With no header, every post is new.
+/// one (`STOL-arrival`). With no header, every post is new.
 ///
 /// The weave makes the header an Item Structured Field whose value is a
 /// String (RFC 9651, section 3.3.3): in double quotes, printable ASCII,
@@ -529,7 +529,7 @@ fn sf_string(value: &str) -> Option<String> {
 ///
 /// # Errors
 ///
-/// A record this stoe cannot read is a shape error, and nothing is held for
+/// A record this stol cannot read is a shape error, and nothing is held for
 /// it. The gate's error is a gate error. A step that failed is
 /// [`SubmitError::Local`] carrying the step's error as it reads: a store
 /// that could not write starts `record store:` ([`StepError`]). A sender
@@ -552,7 +552,7 @@ pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<String
 }
 
 /// A held record as it stands now, under the ID the store handed out for
-/// it, with since when it has been in its state (`STOE-http-held`:
+/// it, with since when it has been in its state (`STOL-http-held`:
 /// computed from the domain record).
 ///
 /// `since` is the store's to know, not a field of the record: it is
@@ -608,7 +608,7 @@ fn rfc3339(millis: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{milli:03}Z")
 }
 
-/// **`STOE-http-held`.** `GET /held`: every record the stoe holds, as it
+/// **`STOL-http-held`.** `GET /held`: every record the stol holds, as it
 /// stands now ([`as_it_stands`]): with the ID the store handed out and
 /// since when it has been in its state, in the order each was first saved.
 ///

@@ -1,4 +1,4 @@
-//! `GET /health` on the Worker: a stoe says it is running and what it is,
+//! `GET /health` on the Worker: a stol says it is running and what it is,
 //! to anyone, token or none.
 //!
 //! The spec has no requirement id for it yet: these tests cite decision
@@ -9,10 +9,10 @@ mod support;
 use std::error::Error;
 
 use serde_json::{Value, json};
-use stoe_host::serve::{release_id, sha256};
-use stoe_host::threading::Token;
-use stoe_worker::host::{Config, Host};
-use stoe_worker::http::{Request, Response, Route, route};
+use stol_host::serve::{release_id, sha256};
+use stol_host::threading::Token;
+use stol_worker::host::{Config, Host};
+use stol_worker::http::{Request, Response, Route, route};
 
 use support::{Sqlite, dev};
 
@@ -22,7 +22,7 @@ use support::{Sqlite, dev};
 /// Worker was handed it. It is served without the token, where `GET /held`
 /// is not.
 #[test]
-fn health_says_the_stoe_runs_and_what_it_is_on_the_worker() -> Result<(), Box<dyn Error>> {
+fn health_says_the_stol_runs_and_what_it_is_on_the_worker() -> Result<(), Box<dyn Error>> {
     let config = Config {
         token: Token::new("s3cret"),
         ..Config::read(&dev(), "https://issues.example.workers.dev")
@@ -74,7 +74,7 @@ fn health_takes_get_and_head_only() {
     );
 }
 
-/// **`STOE-host`**, decision 0032, with decision 0025. The Worker starts
+/// **`STOL-host`**, decision 0032, with decision 0025. The Worker starts
 /// from a `HOST` threading and a weave that each say `"$schema"`, read and
 /// set aside. `/health` says the SHA-256 of the weave as the Worker was
 /// handed it, the `$schema` key with it, so not that of the same weave

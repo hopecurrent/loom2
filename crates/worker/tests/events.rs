@@ -12,12 +12,12 @@ use std::error::Error;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use stoe_core::Expr;
-use stoe_engine::define::Weave;
-use stoe_host::event::{CONTENT_TYPE, Kind};
-use stoe_worker::host::{Config, Host, POST_LIMIT, Post};
-use stoe_worker::http::{Request, Response};
-use stoe_worker::leaf::{Ended, Finished};
+use stol_core::Expr;
+use stol_engine::define::Weave;
+use stol_host::event::{CONTENT_TYPE, Kind};
+use stol_worker::host::{Config, Host, POST_LIMIT, Post};
+use stol_worker::http::{Request, Response};
+use stol_worker::leaf::{Ended, Finished};
 
 use support::{Sqlite, carrying};
 
@@ -66,7 +66,7 @@ fn host_with(adapters: &Value, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
 fn every() -> Value {
     json!([{
         "url": "https://hooks.test/events?key=q",
-        "headers": { "X-Key": { "env": "HOOK_KEY" }, "X-Team": "stoe" }
+        "headers": { "X-Key": { "env": "HOOK_KEY" }, "X-Team": "stol" }
     }])
 }
 
@@ -144,7 +144,7 @@ fn decision_0025_a_worker_posts_each_of_the_six_events_to_its_address() -> TestR
             post.headers,
             [
                 ("X-Key".to_string(), "k-123".to_string()),
-                ("X-Team".to_string(), "stoe".to_string()),
+                ("X-Team".to_string(), "stol".to_string()),
             ]
         );
     }
@@ -189,7 +189,7 @@ fn decision_0025_a_worker_posts_each_of_the_six_events_to_its_address() -> TestR
     assert_eq!(events[5]["data"]["reason"], "Refused");
     assert_eq!(
         events[5]["data"]["message"],
-        "\"nowhere\" is not a state the stoe has"
+        "\"nowhere\" is not a state the stol has"
     );
     assert!(host.posts().is_empty(), "each is said once");
     Ok(())
@@ -202,7 +202,7 @@ fn decision_0025_a_worker_posts_each_of_the_six_events_to_its_address() -> TestR
 fn decision_0025_each_event_is_posted_to_every_address_that_takes_its_type() -> TestResult {
     let adapters = json!([
         { "url": "https://all.test/" },
-        { "url": "https://moves.test/", "events": ["stoelzl.record.moved", "stoelzl.record.gone"] }
+        { "url": "https://moves.test/", "events": ["stol.record.moved", "stol.record.gone"] }
     ]);
     let mut host = host_with(&adapters, &Sqlite::new()?)?;
     host.fetch(&post("c1", json!({ "green": false }))?, 2_000);
@@ -294,7 +294,7 @@ fn decision_0025_a_header_reads_a_worker_secret_and_one_not_set_stops_the_start(
 /// post's `Debug`, not in the line for a post that failed, not in an error.
 #[test]
 fn decision_0031_point_2_a_worker_reads_an_adapters_address_from_a_variable() -> TestResult {
-    let address = "https://ch.example.com:8443/?query=INSERT%20INTO%20stoe_events";
+    let address = "https://ch.example.com:8443/?query=INSERT%20INTO%20stol_events";
     let lookup = |name: &str| match name {
         "CLICKHOUSE_URL" => Some(address.to_string()),
         other => secrets(other),
@@ -328,7 +328,7 @@ fn decision_0031_point_2_a_worker_reads_an_adapters_address_from_a_variable() ->
         let line = post.failed(&format!("could not reach {address}"));
         assert_eq!(
             line,
-            "stoe: adapter $CLICKHOUSE_URL: an event was not posted: could not reach $CLICKHOUSE_URL"
+            "stol: adapter $CLICKHOUSE_URL: an event was not posted: could not reach $CLICKHOUSE_URL"
         );
     }
 
@@ -425,7 +425,7 @@ fn decision_0025_event_ids_are_unique_across_restarts_of_the_object() -> TestRes
 }
 
 /// **Decision 0025, point 2.** Saying an event changes nothing else: a
-/// stoe with an address replies to each request, and moves each record,
+/// stol with an address replies to each request, and moves each record,
 /// as one with none. What becomes of a post is not the host's to know; a
 /// post not made is one line in the log, naming the address up to its
 /// query, and each is given up after ten seconds, as on the laptop.
@@ -454,7 +454,7 @@ fn decision_0025_a_post_stops_nothing_and_a_failed_one_is_one_line() -> TestResu
     let line = posted.failed("the address answered 503: busy");
     assert_eq!(
         line,
-        "stoe: adapter https://hooks.test/events: an event was not posted: the address answered 503: busy"
+        "stol: adapter https://hooks.test/events: an event was not posted: the address answered 503: busy"
     );
     assert_eq!(line.lines().count(), 1);
     assert_eq!(POST_LIMIT, Duration::from_secs(10));

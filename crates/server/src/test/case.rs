@@ -33,7 +33,7 @@ pub(super) struct Answer {
     /// Fields laid over the record, which is then what the command prints.
     #[serde(default)]
     pub set: Map<String, Value>,
-    /// Records posted to the same stoe before the command ends.
+    /// Records posted to the same stol before the command ends.
     #[serde(default)]
     pub post: Vec<Value>,
     /// What the command writes on its standard error.
@@ -85,15 +85,15 @@ pub(super) fn id(record: &Value) -> Option<String> {
 
 /// The weave of a case in `folder`. A case that names one, `named`, names
 /// it from its own folder. For one that names none, with `<name>` the
-/// folder's name: the nearest `<name>.stoe.json` or
-/// `<name>/<name>.stoe.json` in the case's folder or a folder above it.
+/// folder's name: the nearest `<name>.stol.json` or
+/// `<name>/<name>.stol.json` in the case's folder or a folder above it.
 pub(super) fn weave_of(folder: &Path, named: Option<&str>) -> Option<PathBuf> {
     if let Some(named) = named {
         return Some(folder.join(named));
     }
     let whole = std::fs::canonicalize(folder).ok()?;
     let name = name_of_folder(folder);
-    let file = format!("{name}.stoe.json");
+    let file = format!("{name}.stol.json");
     let mut above = Some(folder.to_path_buf());
     let mut whole = Some(whole.as_path());
     while let (Some(at), Some(real)) = (above, whole) {
@@ -117,7 +117,7 @@ pub(super) fn weave_of(folder: &Path, named: Option<&str>) -> Option<PathBuf> {
 pub(super) fn no_weave(folder: &Path) -> String {
     let name = name_of_folder(folder);
     format!(
-        "the case names no weave, and no {name}.stoe.json or {name}/{name}.stoe.json is in its \
+        "the case names no weave, and no {name}.stol.json or {name}/{name}.stol.json is in its \
          folder or above it: say which with \"weave\""
     )
 }

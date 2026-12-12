@@ -1,50 +1,50 @@
 //! One record, stepped: the strictly pure function under `step`.
 //!
-//! **`STOE-step-record`.** [`step_record`] depends only on the record, the
+//! **`STOL-step-record`.** [`step_record`] depends only on the record, the
 //! time it entered its state, and the time now.
 //! It reads no store, no clock and no other record, so it can be called by
 //! hand with nothing else in reach.
 //!
-//! **`STOE-entry`.** An arriving record is a record of its own (decision
+//! **`STOL-entry`.** An arriving record is a record of its own (decision
 //! 0014): [`place`] makes it one, in its entry state. The ID it is held
 //! under is the store's to hand out (decision 0019, point 3). The state it
 //! is in is kept beside it, in [`Held`] (decision 0025, point 8): a `state`
 //! its sender wrote in it is a field like any other.
 //! Nothing of an arriving record is ever written onto another.
 //!
-//! **`STOE-ladder`.** A record takes the first way out of its state that is
+//! **`STOL-ladder`.** A record takes the first way out of its state that is
 //! open, and at most one.
 //!
 //! Nothing is performed here, and nothing is produced
-//! (**`STOE-no-produce`**).
+//! (**`STOL-no-produce`**).
 
 use std::fmt;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use stoe_core::{Exited, Opened, Times, Transition, WayOut, open_row, way_out};
+use stol_core::{Exited, Opened, Times, Transition, WayOut, open_row, way_out};
 
 use crate::carry::{self, Carry};
 use crate::construct::{Command, Line, Timeout, Verb};
 use crate::failure::FailureKind;
 use crate::step::Reason;
 
-/// Something that arrived for a stoe: a record, and the state it is sent
+/// Something that arrived for a stol: a record, and the state it is sent
 /// to. Nothing of the post it came in reaches the engine (decision
 /// 0019, point 3).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Arrival {
     /// The record that arrived, as it was sent.
     pub record: Value,
-    /// **`STOE-side-channel`.** The state its sender named, when it named
-    /// one: the record is placed there, and is refused when the stoe has no
-    /// such state. `None` places it at the start (**`STOE-start`**).
+    /// **`STOL-side-channel`.** The state its sender named, when it named
+    /// one: the record is placed there, and is refused when the stol has no
+    /// such state. `None` places it at the start (**`STOL-start`**).
     pub state: Option<String>,
 }
 
 impl Arrival {
-    /// A record posted to the stoe, naming no state.
+    /// A record posted to the stol, naming no state.
     #[must_use]
     pub fn handed(record: Value) -> Self {
         Self {
@@ -53,8 +53,8 @@ impl Arrival {
         }
     }
 
-    /// A record posted to the stoe, sent to `state`
-    /// (`STOE-side-channel`).
+    /// A record posted to the stol, sent to `state`
+    /// (`STOL-side-channel`).
     #[must_use]
     pub fn sent(record: Value, state: impl Into<String>) -> Self {
         Self {
@@ -64,7 +64,7 @@ impl Arrival {
     }
 }
 
-/// A record as a stoe holds it: the record, and beside it the stoe's own
+/// A record as a stol holds it: the record, and beside it the stol's own
 /// facts of it (decision 0025, point 8): the ID the store handed out for
 /// it, the state it is in, and since when it has been in that state
 /// (decision 0014, point 1). A store keeps it as JSON in this shape,
@@ -97,7 +97,7 @@ pub struct Held<R> {
     pub log: Vec<Entry>,
     /// The record as it stands now.
     pub record: R,
-    /// **`STOE-exit`.** The number of the command started for the record's
+    /// **`STOL-exit`.** The number of the command started for the record's
     /// present stay, when one was. The store handed it out; how the command
     /// ended is reported by it, and finds this record only while it is
     /// here. A record that moves drops it.
@@ -185,24 +185,24 @@ impl Entry {
     }
 }
 
-/// What a step reads of a stoe's weave: its table, each state's
+/// What a step reads of a stol's weave: its table, each state's
 /// command, its start, its timeouts and what its events carry.
 pub struct Defined<'a, R, P = ()> {
-    /// The transitions the stoe allows.
+    /// The transitions the stol allows.
     pub table: &'a [Transition<R, P>],
-    /// **`STOE-verb`.** Each state's command, at most one for a state.
+    /// **`STOL-verb`.** Each state's command, at most one for a state.
     pub commands: &'a [Command],
-    /// **`STOE-start`.** The start, where a record sent to no state is
-    /// placed, when the stoe has one.
+    /// **`STOL-start`.** The start, where a record sent to no state is
+    /// placed, when the stol has one.
     pub start: Option<&'a str>,
     /// Each timeout of the table.
     pub timeouts: &'a [Timeout],
-    /// What the stoe's events carry of a record (decision 0039).
+    /// What the stol's events carry of a record (decision 0039).
     pub carry: &'a Carry,
 }
 
 impl<'a, R, P> Defined<'a, R, P> {
-    /// A stoe that is `table`, has no command and no start, and has no
+    /// A stol that is `table`, has no command and no start, and has no
     /// timeout.
     #[must_use]
     pub fn new(table: &'a [Transition<R, P>]) -> Self {
@@ -215,28 +215,28 @@ impl<'a, R, P> Defined<'a, R, P> {
         }
     }
 
-    /// The same stoe, its states carrying the commands `commands`.
+    /// The same stol, its states carrying the commands `commands`.
     #[must_use]
     pub fn commanding(mut self, commands: &'a [Command]) -> Self {
         self.commands = commands;
         self
     }
 
-    /// The same stoe, with `start` as its start.
+    /// The same stol, with `start` as its start.
     #[must_use]
     pub fn starting(mut self, start: &'a str) -> Self {
         self.start = Some(start);
         self
     }
 
-    /// The same stoe, with the timeouts `timeouts`.
+    /// The same stol, with the timeouts `timeouts`.
     #[must_use]
     pub fn timing(mut self, timeouts: &'a [Timeout]) -> Self {
         self.timeouts = timeouts;
         self
     }
 
-    /// The same stoe, its events carrying what `carry` says.
+    /// The same stol, its events carrying what `carry` says.
     #[must_use]
     pub fn carrying(mut self, carry: &'a Carry) -> Self {
         self.carry = carry;
@@ -244,8 +244,8 @@ impl<'a, R, P> Defined<'a, R, P> {
     }
 }
 
-/// An arriving record this stoe cannot read: it is not a JSON object, or
-/// it is not a record of this stoe's type.
+/// An arriving record this stol cannot read: it is not a JSON object, or
+/// it is not a record of this stol's type.
 ///
 /// `FailureKind::Input`: the sender can fix it by sending something else.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -266,7 +266,7 @@ impl fmt::Display for Unreadable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "the record is not one this stoe can read: {}",
+            "the record is not one this stol can read: {}",
             self.cause
         )
     }
@@ -277,7 +277,7 @@ impl std::error::Error for Unreadable {}
 /// A held record that cannot be written as JSON, so the command of the
 /// state it entered cannot be handed it: its `Serialize` failed.
 ///
-/// `FailureKind::Local`: the stoe's own failure, not the sender's.
+/// `FailureKind::Local`: the stol's own failure, not the sender's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unwritable {
     /// The ID of the held record that could not be written.
@@ -306,7 +306,7 @@ impl fmt::Display for Unwritable {
 
 impl std::error::Error for Unwritable {}
 
-/// **`STOE-entry`.** The record that arrived, read as a record of its own.
+/// **`STOL-entry`.** The record that arrived, read as a record of its own.
 /// The step holds it under an ID the store hands out, in its entry state,
 /// entered at the time of the step: those are kept beside it, in [`Held`].
 ///
@@ -337,7 +337,7 @@ where
     serde_json::from_value(Value::Object(fields)).map_err(|error| error.to_string())
 }
 
-/// **`STOE-take`.** The record a `take` command printed, in place of the
+/// **`STOL-take`.** The record a `take` command printed, in place of the
 /// held one: what it printed is the whole record, read as [`place`] reads
 /// an arriving one, one JSON object. The state the record is in is kept
 /// beside it, so what the command printed cannot move it. `None` when
@@ -350,7 +350,7 @@ where
     read_in(one_object(printed)?).ok()
 }
 
-/// **`STOE-query`.** What a `query` that completed brought back: the one JSON
+/// **`STOL-query`.** What a `query` that completed brought back: the one JSON
 /// object it printed (R6). `None` when `printed` is empty or is not one
 /// JSON object. It is handed to the ways out for one try, and never read
 /// in as a record.
@@ -380,14 +380,14 @@ pub struct RecordStep<R> {
     pub moved: bool,
     /// Why the way out it took was open, when it took one (decision 0025).
     pub reason: Option<Opened>,
-    /// Where the way out it took stands in the stoe's table, when it took
+    /// Where the way out it took stands in the stol's table, when it took
     /// one: what the weave wrote of it is found by it (decision 0039).
     pub row: Option<usize>,
-    /// **`STOE-gone`.** Whether the record is gone: its state's command
+    /// **`STOL-gone`.** Whether the record is gone: its state's command
     /// ended a way for which no way out is written, or none is open. It
     /// did not move and started nothing, and is not to be held any longer.
     pub gone: bool,
-    /// **`STOE-verb`.** The command the record's move started: set when it
+    /// **`STOL-verb`.** The command the record's move started: set when it
     /// moved into a state that has one. Not a record: nothing of it is
     /// kept. A record's step has no store, so its
     /// [`number`](Started::number) is 0 here, and [`Held::command`] is
@@ -396,13 +396,13 @@ pub struct RecordStep<R> {
     pub started: Option<Started>,
 }
 
-/// **`STOE-verb`** / **`STOE-effects`.** A command for the host to start: a
+/// **`STOL-verb`** / **`STOL-effects`.** A command for the host to start: a
 /// record entered a state that has one. The engine performs nothing; this
 /// says what the host is to do. It is not a record: it is not kept, and
 /// not served.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Started {
-    /// **`STOE-exit`.** The command's number. The stoe hands it out and
+    /// **`STOL-exit`.** The command's number. The stol hands it out and
     /// reads it back: the host only passes it on, in the
     /// [`Ended`](crate::Ended) it reports. How the command ends counts for
     /// the stay that started it, and for no other.
@@ -429,7 +429,7 @@ pub struct Started {
 }
 
 impl Started {
-    /// The command of `state`, when `stoe` gives it one, started for the
+    /// The command of `state`, when `stol` gives it one, started for the
     /// stay `held` began when it entered `state`. Its number is 0 until
     /// whoever holds the store gives it one.
     ///
@@ -438,11 +438,11 @@ impl Started {
     /// [`Unwritable`] when `state` has a command and `held`'s record cannot
     /// be written as JSON.
     pub(crate) fn of<R: Serialize, P>(
-        stoe: &Defined<'_, R, P>,
+        stol: &Defined<'_, R, P>,
         state: &str,
         held: &Held<R>,
     ) -> Result<Option<Self>, Unwritable> {
-        let Some(command) = stoe.commands.iter().find(|command| command.state == state) else {
+        let Some(command) = stol.commands.iter().find(|command| command.state == state) else {
             return Ok(None);
         };
         let record = serde_json::to_value(held.record()).map_err(|error| Unwritable {
@@ -460,22 +460,22 @@ impl Started {
     }
 }
 
-/// **`STOE-timeout`.** When `held` next needs looking at, seen from `now`.
+/// **`STOL-timeout`.** When `held` next needs looking at, seen from `now`.
 ///
 /// `now` when a way out of its state is open already: the record moves on
 /// the next step. Otherwise the earliest moment after `now` at which a
 /// timeout of its state opens, which is its time of entry plus the
 /// timeout's length. A record in a state with no timeout, and no way out
 /// open, needs no look until something arrives for it.
-pub(crate) fn wake_of<R>(stoe: &Defined<'_, R>, held: &Held<R>, now: u64) -> Option<u64> {
+pub(crate) fn wake_of<R>(stol: &Defined<'_, R>, held: &Held<R>, now: u64) -> Option<u64> {
     let at = Times::at(now).entered(held.since);
     if matches!(
-        way_out(stoe.table, &held.state, held.record(), &(), at),
+        way_out(stol.table, &held.state, held.record(), &(), at),
         WayOut::Open { .. }
     ) {
         return Some(now);
     }
-    stoe.timeouts
+    stol.timeouts
         .iter()
         .filter(|timeout| timeout.state == held.state)
         .map(|timeout| held.since.saturating_add(timeout.after))
@@ -483,15 +483,15 @@ pub(crate) fn wake_of<R>(stoe: &Defined<'_, R>, held: &Held<R>, now: u64) -> Opt
         .min()
 }
 
-/// **`STOE-step-record`.** Step one record at the time `now`: try the ways
+/// **`STOL-step-record`.** Step one record at the time `now`: try the ways
 /// out of the state `held` is in and take the first that is open; at most
-/// one (`STOE-ladder`).
+/// one (`STOL-ladder`).
 ///
 /// A record that moves has entered its new state at `now`.
 /// A record with no way out open stays as it is, time of entry included,
 /// which is not an error.
 ///
-/// **`STOE-verb`.** A record that moves into a state with a command starts
+/// **`STOL-verb`.** A record that moves into a state with a command starts
 /// it: the step says so as [`RecordStep::started`], for the stay begun at
 /// `now`. Nothing is run here.
 ///
@@ -507,30 +507,30 @@ pub(crate) fn wake_of<R>(stoe: &Defined<'_, R>, held: &Held<R>, now: u64) -> Opt
 /// cannot be written as JSON, so its command cannot be handed it.
 /// Nothing of the step is returned.
 pub fn step_record<R>(
-    stoe: &Defined<'_, R>,
+    stol: &Defined<'_, R>,
     held: Held<R>,
     now: u64,
 ) -> Result<RecordStep<R>, Unwritable>
 where
     R: Serialize,
 {
-    tried(stoe, held, None, None, now)
+    tried(stol, held, None, None, now)
 }
 
-/// **`STOE-exit`.** Step one record at the time `now` when its state's
+/// **`STOL-exit`.** Step one record at the time `now` when its state's
 /// command ended as `exited`: as [`step_record`], but the
-/// way out is the first open one by [`way_out_after`](stoe_core::way_out_after), so a way out written
+/// way out is the first open one by [`way_out_after`](stol_core::way_out_after), so a way out written
 /// for how the command ended may be taken. A record that moves starts what
 /// any move does.
 ///
-/// **`STOE-gone`.** A record that takes no way out has nowhere to go: no
+/// **`STOL-gone`.** A record that takes no way out has nowhere to go: no
 /// way out is written for how its command ended, or none written is open
 /// (decision 0018 point 10). The step says it is
 /// [`gone`](RecordStep::gone); it is as it was, and nothing is assumed in
 /// place of the way out not written.
 ///
-/// **`STOE-query`.** `came_back` is what the state's `query` brought back,
-/// when it did: [`way_out_after`](stoe_core::way_out_after) hands it to each guard for this one try.
+/// **`STOL-query`.** `came_back` is what the state's `query` brought back,
+/// when it did: [`way_out_after`](stol_core::way_out_after) hands it to each guard for this one try.
 /// Nothing of it is written to the record or to what the step returns.
 ///
 /// Whether the exit is for the record's present stay is not this
@@ -541,7 +541,7 @@ where
 ///
 /// [`Unwritable`], as for [`step_record`].
 pub fn step_after<R>(
-    stoe: &Defined<'_, R>,
+    stol: &Defined<'_, R>,
     held: Held<R>,
     exited: Exited,
     came_back: Option<&Value>,
@@ -550,7 +550,7 @@ pub fn step_after<R>(
 where
     R: Serialize,
 {
-    tried(stoe, held, Some(exited), came_back, now)
+    tried(stol, held, Some(exited), came_back, now)
 }
 
 /// `held`'s ways out tried at the time `now`, after its command ended as
@@ -558,7 +558,7 @@ where
 /// and [`step_after`] share. After a command, a record that takes none is
 /// gone.
 fn tried<R: Serialize>(
-    stoe: &Defined<'_, R>,
+    stol: &Defined<'_, R>,
     held: Held<R>,
     exited: Option<Exited>,
     came_back: Option<&Value>,
@@ -566,7 +566,7 @@ fn tried<R: Serialize>(
 ) -> Result<RecordStep<R>, Unwritable> {
     let at = Times::at(now).entered(held.since);
     let row = open_row(
-        stoe.table,
+        stol.table,
         &held.state,
         held.record(),
         exited,
@@ -574,7 +574,7 @@ fn tried<R: Serialize>(
         &(),
         at,
     );
-    let mut step = take(stoe, held, row, now)?;
+    let mut step = take(stol, held, row, now)?;
     step.gone = exited.is_some() && row.is_none();
     Ok(step)
 }
@@ -583,7 +583,7 @@ fn tried<R: Serialize>(
 /// `now`, when one is open: what [`step_record`] and [`step_after`] share
 /// once the way out is found.
 fn take<R>(
-    stoe: &Defined<'_, R>,
+    stol: &Defined<'_, R>,
     mut held: Held<R>,
     row: Option<usize>,
     now: u64,
@@ -591,9 +591,9 @@ fn take<R>(
 where
     R: Serialize,
 {
-    let Some((index, way)) = row.and_then(|index| Some((index, stoe.table.get(index)?))) else {
+    let Some((index, way)) = row.and_then(|index| Some((index, stol.table.get(index)?))) else {
         return Ok(RecordStep {
-            wake: wake_of(stoe, &held, now),
+            wake: wake_of(stol, &held, now),
             held,
             moved: false,
             reason: None,
@@ -611,9 +611,9 @@ where
     // finds no record.
     held.command = None;
     // Entering a state with a command starts it, for the stay begun here.
-    let started = Started::of(stoe, &new_state, &held)?;
+    let started = Started::of(stol, &new_state, &held)?;
     Ok(RecordStep {
-        wake: wake_of(stoe, &held, now),
+        wake: wake_of(stol, &held, now),
         held,
         moved: true,
         reason: Some(reason),

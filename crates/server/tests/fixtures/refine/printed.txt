@@ -42,7 +42,7 @@ ok      refine/12-check-fails-and-the-brief-is-broken: When `check` fails the br
 ok      refine/13-split-fails-and-the-brief-is-broken: When `split` fails the brief ends broken.
         b1: sorting > splitting > broken
 
-ways out no case took, iterate/iterate.stoe.json:
+ways out no case took, iterate/iterate.stol.json:
         checking → broken (failed)
-every way out of refine/refine.stoe.json was taken
+every way out of refine/refine.stol.json was taken
 20 passed, 0 failed

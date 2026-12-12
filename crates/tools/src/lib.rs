@@ -1,4 +1,4 @@
-//! stoe-tools — the tools over a weave (decision 0034, point 2).
+//! stol-tools — the tools over a weave (decision 0034, point 2).
 //!
 //! It has no IO, as the engine has none, so the binary, the language
 //! server and the dashboard call it in their own process. It depends on

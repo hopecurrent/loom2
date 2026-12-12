@@ -1,7 +1,7 @@
 //! The contract every place passes, run against the Worker's adapter
 //! (decision 0035, point 5).
 //!
-//! **`STOE-host`.** The place here is a Durable Object, as the tests stand
+//! **`STOL-host`.** The place here is a Durable Object, as the tests stand
 //! one in: the Worker's `Host` over SQLite in memory, read from a threading
 //! as a Worker reads it, its requests handed in with the time of a clock
 //! that moves only when a case lets time pass. As the object does
@@ -24,11 +24,11 @@ use std::error::Error;
 use std::rc::Rc;
 
 use serde_json::{Value, json};
-use stoe_host::threading::Token;
-use stoe_worker::host::{Alarm, Config, Host};
-use stoe_worker::http::Request;
-use stoe_worker::leaf::{self, Ended, Finished};
-use stoe_worker::sql::{Sql, SqlValue};
+use stol_host::threading::Token;
+use stol_worker::host::{Alarm, Config, Host};
+use stol_worker::http::Request;
+use stol_worker::leaf::{self, Ended, Finished};
+use stol_worker::sql::{Sql, SqlValue};
 
 use contract::{Asked, Case, Clock, Due, Ends, Place, Sent};
 use support::{Refused, Sqlite};
@@ -295,19 +295,19 @@ macro_rules! cases {
 }
 
 cases![
-    stoe_arrival_a_post_is_held,
-    stoe_side_channel_a_post_refused,
-    stoe_arrival_the_same_key_posted_twice,
+    stol_arrival_a_post_is_held,
+    stol_side_channel_a_post_refused,
+    stol_arrival_the_same_key_posted_twice,
     decision_0025_a_post_with_no_token,
-    stoe_http_each_refusal_route_gives,
-    stoe_http_submit_a_post_past_two_mebibytes,
-    stoe_exit_a_command_that_completes,
-    stoe_exit_a_command_that_fails,
-    stoe_exit_a_command_past_its_limit,
-    stoe_exit_a_command_that_never_starts,
-    stoe_gone_a_record_with_nowhere_to_go,
-    stoe_timeout_a_wait_that_ends,
-    stoe_timeout_a_wake_the_store_could_not_keep,
+    stol_http_each_refusal_route_gives,
+    stol_http_submit_a_post_past_two_mebibytes,
+    stol_exit_a_command_that_completes,
+    stol_exit_a_command_that_fails,
+    stol_exit_a_command_past_its_limit,
+    stol_exit_a_command_that_never_starts,
+    stol_gone_a_record_with_nowhere_to_go,
+    stol_timeout_a_wait_that_ends,
+    stol_timeout_a_wake_the_store_could_not_keep,
     decision_0035_an_ending_the_store_could_not_keep,
     decision_0035_a_never_started_ending_the_store_could_not_keep,
     decision_0035_a_refused_post_the_store_could_not_keep,

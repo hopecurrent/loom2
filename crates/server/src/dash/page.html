@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>stoe dash</title>
+<title>stol dash</title>
 <style>
   :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
   body { margin: 1.5rem; }
   h1 { font-size: 1.2rem; margin: 0 0 1rem; }
-  .stoe { border: 1px solid #8884; border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
-  .stoe h2 { font-size: 1rem; margin: 0 0 .5rem; }
+  .stol { border: 1px solid #8884; border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
+  .stol h2 { font-size: 1rem; margin: 0 0 .5rem; }
   .up { color: #1a7f37; } .down { color: #cf222e; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: .2rem 1rem; margin: 0 0 .75rem; }
   dt { opacity: .7; } dd { margin: 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
@@ -26,8 +26,8 @@
 </style>
 </head>
 <body>
-<h1>stoe dash <span id="asked"></span></h1>
-<div id="stoes"></div>
+<h1>stol dash <span id="asked"></span></h1>
+<div id="stols"></div>
 <script>
 "use strict";
 const EVERY = {{EVERY}};
@@ -43,7 +43,7 @@ function row(list, term, value, kind) {
   list.append(element("dt", term), element("dd", value, kind));
 }
 
-// The record whose log is open, as { n, id }: the stoe's place and the ID.
+// The record whose log is open, as { n, id }: the stol's place and the ID.
 let open = null;
 
 function lasted(ms) {
@@ -110,7 +110,7 @@ function log(which, shown) {
   return box;
 }
 
-// A record's ID as a button that opens its log, or as text when the stoe
+// A record's ID as a button that opens its log, or as text when the stol
 // no longer holds it.
 function opener(id, n, held) {
   if (!held) return element("span", id);
@@ -141,7 +141,7 @@ function happened(history, n) {
       const record = element("td");
       record.append(opener(event.subject, n, event.held));
       line.append(element("td", event.time), record,
-        element("td", String(event.type || "").replace(/^stoelzl\./, "")),
+        element("td", String(event.type || "").replace(/^stol\./, "")),
         element("td", data.from), element("td", data.to), element("td", data.reason),
         element("td", data.command), element("td", data.exit), element("td", data.message));
       table.append(line);
@@ -151,15 +151,15 @@ function happened(history, n) {
   return box;
 }
 
-function card(stoe, n) {
-  const box = element("section", null, "stoe");
-  const health = stoe.health || {};
-  const title = element("h2", stoe.threading + " ");
+function card(stol, n) {
+  const box = element("section", null, "stol");
+  const health = stol.health || {};
+  const title = element("h2", stol.threading + " ");
   title.append(element("span", health.up ? "up" : "down", health.up ? "up" : "down"));
   box.append(title);
 
   const facts = element("dl");
-  row(facts, "address", stoe.address);
+  row(facts, "address", stol.address);
   if (health.up) {
     row(facts, "release", health.release);
     row(facts, "weave", health.name);
@@ -167,7 +167,7 @@ function card(stoe, n) {
   } else {
     row(facts, "why", health.reason, "down");
   }
-  const weave = stoe.weave || {};
+  const weave = stol.weave || {};
   if (weave.error) {
     row(facts, "weave here", weave.path + ": " + weave.error, "down");
   } else {
@@ -176,21 +176,21 @@ function card(stoe, n) {
     if (weave.same === true) row(facts, "deployed", "what is here", "up");
     else if (weave.same === false) row(facts, "deployed", "not what is here", "down");
   }
-  const held = stoe.held || {};
+  const held = stol.held || {};
   if (held.error) row(facts, "held", held.error, "down");
   else row(facts, "held", held.total);
   box.append(facts);
 
-  if ((stoe.waiting || []).length) {
-    box.append(element("h3", "waiting longest"), waiting(stoe.waiting, n));
+  if ((stol.waiting || []).length) {
+    box.append(element("h3", "waiting longest"), waiting(stol.waiting, n));
   }
-  box.append(happened(stoe.history || [], n));
+  box.append(happened(stol.history || [], n));
 
-  const drawing = stoe.drawing || {};
+  const drawing = stol.drawing || {};
   if (drawing.svg) {
     const frame = element("div", null, "drawing");
     const picture = element("img");
-    picture.alt = "the weave of " + stoe.threading;
+    picture.alt = "the weave of " + stol.threading;
     picture.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(drawing.svg);
     frame.append(picture);
     box.append(frame);
@@ -202,16 +202,16 @@ function card(stoe, n) {
 
 async function ask() {
   try {
-    const reply = await fetch("stoes", { cache: "no-store" });
-    const stoes = await reply.json();
-    const cards = stoes.map(card);
+    const reply = await fetch("stols", { cache: "no-store" });
+    const stols = await reply.json();
+    const cards = stols.map(card);
     const which = open;
     if (which && cards[which.n]) {
-      const asked = await fetch("stoes/" + which.n + "/records/" + encodeURIComponent(which.id), { cache: "no-store" });
+      const asked = await fetch("stols/" + which.n + "/records/" + encodeURIComponent(which.id), { cache: "no-store" });
       const shown = log(which, await asked.json());
       cards[which.n].insertBefore(shown, cards[which.n].querySelector(".history"));
     }
-    document.getElementById("stoes").replaceChildren(...cards);
+    document.getElementById("stols").replaceChildren(...cards);
     document.getElementById("asked").textContent = "asked " + new Date().toLocaleTimeString();
   } catch (error) {
     document.getElementById("asked").textContent = "dash did not answer: " + error;

@@ -1,12 +1,12 @@
-//! `Journal`: a stoe's store that survives a restart.
+//! `Journal`: a stol's store that survives a restart.
 //!
 //! The engine's [`Store`] over one append-only file. Every record a step
 //! saves or lets go and each number it hands a command is one line of
 //! JSON, written and flushed
 //! to the disk before the step is replied to; opening the file again replays
-//! it, so the stoe holds after a restart what it held before, each record in
+//! it, so the stol holds after a restart what it held before, each record in
 //! its state with `since`, the time it entered it, beside it, and its wake
-//! time (`STOE-host`). A journal saved before `since` was kept beside the
+//! time (`STOL-host`). A journal saved before `since` was kept beside the
 //! record holds `entered_at` in its place: it is not read. Nor is one saved
 //! before the state was kept beside the record, in a `state` beside `since`.
 //!
@@ -20,9 +20,9 @@
 //! runs and written, with the `Idempotency-Key` of the post the step was
 //! handed, as one line: a file cut anywhere in that line holds all of
 //! them or none, so a record is never held without its key
-//! (`STOE-arrival`). A step that fails writes nothing.
+//! (`STOL-arrival`). A step that fails writes nothing.
 //!
-//! Nothing produced is kept (**`STOE-no-produce`**): a file with a line of
+//! Nothing produced is kept (**`STOL-no-produce`**): a file with a line of
 //! what a step produced is not one this store writes.
 
 use std::{
@@ -32,9 +32,9 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use stoe_engine::{Engine, Held, MemoryStore, Stepped, Store};
-use stoe_host::keep::{self, Keep, Work};
-use stoe_host::serve::Served;
+use stol_engine::{Engine, Held, MemoryStore, Stepped, Store};
+use stol_host::keep::{self, Keep, Work};
+use stol_host::serve::Served;
 
 /// One line of the file: what one call to the store was handed.
 #[derive(Deserialize)]
@@ -49,10 +49,10 @@ enum Line<R> {
     /// An ID handed out for a record placed: the next one. A replay hands
     /// it out again, as for [`Line::Numbered`].
     Identified,
-    /// A record let go (`STOE-gone`): nothing of it is held after this
+    /// A record let go (`STOL-gone`): nothing of it is held after this
     /// line.
     Forgotten(String),
-    /// **`STOE-arrival`.** A post the host handed to `step`, by its
+    /// **`STOL-arrival`.** A post the host handed to `step`, by its
     /// `Idempotency-Key`, with the ID its record was held under (R16).
     Sent(String, String),
     /// One step's lines, written as one: replayed in order, all of them or,
@@ -87,7 +87,7 @@ struct Holding<R> {
     before: MemoryStore<R>,
 }
 
-/// A stoe's records, kept in one file.
+/// A stol's records, kept in one file.
 ///
 /// The file is the store; what is in memory is a replay of it, kept so that
 /// a step or a read of what is held does not read the disk. Nothing is in memory that is not

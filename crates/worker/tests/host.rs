@@ -1,7 +1,7 @@
 //! The Worker's host, driven as a Durable Object drives it: a request, the
 //! alarm, the time handed in, and SQLite under it.
 //!
-//! **`STOE-host`.** The host is plain Rust over a database, so these tests
+//! **`STOL-host`.** The host is plain Rust over a database, so these tests
 //! are the object without the Worker: `fetch` is a request arriving,
 //! `alarm` is the alarm firing, and dropping the host and starting it again
 //! over the same database is the object being dropped from memory. What
@@ -15,31 +15,31 @@ use std::error::Error;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use stoe_engine::Line;
-use stoe_host::threading::DEFAULT_LIMIT;
-use stoe_worker::host::{Alarm, Config, Host, name_of};
-use stoe_worker::http::{Request, Response};
-use stoe_worker::sql::Sql;
+use stol_engine::Line;
+use stol_host::threading::DEFAULT_LIMIT;
+use stol_worker::host::{Alarm, Config, Host, name_of};
+use stol_worker::http::{Request, Response};
+use stol_worker::sql::Sql;
 
 use support::{Post, Sqlite, carrying, ci, dev};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-const ENDPOINT: &str = "https://stoe.test";
+const ENDPOINT: &str = "https://stol.test";
 
-/// The host for the stoe `stoe`, `dev` or `ci`, over `sql`. The Worker is
-/// told the stoe's name.
-fn host_over(stoe: &str, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
-    let weave = if stoe == "ci" { ci() } else { dev() };
+/// The host for the stol `stol`, `dev` or `ci`, over `sql`. The Worker is
+/// told the stol's name.
+fn host_over(stol: &str, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
+    let weave = if stol == "ci" { ci() } else { dev() };
     let mut config = Config::read(&weave, ENDPOINT);
-    config.name = stoe.to_string();
+    config.name = stol.to_string();
     Host::start(&config, sql.clone())
 }
 
-/// A host for `stoe` over a database of its own.
-fn host(stoe: &str) -> Result<(Host<Sqlite>, Sqlite), Box<dyn Error>> {
+/// A host for `stol` over a database of its own.
+fn host(stol: &str) -> Result<(Host<Sqlite>, Sqlite), Box<dyn Error>> {
     let sql = Sqlite::new()?;
-    Ok((host_over(stoe, &sql)?, sql))
+    Ok((host_over(stol, &sql)?, sql))
 }
 
 /// `POST /records` of `post`'s record, with its key.
@@ -71,7 +71,7 @@ fn states(host: &mut Host<Sqlite>) -> Result<Vec<String>, Box<dyn Error>> {
 fn work_item(id: &str) -> Post {
     carrying(
         Post::new(id),
-        json!({ "id": id, "repository": "stoelzl", "red_tests": ["a"] }),
+        json!({ "id": id, "repository": "stol", "red_tests": ["a"] }),
     )
 }
 
@@ -79,12 +79,12 @@ fn work_item(id: &str) -> Post {
 // 13.6: the store survives the object
 // ---------------------------------------------------------------------------
 
-/// **`STOE-host`.** Three records posted are read back after everything
-/// the host held in memory is gone. **`STOE-arrival`.** The same key
+/// **`STOL-host`.** Three records posted are read back after everything
+/// the host held in memory is gone. **`STOL-arrival`.** The same key
 /// posted again then is replied to with the ID its record was held under,
 /// and is not held again: the store kept its ID (R16).
 #[test]
-fn stoe_host_three_posted_are_held_after_the_object_is_dropped() -> TestResult {
+fn stol_host_three_posted_are_held_after_the_object_is_dropped() -> TestResult {
     let sql = Sqlite::new()?;
     let mut before = host_over("dev", &sql)?;
     for id in ["w1", "w2", "w3"] {
@@ -109,10 +109,10 @@ fn stoe_host_three_posted_are_held_after_the_object_is_dropped() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-host`.** A host started again knows when it next needs its
+/// **`STOL-host`.** A host started again knows when it next needs its
 /// alarm from the store alone.
 #[test]
-fn stoe_host_started_again_asks_for_the_alarm_its_records_need() -> TestResult {
+fn stol_host_started_again_asks_for_the_alarm_its_records_need() -> TestResult {
     let sql = Sqlite::new()?;
     let mut before = host_over("dev", &sql)?;
     before.fetch(&post(&work_item("w1"))?, 2_000);
@@ -120,7 +120,7 @@ fn stoe_host_started_again_asks_for_the_alarm_its_records_need() -> TestResult {
     drop(before);
 
     let mut after = host_over("dev", &sql)?;
-    let (_, alarm) = after.fetch(&Request::get("/.well-known/stoe.json"), 3_000);
+    let (_, alarm) = after.fetch(&Request::get("/.well-known/stol.json"), 3_000);
 
     assert_eq!(alarm, Some(1_802_000));
     Ok(())
@@ -130,12 +130,12 @@ fn stoe_host_started_again_asks_for_the_alarm_its_records_need() -> TestResult {
 // a store that fails
 // ---------------------------------------------------------------------------
 
-/// **`STOE-http-submit`** / **`STOE-http-held`.** A post the store could
+/// **`STOL-http-submit`** / **`STOL-http-held`.** A post the store could
 /// not keep is a 500, as a read of `/held` it could not make is; both
 /// carry the store's own words, and the alarm is asked for a second
 /// on.
 #[test]
-fn stoe_host_store_that_fails_is_said_and_tried_again() -> TestResult {
+fn stol_host_store_that_fails_is_said_and_tried_again() -> TestResult {
     let (mut host, sql) = host("dev")?;
     sql.fail_after(0);
 
@@ -158,12 +158,12 @@ fn stoe_host_store_that_fails_is_said_and_tried_again() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-arrival`** (R16; finding 72). A post whose `sent` row cannot be
+/// **`STOL-arrival`** (R16; finding 72). A post whose `sent` row cannot be
 /// written keeps nothing of its step: no record, no ID handed out, no
 /// `sent` row. The reply is a 500, and the same post sent again is held
 /// once, under the ID the first would have had.
 #[test]
-fn stoe_host_post_whose_sent_row_fails_keeps_nothing_of_its_step() -> TestResult {
+fn stol_host_post_whose_sent_row_fails_keeps_nothing_of_its_step() -> TestResult {
     let (mut host, sql) = host("dev")?;
     sql.refuse("INTO sent");
 
@@ -217,11 +217,11 @@ fn finding_126_a_refused_post_keeps_the_moves_due_and_nothing_of_itself() -> Tes
 // what a host is told
 // ---------------------------------------------------------------------------
 
-/// **`STOE-host`** / **`STOE-entry`.** What a host is told is data: a
-/// weave, as its document, and an address. **`STOE-start`.** A
+/// **`STOL-host`** / **`STOL-entry`.** What a host is told is data: a
+/// weave, as its document, and an address. **`STOL-start`.** A
 /// posted record is placed at the start.
 #[test]
-fn stoe_host_config_reads_the_workers_variables() -> TestResult {
+fn stol_host_config_reads_the_workers_variables() -> TestResult {
     let config = Config::read(&ci(), " https://ci.test/ ");
 
     assert!(config.weave.contains("\"admitted\""));
@@ -246,9 +246,9 @@ fn stoe_host_config_reads_the_workers_variables() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** A host that cannot start says every reason.
+/// **`STOL-construct`.** A host that cannot start says every reason.
 #[test]
-fn stoe_host_that_cannot_start_says_why() -> TestResult {
+fn stol_host_that_cannot_start_says_why() -> TestResult {
     let sql = Sqlite::new()?;
     let reason = |config: &Config| Host::start(config, sql.clone()).err().unwrap_or_default();
     let config = Config::read(&dev(), ENDPOINT);
@@ -261,7 +261,7 @@ fn stoe_host_that_cannot_start_says_why() -> TestResult {
     // reasons, and both are said.
     let unnamed = Config {
         name: "Not A Name".to_string(),
-        endpoint: "ftp://stoe.test".to_string(),
+        endpoint: "ftp://stol.test".to_string(),
         ..config.clone()
     };
     let reasons = reason(&unnamed);
@@ -292,25 +292,25 @@ fn stoe_host_that_cannot_start_says_why() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-http-manifest`** / **`STOE-host`.** A weave has no name
-/// (decision 0020). A Worker names the stoe it serves after the endpoint
+/// **`STOL-http-manifest`** / **`STOL-host`.** A weave has no name
+/// (decision 0020). A Worker names the stol it serves after the endpoint
 /// its configuration gives: the first label of its host, which on
 /// workers.dev is the Worker's name. The manifest carries it, and a name
 /// set on the configuration stands over it.
 #[test]
-fn stoe_host_worker_names_its_stoe_after_its_endpoint() -> TestResult {
-    assert_eq!(name_of("https://stoe-dev.example.workers.dev"), "stoe-dev");
+fn stol_host_worker_names_its_stol_after_its_endpoint() -> TestResult {
+    assert_eq!(name_of("https://stol-dev.example.workers.dev"), "stol-dev");
     assert_eq!(name_of(" https://ci.test/ "), "ci");
     assert_eq!(name_of("http://runner:8787/"), "runner");
     assert_eq!(name_of("desk.test"), "desk");
 
-    let config = Config::read(&dev(), "https://stoe-dev.example.workers.dev");
-    assert_eq!(config.name, "stoe-dev");
+    let config = Config::read(&dev(), "https://stol-dev.example.workers.dev");
+    assert_eq!(config.name, "stol-dev");
     let host = Host::start(&config, Sqlite::new()?)?;
-    assert_eq!(host.manifest().name, "stoe-dev");
+    assert_eq!(host.manifest().name, "stol-dev");
     assert_eq!(
         host.manifest().id,
-        "stoe-dev::https://stoe-dev.example.workers.dev"
+        "stol-dev::https://stol-dev.example.workers.dev"
     );
 
     let mut told = config;
@@ -355,14 +355,14 @@ fn change(id: &str) -> Post {
     carrying(Post::new(id), json!({ "id": id, "size": 3 }))
 }
 
-/// **`STOE-verb`** / **`STOE-host`.** A weave whose start has a
+/// **`STOL-verb`** / **`STOL-host`.** A weave whose start has a
 /// command gives one container start for each record placed there: named
 /// by the command's number, with the line as written, the record as it
 /// stands in the state, and the default limit, the threading giving no
 /// leaf for the line. It is said once: asked again, there is nothing to
 /// start. The record waits in its state.
 #[test]
-fn stoe_verb_start_with_a_command_is_a_container_start_on_a_worker() -> TestResult {
+fn stol_verb_start_with_a_command_is_a_container_start_on_a_worker() -> TestResult {
     let sql = Sqlite::new()?;
     let mut host = checking_over(&json!("./check --strict"), &json!({}), &sql)?;
 
@@ -392,13 +392,13 @@ fn stoe_verb_start_with_a_command_is_a_container_start_on_a_worker() -> TestResu
     Ok(())
 }
 
-/// **`STOE-command`** / **`STOE-host`.** The line is looked up as a name in
+/// **`STOL-command`** / **`STOL-host`.** The line is looked up as a name in
 /// the threading's leaves (R8): the leaf's command and its limit are
 /// what the container is told. A leaf that writes only a limit keeps the
 /// line, its limit, and the file `leaves/<line>` for the container to look
 /// for. A list is told as a list.
 #[test]
-fn stoe_command_threadings_leaf_is_the_containers_command_on_a_worker() -> TestResult {
+fn stol_command_threadings_leaf_is_the_containers_command_on_a_worker() -> TestResult {
     let leaves = json!({ "check": { "command": "scripts/check", "limit": "5m" } });
     let mut host = checking_over(&json!("check"), &leaves, &Sqlite::new()?)?;
     host.fetch(&post(&change("c1"))?, 2_000);
@@ -451,7 +451,7 @@ fn one_checking() -> Result<(Host<Sqlite>, Sqlite, u64), Box<dyn Error>> {
     Ok((host, sql, number))
 }
 
-/// **`STOE-exit`** / **`STOE-host`.** How command N ended, said at the
+/// **`STOL-exit`** / **`STOL-host`.** How command N ended, said at the
 /// results path with its number and no record (R10), moves the record by
 /// its way out: status 0 by `completed`, any other status by `failed`, and a
 /// limit that passed, a container that was lost, or one never started by
@@ -459,7 +459,7 @@ fn one_checking() -> Result<(Host<Sqlite>, Sqlite, u64), Box<dyn Error>> {
 /// error is a line for the Worker's log with its number, and so is why a
 /// command has no exit (R11); a command that wrote nothing there has none.
 #[test]
-fn stoe_exit_ending_said_at_the_path_moves_the_record_on_a_worker() -> TestResult {
+fn stol_exit_ending_said_at_the_path_moves_the_record_on_a_worker() -> TestResult {
     let (mut host, _, number) = one_checking()?;
     let (response, _) = host.finished(&ending(number, &ran(0, "", "")), 3_000);
     assert_eq!(response.status, 204, "{}", response.body);
@@ -473,7 +473,7 @@ fn stoe_exit_ending_said_at_the_path_moves_the_record_on_a_worker() -> TestResul
     assert_eq!(states(&mut host)?, ["queued"]);
     assert_eq!(
         host.log(),
-        [format!("stoe: command {number}: first\nlast words")]
+        [format!("stol: command {number}: first\nlast words")]
     );
 
     let others = [
@@ -491,18 +491,18 @@ fn stoe_exit_ending_said_at_the_path_moves_the_record_on_a_worker() -> TestResul
         assert_eq!(states(&mut host)?, ["queued"], "{ended}");
         let log = host.log();
         assert_eq!(log.len(), 1, "{ended}");
-        assert!(log[0].starts_with(&format!("stoe: command {number}: ")));
+        assert!(log[0].starts_with(&format!("stol: command {number}: ")));
         assert!(log[0].contains(says), "{}", log[0]);
     }
     Ok(())
 }
 
-/// **`STOE-exit`** / **`STOE-host`.** The same ending said twice moves the
+/// **`STOL-exit`** / **`STOL-host`.** The same ending said twice moves the
 /// record once: the second finds the number no longer the record's, and is
 /// shown to nothing. An ending for a number no record holds is shown to
 /// nothing: the reply is 204, and no record moves.
 #[test]
-fn stoe_exit_ending_said_twice_or_for_no_record_moves_nothing_on_a_worker() -> TestResult {
+fn stol_exit_ending_said_twice_or_for_no_record_moves_nothing_on_a_worker() -> TestResult {
     let (mut host, _, number) = one_checking()?;
     let passed = ending(number, &ran(0, "", ""));
     assert_eq!(host.finished(&passed, 3_000).0.status, 204);
@@ -521,12 +521,12 @@ fn stoe_exit_ending_said_twice_or_for_no_record_moves_nothing_on_a_worker() -> T
     Ok(())
 }
 
-/// **`STOE-host`.** An ending the store could not keep is 503, so the
+/// **`STOL-host`.** An ending the store could not keep is 503, so the
 /// container object says it again, and the record has not moved; said
 /// again, it moves. A body that is not one is 422: an ending that carries
 /// a record, and an effect envelope with its ending (R10).
 #[test]
-fn stoe_host_ending_the_store_could_not_keep_is_said_again_on_a_worker() -> TestResult {
+fn stol_host_ending_the_store_could_not_keep_is_said_again_on_a_worker() -> TestResult {
     let (mut host, sql, number) = one_checking()?;
     let passed = ending(number, &ran(0, "", ""));
     sql.fail_after(0);
@@ -553,10 +553,10 @@ fn stoe_host_ending_the_store_could_not_keep_is_said_again_on_a_worker() -> Test
     Ok(())
 }
 
-/// **`STOE-take`** / **`STOE-exit`.** What the command printed reaches
+/// **`STOL-take`** / **`STOL-exit`.** What the command printed reaches
 /// `step`: a `take` that passed replaces the record with it.
 #[test]
-fn stoe_take_what_the_container_printed_replaces_the_record_on_a_worker() -> TestResult {
+fn stol_take_what_the_container_printed_replaces_the_record_on_a_worker() -> TestResult {
     let weave = checks(&json!("./size")).replace("\"run\"", "\"take\"");
     let document = json!({});
     let config = Config::document(&document.to_string(), &weave, ENDPOINT)?;
@@ -573,15 +573,15 @@ fn stoe_take_what_the_container_printed_replaces_the_record_on_a_worker() -> Tes
     Ok(())
 }
 
-/// **`STOE-gone`** / **`STOE-host`.** A command that ended the way its
+/// **`STOL-gone`** / **`STOL-host`.** A command that ended the way its
 /// state writes no way out for leaves its record gone, and the Worker's
 /// log has one line for it, with the state it left, as the native host
-/// writes it. **`STOE-arrival`.** The host keeps the post's key all the
+/// writes it. **`STOL-arrival`.** The host keeps the post's key all the
 /// same: the same key sent again is replied to with the ID its record
 /// was held under, and is not held again (R16); another key is
 /// another record, under another ID.
 #[test]
-fn stoe_gone_record_is_a_line_in_the_workers_log() -> TestResult {
+fn stol_gone_record_is_a_line_in_the_workers_log() -> TestResult {
     let mut weave: Value = serde_json::from_str(&checks(&json!("./check")))?;
     weave["state"]["checking"]["move"] = json!([{ "completed": "landing" }]);
     let document = json!({});
@@ -595,7 +595,7 @@ fn stoe_gone_record_is_a_line_in_the_workers_log() -> TestResult {
     assert!(held(&mut host)?.is_empty());
     assert_eq!(
         host.log(),
-        ["stoe: a record left \"checking\" for nowhere and is gone"]
+        ["stol: a record left \"checking\" for nowhere and is gone"]
     );
 
     let (again, alarm) = host.fetch(&post(&change("c1"))?, 4_000);
@@ -609,12 +609,12 @@ fn stoe_gone_record_is_a_line_in_the_workers_log() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-host`** (item 23.23e). A Worker reads its weave from the
+/// **`STOL-host`** (item 23.23e). A Worker reads its weave from the
 /// variable `WEAVE`. `DEFINITION`, its name before, set with no `WEAVE`,
 /// is refused in words that say what to set; with neither, `WEAVE` is
 /// said to be not set. Either way the Worker replies to nothing.
 #[test]
-fn stoe_host_worker_reads_its_weave_from_weave_not_definition() {
+fn stol_host_worker_reads_its_weave_from_weave_not_definition() {
     let weave = || Some(dev());
     assert_eq!(Config::weave_of(weave(), None), Ok(dev()));
     assert_eq!(Config::weave_of(weave(), weave()), Ok(dev()));

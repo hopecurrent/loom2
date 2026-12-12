@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/setup — set up a machine to build, check and run stoe. Run it once
+# scripts/setup — set up a machine to build, check and run stol. Run it once
 # on a new machine, and again whenever you like: it installs only what is
 # missing, and says what it did.
 #
@@ -28,7 +28,7 @@
 #                                 dev-dependency, pinned in Cargo.lock)
 #   scripts/build-command-image   docker, with buildx
 #   wrangler dev                  wrangler 4.173.1, on Node
-#   scripts/work, scripts/check   jq (the dev stoe's commands, on a laptop)
+#   scripts/work, scripts/check   jq (the dev stol's commands, on a laptop)
 #   scripts/duplicates            jscpd 5.4.3, and jq (./check runs it)
 #   scripts/deploy                flyctl 0.5.31 (as `fly`), wrangler, curl, jq
 #
@@ -472,4 +472,4 @@ if [ ${#missing[@]} -gt 0 ]; then
 	exit 1
 fi
 echo
-echo "Everything stoe needs is here."
+echo "Everything stol needs is here."

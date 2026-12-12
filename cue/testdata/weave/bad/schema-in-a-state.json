@@ -3,7 +3,7 @@
   "start": "queued",
   "state": {
     "queued": {
-      "$schema": "https://raw.githubusercontent.com/hopecurrent/stoe/main/schema/weavecode.schema.json",
+      "$schema": "https://raw.githubusercontent.com/hopecurrent/stol/main/schema/weavecode.schema.json",
       "move": [{ "go": "done" }]
     }
   }

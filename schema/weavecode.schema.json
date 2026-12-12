@@ -161,7 +161,7 @@
             "pattern": "^[0-9]+(ms|s|m|h|d)$"
         },
         "Expr": {
-            "description": "#Expr is a condition (STOE-guard): an object with exactly one key.",
+            "description": "#Expr is a condition (STOL-guard): an object with exactly one key.",
             "anyOf": [
                 {
                     "$ref": "#/$defs/Field"
@@ -275,7 +275,7 @@
         },
         "Name": {
             "type": "string",
-            "description": "#Name is a state's name: any string but the empty one, which the stoe\nrefuses as an empty `from` or `to`.",
+            "description": "#Name is a state's name: any string but the empty one, which the stol\nrefuses as an empty `from` or `to`.",
             "not": {
                 "const": ""
             }
@@ -312,7 +312,7 @@
         },
         "Query": {
             "type": "object",
-            "description": "STOE-query. What a `query` brought back.",
+            "description": "STOL-query. What a `query` brought back.",
             "additionalProperties": false,
             "properties": {
                 "query": {
@@ -447,7 +447,7 @@
         }
     },
     "type": "object",
-    "description": "#Weave is a weave as the stoe reads it.",
+    "description": "#Weave is a weave as the stol reads it.",
     "additionalProperties": false,
     "properties": {
         "$schema": {
@@ -459,12 +459,12 @@
             "$ref": "#/$defs/Carried"
         },
         "start": {
-            "description": "STOE-start. The state a record that comes in is placed in.",
+            "description": "STOL-start. The state a record that comes in is placed in.",
             "$ref": "#/$defs/Name"
         },
         "state": {
             "type": "object",
-            "description": "Each state, its command and its ways out. A state that a way out\ngoes to is a state of the stoe even when it is not written here.\nA state's name is any string but the empty one, held here by a\nregular expression and not by #Name, so that the JSON Schema made\nfrom this file (schema/make) keeps each state's shape: `cue def --out\njsonschema` drops a pattern that is a definition.",
+            "description": "Each state, its command and its ways out. A state that a way out\ngoes to is a state of the stol even when it is not written here.\nA state's name is any string but the empty one, held here by a\nregular expression and not by #Name, so that the JSON Schema made\nfrom this file (schema/make) keeps each state's shape: `cue def --out\njsonschema` drops a pattern that is a definition.",
             "additionalProperties": false,
             "patternProperties": {
                 "[\\s\\S]": {

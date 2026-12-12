@@ -13,12 +13,12 @@
 //!
 //! | type | `data` |
 //! |---|---|
-//! | `stoelzl.record.posted` | `to`, `reason` (`Posted`) |
-//! | `stoelzl.record.refused` | `reason` (`Refused`), `message` |
-//! | `stoelzl.record.moved` | `from`, `to`, `reason` |
-//! | `stoelzl.record.gone` | `from`, `reason` (`Gone`) |
-//! | `stoelzl.command.started` | `from`, `command` |
-//! | `stoelzl.command.ended` | `from`, `command`, `exit`, `stderr`, `duration_ms`; `reason` (`TimedOut`) and `message` when they apply |
+//! | `stol.record.posted` | `to`, `reason` (`Posted`) |
+//! | `stol.record.refused` | `reason` (`Refused`), `message` |
+//! | `stol.record.moved` | `from`, `to`, `reason` |
+//! | `stol.record.gone` | `from`, `reason` (`Gone`) |
+//! | `stol.command.started` | `from`, `command` |
+//! | `stol.command.ended` | `from`, `command`, `exit`, `stderr`, `duration_ms`; `reason` (`TimedOut`) and `message` when they apply |
 //!
 //! A weave may name fields of its records (decision 0039). Then every
 //! event about a record carries, in `data.record`, those of them the
@@ -36,14 +36,14 @@
 //! query ([`label`]).
 
 use serde::Serialize;
-use stoe_engine::construct::Line;
-use stoe_engine::step::{Ending, Gone, Moved, Reason};
-use stoe_engine::{Carried, Carry, Stepped};
+use stol_engine::construct::Line;
+use stol_engine::step::{Ending, Gone, Moved, Reason};
+use stol_engine::{Carried, Carry, Stepped};
 
 /// What a stderr that was cut starts with, and the end of a stderr that is
 /// kept: the engine's, because `step` keeps the log's end as the events
 /// keep theirs (decision 0034, point 3).
-pub use stoe_engine::step::{CUT, kept_end};
+pub use stol_engine::step::{CUT, kept_end};
 
 /// The CloudEvents version every event says.
 pub const SPECVERSION: &str = "1.0";
@@ -89,16 +89,16 @@ impl Kind {
     ];
 
     /// The CloudEvents `type` of this kind, as an adapter's `events` names
-    /// it: `stoelzl.record.posted` and so on.
+    /// it: `stol.record.posted` and so on.
     #[must_use]
     pub const fn type_name(self) -> &'static str {
         match self {
-            Self::Posted => "stoelzl.record.posted",
-            Self::Refused => "stoelzl.record.refused",
-            Self::Moved => "stoelzl.record.moved",
-            Self::Gone => "stoelzl.record.gone",
-            Self::Started => "stoelzl.command.started",
-            Self::Ended => "stoelzl.command.ended",
+            Self::Posted => "stol.record.posted",
+            Self::Refused => "stol.record.refused",
+            Self::Moved => "stol.record.moved",
+            Self::Gone => "stol.record.gone",
+            Self::Started => "stol.command.started",
+            Self::Ended => "stol.command.ended",
         }
     }
 
@@ -362,12 +362,12 @@ impl Event {
     }
 }
 
-/// **`STOE-gone`.** The one line a host writes of a record that is
+/// **`STOL-gone`.** The one line a host writes of a record that is
 /// `gone`, with the state it left: nothing else of it is kept.
 #[must_use]
 pub fn gone_line(gone: &Gone) -> String {
     format!(
-        "stoe: a record left {:?} for nowhere and is gone",
+        "stol: a record left {:?} for nowhere and is gone",
         gone.from
     )
 }

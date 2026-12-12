@@ -10,8 +10,8 @@
 # and the threading the host reads, /work/threading.fly.json. Built from
 # the root of this repository, after the weave's image:
 #
-#   docker build --build-arg WEAVE=stoe-issues:local \
-#     -f containers/host/Dockerfile -t stoe-issues-fly:local .
+#   docker build --build-arg WEAVE=stol-issues:local \
+#     -f containers/host/Dockerfile -t stol-issues-fly:local .
 #
 # For the machine's own platform; `--platform linux/amd64`, what Fly.io
 # runs, where that is native. scripts/test-fly-image builds all three
@@ -19,7 +19,7 @@
 ARG WEAVE
 
 # ---- builder ---------------------------------------------------------------
-# A static `stoe` for musl, as the root Dockerfile builds it, so it runs in
+# A static `stol` for musl, as the root Dockerfile builds it, so it runs in
 # the weave's image whatever libc that has. The builder runs on the
 # machine's own platform and builds for the target's with zig as the C
 # compiler and linker: compiling the C crates (aws-lc-sys) under emulation
@@ -46,13 +46,13 @@ RUN case "$TARGETARCH" in \
         *) echo "no musl target for $TARGETARCH" >&2; exit 1 ;; \
     esac \
     && rustup target add "$target" \
-    && cargo zigbuild --release --locked --bin stoe --target "$target" \
-    && cp "target/$target/release/stoe" /stoe
+    && cargo zigbuild --release --locked --bin stol --target "$target" \
+    && cp "target/$target/release/stol" /stol
 
 # ---- runtime ---------------------------------------------------------------
 FROM ${WEAVE}
 
-COPY --from=builder /stoe /usr/local/bin/stoe
+COPY --from=builder /stol /usr/local/bin/stol
 
 # A path in the threading is read from the directory the host is started
 # in: the weave and leaves/ are here.
@@ -64,5 +64,5 @@ WORKDIR /work
 EXPOSE 8080
 
 # Exec form: PID 1 is the host itself. It replaces the weave's entry,
-# stoe-command, which is the Worker's.
-ENTRYPOINT ["/usr/local/bin/stoe", "--host", "/work/threading.fly.json"]
+# stol-command, which is the Worker's.
+ENTRYPOINT ["/usr/local/bin/stol", "--host", "/work/threading.fly.json"]

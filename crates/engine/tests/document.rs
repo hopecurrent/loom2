@@ -1,6 +1,6 @@
 //! A weave is data (decision 0003, plan item 14.7).
 //!
-//! **`STOE-construct`.** A weave written as a JSON document is the
+//! **`STOL-construct`.** A weave written as a JSON document is the
 //! weave the builder writes: it round-trips, it yields the same table,
 //! and what is wrong with it is the `ConstructionError` a Rust one gets.
 
@@ -9,10 +9,10 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use stoe_core::{Exited, Expr, Op, Times, WayOut, way_out};
-use stoe_engine::construct::{ConstructionError, Stoe, StoeParts};
-use stoe_engine::define::{Weave, days, minutes, read_duration, write_duration};
-use stoe_engine::{Command, Line, Verb};
+use stol_core::{Exited, Expr, Op, Times, WayOut, way_out};
+use stol_engine::construct::{ConstructionError, Stol, StolParts};
+use stol_engine::define::{Weave, days, minutes, read_duration, write_duration};
+use stol_engine::{Command, Line, Verb};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -43,12 +43,12 @@ fn code() -> Weave {
 }
 
 /// The parts of `weave` for a [`Ticket`], or its faults.
-fn parts(weave: Weave) -> Result<StoeParts<Ticket>, Vec<ConstructionError>> {
+fn parts(weave: Weave) -> Result<StolParts<Ticket>, Vec<ConstructionError>> {
     weave.parts("code")
 }
 
 /// What a table says of each row, guards aside.
-fn rows(parts: &StoeParts<Ticket>) -> Vec<(&str, &str, &str)> {
+fn rows(parts: &StolParts<Ticket>) -> Vec<(&str, &str, &str)> {
     parts
         .table
         .iter()
@@ -56,11 +56,11 @@ fn rows(parts: &StoeParts<Ticket>) -> Vec<(&str, &str, &str)> {
         .collect()
 }
 
-/// **`STOE-construct`.** A weave written to JSON and read back is the
+/// **`STOL-construct`.** A weave written to JSON and read back is the
 /// same weave, and the two build equal tables: the same rows, and the
 /// same way out for a record whatever its state, its fields and the time.
 #[test]
-fn stoe_construct_weave_round_trips_through_json() -> TestResult {
+fn stol_construct_weave_round_trips_through_json() -> TestResult {
     let built = code();
 
     let read = Weave::from_json(&built.to_json())?;
@@ -92,12 +92,12 @@ fn stoe_construct_weave_round_trips_through_json() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** The document is written by state, in the builder's
+/// **`STOL-construct`.** The document is written by state, in the builder's
 /// words: each state under `state` is one object, its ways out in order
 /// under `move`, and an unconditioned way out after another holds its state
 /// under `otherwise` (decisions 0020 and 0021). This is the whole of it.
 #[test]
-fn stoe_construct_weave_is_written_by_state() -> TestResult {
+fn stol_construct_weave_is_written_by_state() -> TestResult {
     let written: Value = serde_json::from_str(&code().to_json())?;
 
     assert_eq!(
@@ -129,11 +129,11 @@ fn stoe_construct_weave_is_written_by_state() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** The document is laid out to be read: the states
+/// **`STOL-construct`.** The document is laid out to be read: the states
 /// stay in the order written, a way out that fits on a line is on one, and
 /// a list that does not fit has a member to a line.
 #[test]
-fn stoe_construct_weave_document_is_laid_out_to_be_read() {
+fn stol_construct_weave_document_is_laid_out_to_be_read() {
     let text = code().to_json();
 
     let line = |wanted: &str| text.lines().any(|line| line == wanted);
@@ -157,17 +157,17 @@ fn stoe_construct_weave_document_is_laid_out_to_be_read() {
     assert_eq!(read.ok(), Some(awkward));
 }
 
-/// **`STOE-construct`.** A weave read from JSON with a way out that can
+/// **`STOL-construct`.** A weave read from JSON with a way out that can
 /// never be taken gets the error a Rust one gets, and so does one whose
 /// start is not a state it has, and one that names no start: every fault,
-/// in the same order (**`STOE-start`**).
+/// in the same order (**`STOL-start`**).
 ///
-/// **`STOE-entry`.** A document names its start and no upstream: the keys
+/// **`STOL-entry`.** A document names its start and no upstream: the keys
 /// that named one, `enters_at` and `enters`, are keys the document does not
 /// know, and `entries`, which listed the states a record came in at, is
 /// refused in words that say `start` is written in its place.
 #[test]
-fn stoe_construct_weave_read_from_json_gets_the_same_errors() -> TestResult {
+fn stol_construct_weave_read_from_json_gets_the_same_errors() -> TestResult {
     #[rustfmt::skip]
     let built = Weave::new()
         .state("queued")
@@ -207,7 +207,7 @@ fn stoe_construct_weave_read_from_json_gets_the_same_errors() -> TestResult {
     assert_eq!(parts(built).err().unwrap_or_default(), errors);
     assert_eq!(
         errors[1].to_string(),
-        "the start \"nowhere\" is not a state the stoe has"
+        "the start \"nowhere\" is not a state the stol has"
     );
 
     let nowhere_to_enter =
@@ -244,12 +244,12 @@ fn stoe_construct_weave_read_from_json_gets_the_same_errors() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-entry`** / **`STOE-manifest`.** A weave says nothing of
+/// **`STOL-entry`** / **`STOL-manifest`.** A weave says nothing of
 /// what it consumes: a record of any type is placed where it is sent. A
 /// document that writes `consumes` is not read, and the error lists the
 /// keys a weave has.
 #[test]
-fn stoe_entry_a_weave_that_says_what_it_consumes_is_not_read() {
+fn stol_entry_a_weave_that_says_what_it_consumes_is_not_read() {
     let consuming = r#"{ "weavecode": 0.1, "start": "queued", "state": { "queued": {} }, "consumes": ["work-item"] }"#;
     let error = Weave::from_json(consuming)
         .err()
@@ -267,12 +267,12 @@ fn stoe_entry_a_weave_that_says_what_it_consumes_is_not_read() {
     );
 }
 
-/// **`STOE-no-produce`** / **`STOE-words`.** A weave says nothing of
+/// **`STOL-no-produce`** / **`STOL-words`.** A weave says nothing of
 /// producing: a document that writes `produces`, with what a produced
 /// record carries, is not read, and the error lists the keys a weave
 /// has, none of which is `produces`.
 #[test]
-fn stoe_no_produce_a_weave_that_says_what_it_produces_is_not_read() {
+fn stol_no_produce_a_weave_that_says_what_it_produces_is_not_read() {
     let producing = r#"{
         "weavecode": 0.1,
         "start": "queued",
@@ -329,7 +329,7 @@ fn a_weave_without_weavecode_is_refused() -> TestResult {
 
 /// A weave that says any weavecode version but `0.1` (decision 0039,
 /// point 17) is a read error that names the version written and the one
-/// this stoe reads, in words that say to write `"weavecode": 0.1`: `1`
+/// this stol reads, in words that say to write `"weavecode": 0.1`: `1`
 /// (decision 0025, point 12, wrote it so), `0`, `1.0`, the string `"0.1"`,
 /// `null` and any other value are all refused.
 #[test]
@@ -355,20 +355,20 @@ fn a_weave_that_says_another_weavecode_is_not_read() {
             .unwrap_or_default();
         assert!(
             error.starts_with(&format!(
-                "`weavecode` {shown} is not read: this stoe reads weavecode version 0.1, written as \"weavecode\": 0.1"
+                "`weavecode` {shown} is not read: this stol reads weavecode version 0.1, written as \"weavecode\": 0.1"
             )),
             "{version}: {error}"
         );
     }
 }
 
-/// **`STOE-start`** / **`STOE-construct`.** A weave names its start
+/// **`STOL-start`** / **`STOL-construct`.** A weave names its start
 /// at the top, `"start": "<state>"`, and no other state a record may come
-/// in at (decision 0020, points 2 and 8): it builds, and the stoe knows its
+/// in at (decision 0020, points 2 and 8): it builds, and the stol knows its
 /// start and its states. A second start cannot be written: the key said
 /// twice is a read error.
 #[test]
-fn stoe_start_a_weave_with_a_start_and_no_side_channel_builds() -> TestResult {
+fn stol_start_a_weave_with_a_start_and_no_side_channel_builds() -> TestResult {
     let read = Weave::from_json(
         r#"{
             "weavecode": 0.1,
@@ -393,10 +393,10 @@ fn stoe_start_a_weave_with_a_start_and_no_side_channel_builds() -> TestResult {
     let mut parts = parts(read).map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://court.test".to_string();
 
-    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let stol = Stol::new(parts).map_err(|errors| format!("{errors:?}"))?;
 
-    assert_eq!(stoe.start(), "received");
-    assert_eq!(stoe.states(), ["received", "ruling", "ruled"]);
+    assert_eq!(stol.start(), "received");
+    assert_eq!(stol.states(), ["received", "ruling", "ruled"]);
 
     let twice = r#"{ "weavecode": 0.1, "start": "received", "start": "ruling", "state": { "received": {} } }"#;
     let error = Weave::from_json(twice).err().map(|error| error.to_string());
@@ -409,11 +409,11 @@ fn stoe_start_a_weave_with_a_start_and_no_side_channel_builds() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** What `Stoe::new` checks, it checks of a weave
-/// read from JSON as of any other: a stoe with no address of its own is
+/// **`STOL-construct`.** What `Stol::new` checks, it checks of a weave
+/// read from JSON as of any other: a stol with no address of its own is
 /// refused, and the same one with an address is built.
 #[test]
-fn stoe_construct_weave_read_from_json_is_validated_by_stoe_new() -> TestResult {
+fn stol_construct_weave_read_from_json_is_validated_by_stol_new() -> TestResult {
     let read = Weave::from_json(
         r#"{
             "weavecode": 0.1,
@@ -425,31 +425,31 @@ fn stoe_construct_weave_read_from_json_is_validated_by_stoe_new() -> TestResult 
             }
         }"#,
     )?;
-    let located = |mut parts: StoeParts<Ticket>| {
+    let located = |mut parts: StolParts<Ticket>| {
         parts.manifest.endpoint = "http://post.test".to_string();
         parts
     };
 
     let nowhere = parts(read.clone()).map_err(|errors| format!("{errors:?}"))?;
     assert_eq!(
-        Stoe::new(nowhere).err().unwrap_or_default(),
+        Stol::new(nowhere).err().unwrap_or_default(),
         [ConstructionError::InvalidEndpoint {
             endpoint: String::new(),
         }]
     );
 
     let located = located(parts(read).map_err(|errors| format!("{errors:?}"))?);
-    assert!(Stoe::new(located).is_ok());
+    assert!(Stol::new(located).is_ok());
     Ok(())
 }
 
-/// **`STOE-construct`.** A document that is not one is refused when it is
+/// **`STOL-construct`.** A document that is not one is refused when it is
 /// read, with words that say what is wrong: a key it does not know, a way
 /// out with two conditions, `otherwise` written false, `go` beside
 /// `otherwise`, a way out that goes nowhere, a length of time that is not
 /// one, a condition that is not an expression, a state that is not one.
 #[test]
-fn stoe_construct_weave_document_errors_say_what_is_wrong() {
+fn stol_construct_weave_document_errors_say_what_is_wrong() {
     let way =
         |way: &str| format!(r#"{{ "weavecode": 0.1, "state": {{ "a": {{ "move": [{way}] }} }} }}"#);
     let cases = [
@@ -504,11 +504,11 @@ fn stoe_construct_weave_document_errors_say_what_is_wrong() {
     }
 }
 
-/// **`STOE-construct`.** A way out with no condition is the same written
+/// **`STOL-construct`.** A way out with no condition is the same written
 /// with `otherwise` or without, wherever it stands; and a state opened twice
 /// is written once, with the ways out of both.
 #[test]
-fn stoe_construct_weave_document_has_one_spelling() -> TestResult {
+fn stol_construct_weave_document_has_one_spelling() -> TestResult {
     let plain = Weave::from_json(
         r#"{ "weavecode": 0.1, "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "go": "c" }] } } }"#,
     )?;
@@ -546,10 +546,10 @@ fn stoe_construct_weave_document_has_one_spelling() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** A length of time is a whole number and a unit, and
+/// **`STOL-construct`.** A length of time is a whole number and a unit, and
 /// is written in the longest unit that gives a whole number.
 #[test]
-fn stoe_construct_lengths_of_time_are_read_and_written() {
+fn stol_construct_lengths_of_time_are_read_and_written() {
     for (text, duration) in [
         ("500ms", Duration::from_millis(500)),
         ("90s", Duration::from_secs(90)),
@@ -571,20 +571,20 @@ fn stoe_construct_lengths_of_time_are_read_and_written() {
     }
 }
 
-/// **`STOE-construct`.** The form written before decisions 0020 and 0021 is
+/// **`STOL-construct`.** The form written before decisions 0020 and 0021 is
 /// refused when it is read, and the error says what is written in its
 /// place: `"states"` is written `"state"`; a state written as a list is one
 /// object, its ways out under `move`; `"otherwise": true` beside `go` is
 /// `otherwise` holding the state; `go` beside `otherwise` is not written;
-/// `"loom"` is not written, for the host names the stoe; and `run` on a way
+/// `"loom"` is not written, for the host names the stol; and `run` on a way
 /// out is not written, for a way out runs nothing and a state has a command
 /// (decision 0018).
 #[test]
-fn stoe_construct_weave_old_form_is_refused_in_words() {
+fn stol_construct_weave_old_form_is_refused_in_words() {
     let cases = [
         (
             r#"{ "loom": "x", "state": { "a": {} } }"#,
-            "`loom` is not read: a weave has no name; the host names the stoe, with --name or else the weave's file name",
+            "`loom` is not read: a weave has no name; the host names the stol, with --name or else the weave's file name",
         ),
         (
             r#"{ "states": { "a": [{ "go": "b" }] } }"#,
@@ -643,7 +643,7 @@ fn commanded(verb: &str, line: &Value) -> String {
 
 /// What a table says of each row: where it leaves and goes, the ending it
 /// is after, and whether it has a guard.
-fn exits(parts: &StoeParts<Ticket>) -> Vec<(&str, &str, Option<Exited>, bool)> {
+fn exits(parts: &StolParts<Ticket>) -> Vec<(&str, &str, Option<Exited>, bool)> {
     parts
         .table
         .iter()
@@ -654,12 +654,12 @@ fn exits(parts: &StoeParts<Ticket>) -> Vec<(&str, &str, Option<Exited>, bool)> {
         .collect()
 }
 
-/// **`STOE-verb`.** Each of `run`, `take` and `query` is a key of the
+/// **`STOL-verb`.** Each of `run`, `take` and `query` is a key of the
 /// state: a weave read from JSON, written and read again, is the same
 /// weave; the command is written first, before its ways out; and the
 /// parts have the command the JSON says.
 #[test]
-fn stoe_verb_each_command_round_trips_through_json() -> TestResult {
+fn stol_verb_each_command_round_trips_through_json() -> TestResult {
     for (word, verb) in [
         ("run", Verb::Run),
         ("take", Verb::Take),
@@ -693,11 +693,11 @@ fn stoe_verb_each_command_round_trips_through_json() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-exit`.** `completed` and `failed` hold the state the way out goes
+/// **`STOL-exit`.** `completed` and `failed` hold the state the way out goes
 /// to, and are written back so; `when` beside `completed` is the row's guard,
 /// and opens it only when it holds (R1).
 #[test]
-fn stoe_exit_completed_and_failed_are_read_and_written_as_written() -> TestResult {
+fn stol_exit_completed_and_failed_are_read_and_written_as_written() -> TestResult {
     let read = Weave::from_json(&commanded("run", &json!("./check")))?;
     let written: Value = serde_json::from_str(&read.to_json())?;
     assert_eq!(
@@ -724,17 +724,17 @@ fn stoe_exit_completed_and_failed_are_read_and_written_as_written() -> TestResul
     Ok(())
 }
 
-/// **`STOE-exit`** / **`STOE-construct`.** Which way out after a command is
+/// **`STOL-exit`** / **`STOL-construct`.** Which way out after a command is
 /// never reached is not a fault of the weave: its parts are built, and
-/// `Stoe::new` says it.
+/// `Stol::new` says it.
 #[test]
-fn stoe_exit_dead_way_out_after_a_command_is_for_stoe_new() -> TestResult {
+fn stol_exit_dead_way_out_after_a_command_is_for_stol_new() -> TestResult {
     let read = Weave::from_json(
         r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "run": "./check", "move": [{ "completed": "b" }, { "completed": "c" }] } } }"#,
     )?;
     let mut parts = parts(read).map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://code.test".to_string();
-    let faults = Stoe::new(parts).err().unwrap_or_default();
+    let faults = Stol::new(parts).err().unwrap_or_default();
     assert_eq!(
         faults,
         [ConstructionError::DeadAfterCommand {
@@ -747,10 +747,10 @@ fn stoe_exit_dead_way_out_after_a_command_is_for_stoe_new() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-verb`.** A command written as a list, the program and each
+/// **`STOL-verb`.** A command written as a list, the program and each
 /// argument, is read as a list and written as one.
 #[test]
-fn stoe_verb_command_written_as_a_list_reads_and_writes_as_a_list() -> TestResult {
+fn stol_verb_command_written_as_a_list_reads_and_writes_as_a_list() -> TestResult {
     let read = Weave::from_json(&commanded("run", &json!(["./check", "--strict"])))?;
     let written: Value = serde_json::from_str(&read.to_json())?;
     assert_eq!(
@@ -766,14 +766,14 @@ fn stoe_verb_command_written_as_a_list_reads_and_writes_as_a_list() -> TestResul
     Ok(())
 }
 
-/// **`STOE-verb`** / **`STOE-exit`.** A state with two commands, or a
+/// **`STOL-verb`** / **`STOL-exit`.** A state with two commands, or a
 /// command that is not a string or a list of strings, is refused when it is
 /// read, with words that name the state and say what was expected; and so
 /// is `"completed": true`, `go` beside `completed` or `failed`, and a way out
 /// after a command with a second condition other than `when`
 /// (decision 0021).
 #[test]
-fn stoe_verb_command_that_is_not_one_is_a_read_error() {
+fn stol_verb_command_that_is_not_one_is_a_read_error() {
     let two = r#"{ "weavecode": 0.1, "state": { "checking": { "run": "./a", "take": "./b" } } }"#
         .to_string();
     let way = |way: &str| {
@@ -837,12 +837,12 @@ fn stoe_verb_command_that_is_not_one_is_a_read_error() {
     }
 }
 
-/// **`STOE-exit`.** A way out after a command that ended with status 0 is
+/// **`STOL-exit`.** A way out after a command that ended with status 0 is
 /// written `completed`; `passed`, the word before decision 0023, is a read
 /// error that says so and names the state it goes to, with or without
 /// `when` beside it.
 #[test]
-fn stoe_exit_passed_is_a_read_error_that_says_completed() {
+fn stol_exit_passed_is_a_read_error_that_says_completed() {
     for way in [
         r#"{ "passed": "landing" }"#,
         r#"{ "passed": "landing", "when": { "field": "green" } }"#,
@@ -880,12 +880,12 @@ fn mirrors(built: &Weave, json: &str) -> TestResult {
     Ok(())
 }
 
-/// **`STOE-verb`.** `.run(line)`, `.take(line)` and `.query(line)` on an
+/// **`STOL-verb`.** `.run(line)`, `.take(line)` and `.query(line)` on an
 /// open state are the keys `run`, `take` and `query` of the state: the
 /// weave the calls write is the one its JSON reads as, and writes
 /// that JSON. A line is a string or a list, as in the document.
 #[test]
-fn stoe_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
+fn stol_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
     let document = |command: &str| {
         format!(
             "{{\n  \"weavecode\": 0.1,\n  \"start\": \"checking\",\n  \"state\": {{ \"checking\": {{ {command} }} }}\n}}"
@@ -912,13 +912,13 @@ fn stoe_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
     mirrors(&built.into(), &json)
 }
 
-/// **`STOE-exit`.** `.completed(state)` and `.failed(state)` are the ways out
+/// **`STOL-exit`.** `.completed(state)` and `.failed(state)` are the ways out
 /// after the command, each holding its state, and `.when(…)` after one is
 /// the `when` beside it (R1): the weave the calls write is the one
 /// its JSON reads as, and writes that JSON.
 #[test]
 #[rustfmt::skip]
-fn stoe_exit_the_rust_calls_for_completed_and_failed_mirror_the_json() -> TestResult {
+fn stol_exit_the_rust_calls_for_completed_and_failed_mirror_the_json() -> TestResult {
     let built = Weave::new()
         .start("checking")
         .state("checking")
@@ -985,13 +985,13 @@ fn stoe_exit_the_rust_calls_for_completed_and_failed_mirror_the_json() -> TestRe
     mirrors(&built.into(), json)
 }
 
-/// **`STOE-start`** / **`STOE-construct`.** `.start(state)` is `start` at
+/// **`STOL-start`** / **`STOL-construct`.** `.start(state)` is `start` at
 /// the top of the document, on the weave or after a state; said
 /// twice, the last one stands, as a weave has one start: the
 /// weave the calls write is the one its JSON reads as, and writes
 /// that JSON.
 #[test]
-fn stoe_start_the_rust_call_for_start_mirrors_the_json() -> TestResult {
+fn stol_start_the_rust_call_for_start_mirrors_the_json() -> TestResult {
     let json = "{\n  \"weavecode\": 0.1,\n  \"start\": \"checking\",\n  \"state\": { \"checking\": { \"move\": [{ \"go\": \"done\" }] } }\n}";
     let built = Weave::new().start("checking").state("checking").go("done");
     mirrors(&built.into(), json)?;
@@ -1004,12 +1004,12 @@ fn stoe_start_the_rust_call_for_start_mirrors_the_json() -> TestResult {
     mirrors(&built, json)
 }
 
-/// **`STOE-construct`.** `.otherwise(state)` holds the state, as
+/// **`STOL-construct`.** `.otherwise(state)` holds the state, as
 /// `otherwise` does in the document (decision 0021): the weave the
 /// calls write is the one its JSON reads as, and writes that JSON.
 #[test]
 #[rustfmt::skip]
-fn stoe_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult {
+fn stol_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult {
     let built = Weave::new()
         .start("ruling")
         .state("ruling")
@@ -1030,12 +1030,12 @@ fn stoe_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult {
     mirrors(&built.into(), json)
 }
 
-/// **`STOE-guard`.** A condition reads no other record (decision 0019):
+/// **`STOL-guard`.** A condition reads no other record (decision 0019):
 /// `arrived` and `input` are not keys of a condition. A weave that
 /// writes either in a condition is not read, and the error lists the keys a
 /// condition has.
 #[test]
-fn stoe_guard_a_condition_with_arrived_or_input_is_a_read_error() {
+fn stol_guard_a_condition_with_arrived_or_input_is_a_read_error() {
     for condition in [r#"{ "arrived": "letter" }"#, r#"{ "input": "green" }"#] {
         let json = format!(
             r#"{{ "weavecode": 0.1, "start": "waiting", "state": {{ "waiting": {{ "move": [{{ "when": {condition}, "go": "read" }}] }} }} }}"#
@@ -1054,12 +1054,12 @@ fn stoe_guard_a_condition_with_arrived_or_input_is_a_read_error() {
     }
 }
 
-/// **`STOE-construct`**, decision 0034, point 4: a weave says its states
-/// as the stoe built from it has them, each once: the start first, then
+/// **`STOL-construct`**, decision 0034, point 4: a weave says its states
+/// as the stol built from it has them, each once: the start first, then
 /// each written under `state` in the order written, then each only a way
 /// out goes to.
 #[test]
-fn stoe_construct_a_weave_says_its_states_in_the_order_parts_gives() -> TestResult {
+fn stol_construct_a_weave_says_its_states_in_the_order_parts_gives() -> TestResult {
     let weave = Weave::from_json(
         r#"{
   "weavecode": 0.1,
@@ -1081,13 +1081,13 @@ fn stoe_construct_a_weave_says_its_states_in_the_order_parts_gives() -> TestResu
 /// its `after`, its `when`.
 type Read = (String, Option<Exited>, Option<Duration>, Option<Expr>);
 
-/// **`STOE-guard`**, **`STOE-exit`**, **`STOE-timeout`**, decision 0034,
+/// **`STOL-guard`**, **`STOL-exit`**, **`STOL-timeout`**, decision 0034,
 /// point 4: a weave says each way out of a state in the order written,
 /// with where it goes and what opens it: its `when`, how the command
 /// ended, its `after`. `otherwise` and a way out with no condition read
 /// alike, with none of the three.
 #[test]
-fn stoe_exit_a_weave_says_each_way_out_as_written() -> TestResult {
+fn stol_exit_a_weave_says_each_way_out_as_written() -> TestResult {
     let weave = Weave::from_json(
         r#"{
   "weavecode": 0.1,
@@ -1150,10 +1150,10 @@ fn stoe_exit_a_weave_says_each_way_out_as_written() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-verb`**, decision 0034, point 4: a weave says the command of a
+/// **`STOL-verb`**, decision 0034, point 4: a weave says the command of a
 /// state as written, and none for a state with none.
 #[test]
-fn stoe_verb_a_weave_says_each_states_command() -> TestResult {
+fn stol_verb_a_weave_says_each_states_command() -> TestResult {
     let weave = Weave::from_json(
         r#"{
   "weavecode": 0.1,

@@ -1,4 +1,4 @@
-//! One case, run: the place `stoe test` is to the host of `stoe-host`
+//! One case, run: the place `stol test` is to the host of `stol-host`
 //! (decision 0042, points 5 to 9).
 //!
 //! The host is handed each post at the time of a clock that moves only when
@@ -14,20 +14,20 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use stoe_core::Exited;
-use stoe_engine::define::{Weave, write_duration};
-use stoe_engine::record::Held;
-use stoe_engine::step::Reason;
-use stoe_engine::store::MemoryStore;
-use stoe_engine::{Line, Started};
-use stoe_host::event::LOG_KEEP;
-use stoe_host::host::{End, Host, Told, placed, reasons};
-use stoe_host::request::Request;
-use stoe_host::serve::{Served, WeaveId};
+use stol_core::Exited;
+use stol_engine::define::{Weave, write_duration};
+use stol_engine::record::Held;
+use stol_engine::step::Reason;
+use stol_engine::store::MemoryStore;
+use stol_engine::{Line, Started};
+use stol_host::event::LOG_KEEP;
+use stol_host::host::{End, Host, Told, placed, reasons};
+use stol_host::request::Request;
+use stol_host::serve::{Served, WeaveId};
 
 use super::case::{self, Case, Expect};
 
-/// How many times a case's stoe is told something, a command's ending or
+/// How many times a case's stol is told something, a command's ending or
 /// a wake, before the case is said not to settle: a weave may go round by
 /// `after` for ever.
 pub(super) const STEPS: usize = 1000;
@@ -35,8 +35,8 @@ pub(super) const STEPS: usize = 1000;
 /// The status a command with no answer left ends with.
 const NO_ANSWER: i32 = 9;
 
-/// Where the stoe of a case says it is served. Nothing listens there.
-const ENDPOINT: &str = "http://stoe.test";
+/// Where the stol of a case says it is served. Nothing listens there.
+const ENDPOINT: &str = "http://stol.test";
 
 /// One way out of a weave, as a move's log can tell it: the state, how it
 /// opened and the target. Two ways out of one state to one target that
@@ -302,7 +302,7 @@ impl Place<'_> {
                 if let Some(record) = printed.as_object_mut() {
                     record.extend(answer.set.clone());
                 }
-                stoe_host::host::Ran {
+                stol_host::host::Ran {
                     end: End::Status(answer.exit),
                     stdout: printed.to_string().into_bytes(),
                     stderr: answer.stderr.clone().into_bytes(),
@@ -311,7 +311,7 @@ impl Place<'_> {
             }
             Err(why) => {
                 self.failures.push(why.clone());
-                stoe_host::host::Ran {
+                stol_host::host::Ran {
                     end: End::Status(NO_ANSWER),
                     stdout: Vec::new(),
                     stderr: why.into_bytes(),
@@ -344,8 +344,8 @@ impl Place<'_> {
     }
 }
 
-/// Run `case` on a stoe of `weave`, whose name is `name` and whose file
-/// says `text`; or why the weave makes no stoe.
+/// Run `case` on a stol of `weave`, whose name is `name` and whose file
+/// says `text`; or why the weave makes no stol.
 pub(super) fn run(weave: &Weave, name: &str, text: &str, case: &Case) -> Result<Ran, String> {
     let parts = weave.clone().parts::<Value, ()>(name).map_err(reasons)?;
     let told = Told {

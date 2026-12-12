@@ -12,7 +12,7 @@ use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
 use serde::de::{DeserializeSeed, Error as _, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use stoe_core::{Exited, Expr};
+use stol_core::{Exited, Expr};
 
 use super::{Condition, WEAVECODE_VERSION, WayOut, Weave};
 use crate::carry::WayEvent;
@@ -109,7 +109,7 @@ pub(super) struct Document {
         deserialize_with = "no_loom"
     )]
     _loom: Option<IgnoredAny>,
-    /// **`STOE-start`.** The start, at the top of the document.
+    /// **`STOL-start`.** The start, at the top of the document.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     start: String,
     /// The fields every event about a record carries (decision 0039).
@@ -167,7 +167,7 @@ struct OneEvent {
 }
 
 /// The value under `weavecode`, read even when it is `null`, which an
-/// `Option` alone would read as no key at all. A version this stoe does not
+/// `Option` alone would read as no key at all. A version this stol does not
 /// read is refused there.
 fn written<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
     deserializer
@@ -184,7 +184,7 @@ fn schema_url<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Ignor
 const NO_WEAVECODE: &str =
     "a weave says the weavecode version it is written in, at the top: write \"weavecode\": 0.1";
 
-/// `version`, when this stoe reads it: [`WEAVECODE_VERSION`] written as a
+/// `version`, when this stol reads it: [`WEAVECODE_VERSION`] written as a
 /// number with a fraction, so that `1`, `0`, `"0.1"` and `null` are each
 /// refused (decision 0039, point 17).
 fn weavecode(version: &serde_json::Value) -> Result<(), String> {
@@ -196,7 +196,7 @@ fn weavecode(version: &serde_json::Value) -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "`weavecode` {version} is not read: this stoe reads weavecode version {WEAVECODE_VERSION}, written as \"weavecode\": {WEAVECODE_VERSION}"
+        "`weavecode` {version} is not read: this stol reads weavecode version {WEAVECODE_VERSION}, written as \"weavecode\": {WEAVECODE_VERSION}"
     ))
 }
 
@@ -204,7 +204,7 @@ fn weavecode(version: &serde_json::Value) -> Result<(), String> {
 fn no_loom<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<IgnoredAny>, D::Error> {
     refused(
         deserializer,
-        "`loom` is not read: a weave has no name; the host names the stoe, with --name or else the weave's file name",
+        "`loom` is not read: a weave has no name; the host names the stol, with --name or else the weave's file name",
     )
 }
 
@@ -302,7 +302,7 @@ struct Body {
     ways: Vec<WayOut>,
 }
 
-/// **`STOE-verb`.** The key `verb` is written under.
+/// **`STOL-verb`.** The key `verb` is written under.
 fn word(verb: Verb) -> &'static str {
     match verb {
         Verb::Run => "run",

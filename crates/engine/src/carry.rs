@@ -24,7 +24,7 @@ pub struct WayEvent {
     pub fields: Vec<String>,
 }
 
-/// What a stoe's events carry of its records, as its weave says. The
+/// What a stol's events carry of its records, as its weave says. The
 /// default carries nothing: a weave with no `event` says what it said
 /// before decision 0039.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -32,12 +32,12 @@ pub struct Carry {
     /// The fields every event about a record carries: the weave's top
     /// `event`.
     pub fields: Vec<String>,
-    /// For each row of the stoe's table, in its order, the `event` of its
+    /// For each row of the stol's table, in its order, the `event` of its
     /// way out, when it has one.
     pub ways: Vec<Option<WayEvent>>,
 }
 
-/// What carries nothing, for a stoe built with no [`Carry`].
+/// What carries nothing, for a stol built with no [`Carry`].
 pub(crate) static NOTHING: Carry = Carry {
     fields: Vec::new(),
     ways: Vec::new(),

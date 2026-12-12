@@ -1,7 +1,7 @@
-// The runner stoe on Cloudflare: the Rust host, and beside it the one part
+// The runner stol on Cloudflare: the Rust host, and beside it the one part
 // Rust cannot write.
 //
-// The stoe and its host are the Rust crate, built into ../build and
+// The stol and its host are the Rust crate, built into ../build and
 // exported from here unchanged. A leaf is what it is on the native host, a
 // command. A Worker has no shell to run one in, so it runs each command in
 // a container that exists only while the command runs. workers-rs 0.9 has
@@ -19,18 +19,18 @@
 //     with what key (crates/worker/src/out.rs).
 //
 // What is here is the platform's API, called in order. The first two
-// classes are any Worker host's, and know no stoe:
+// classes are any Worker host's, and know no stol:
 //
 //   CommandObject  One Durable Object for each command, named by a state's
 //                  command's number. It starts the container with the
 //                  internet off, keeps the time limit on its alarm, tells
-//                  the stoe's object how the command ended, by the number
+//                  the stol's object how the command ended, by the number
 //                  it was told and never with a record, destroys the
 //                  container, and forgets it.
 //                  Everything it knows is in its storage, so it may be
 //                  dropped at any moment.
 //   Command        An address that exists only inside the container, where
-//                  `stoe-command` asks for the command, a line or a list,
+//                  `stol-command` asks for the command, a line or a list,
 //                  and the record it is handed, and says how the command
 //                  ended.
 //
@@ -53,19 +53,19 @@
 // and reaches no other address.
 
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
-import * as stoe from "../build/index.js";
+import * as stol from "../build/index.js";
 
-export default stoe.default;
-export const StoeObject = stoe.StoeObject;
+export default stol.default;
+export const StolObject = stol.StolObject;
 
-// The address `stoe-command` reaches its host at. No such host exists: the
+// The address `stol-command` reaches its host at. No such host exists: the
 // name is one only inside a container, where it leads to `Command`.
-const AT = "http://command.stoe.internal/";
+const AT = "http://command.stol.internal/";
 
 // The binding of the class below: crates/worker/src/leaf.rs names the same.
 const CONTAINERS = "COMMAND_OBJECT";
 
-// How long between two tries at telling the stoe how a command ended, and
+// How long between two tries at telling the stol how a command ended, and
 // how long it is tried before an ending nobody took is dropped.
 const RETRY_MS = 5_000;
 const GIVE_UP_MS = 10 * 60_000;
@@ -133,7 +133,7 @@ export class CommandObject extends DurableObject {
   }
 
   // The container itself: its ways out, then the image's entry,
-  // `stoe-command`, with the deployment's variables.
+  // `stol-command`, with the deployment's variables.
   async run(record, limit_ms) {
     const container = this.ctx.container;
     const out = this.ctx.exports;
@@ -141,7 +141,7 @@ export class CommandObject extends DurableObject {
     await intercept(container, AT, out.Command({ props: { id } }));
     await egress(container, out, this.env, record);
 
-    const env = { ...JSON.parse(this.env.CONTAINER_ENV || "{}"), STOE_COMMAND_AT: AT };
+    const env = { ...JSON.parse(this.env.CONTAINER_ENV || "{}"), STOL_COMMAND_AT: AT };
     container.start({ enableInternet: false, env });
     await container.setInactivityTimeout?.(Math.min(limit_ms + MARGIN_MS, LONGEST_MS));
     this.ctx.waitUntil(
@@ -152,7 +152,7 @@ export class CommandObject extends DurableObject {
     );
   }
 
-  // `stoe-command` says how the command ended. The first time is the
+  // `stol-command` says how the command ended. The first time is the
   // ending; any other is refused.
   async ended(form) {
     const storage = this.ctx.storage;
@@ -168,7 +168,7 @@ export class CommandObject extends DurableObject {
       return said(400, "status is not a number");
     }
     await storage.put("ended", { ran });
-    // The alarm tells the stoe, destroys the container and forgets the
+    // The alarm tells the stol, destroys the container and forgets the
     // command. It is not waited for: the container has its result first.
     await storage.setAlarm(Date.now());
     return said(200, "taken");
@@ -188,7 +188,7 @@ export class CommandObject extends DurableObject {
   }
 
   // The time limit, and whatever is left to do after an ending: destroy
-  // the container, tell the stoe until it has taken it, and forget the
+  // the container, tell the stol until it has taken it, and forget the
   // command.
   async alarm() {
     const storage = this.ctx.storage;
@@ -213,7 +213,7 @@ export class CommandObject extends DurableObject {
     }
   }
 
-  // Tell the stoe's object how the command ended: by the number it was
+  // Tell the stol's object how the command ended: by the number it was
   // told, never with a record. It is told again, by the alarm, only when
   // it could not keep the ending.
   async hand_over() {
@@ -222,29 +222,29 @@ export class CommandObject extends DurableObject {
     const ended = await storage.get("ended");
     // Decision 0033: the binding was LOOM_OBJECT and the variable LOOM.
     // One still set is refused, in words, and the ending is tried again.
-    if (this.env.STOE_OBJECT === undefined && this.env.LOOM_OBJECT !== undefined) {
-      console.log("LOOM_OBJECT is not read: bind the class StoeObject as STOE_OBJECT");
+    if (this.env.STOL_OBJECT === undefined && this.env.LOOM_OBJECT !== undefined) {
+      console.log("LOOM_OBJECT is not read: bind the class StolObject as STOL_OBJECT");
       return;
     }
     if (this.env.LOOM !== undefined) {
-      console.log("LOOM is not read: the stoe's object is named by the variable STOE");
+      console.log("LOOM is not read: the stol's object is named by the variable STOL");
       return;
     }
-    const stoe_object = this.env.STOE_OBJECT.getByName(this.env.STOE || "stoe");
+    const stol_object = this.env.STOL_OBJECT.getByName(this.env.STOL || "stol");
     try {
-      const result = await stoe_object.fetch("https://stoe/results", {
+      const result = await stol_object.fetch("https://stol/results", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ number: work.number, ended }),
       });
       if (result.status < 500) {
         if (!result.ok) {
-          console.log(`the stoe refused how the command ended: ${await result.text()}`);
+          console.log(`the stol refused how the command ended: ${await result.text()}`);
         }
         await storage.put("handed", true);
       }
     } catch (error) {
-      console.log(`the stoe could not be told how the command ended: ${error}`);
+      console.log(`the stol could not be told how the command ended: ${error}`);
     }
   }
 }
@@ -262,7 +262,7 @@ export class Command extends WorkerEntrypoint {
   }
 }
 
-// What `stoe-command` asks of the command it runs, from `work`, what the
+// What `stol-command` asks of the command it runs, from `work`, what the
 // object was told; null for a path that is none of these:
 //
 //   /form          `line` when the command is a string, `list` when it is a
@@ -326,7 +326,7 @@ async function egress(container, out, env, record) {
     await intercept(container, env.GIT_ORIGIN, out.GitHost({ props }));
   }
   // Throws, and so stops the start, when WAYS_OUT cannot be read.
-  for (const at of stoe.WayOutRule.origins(waysOut(env))) {
+  for (const at of stol.WayOutRule.origins(waysOut(env))) {
     await intercept(container, at, out.WayOut({ props: {} }));
   }
 }
@@ -364,7 +364,7 @@ export class GitHost extends WorkerEntrypoint {
     // A push says which branches it writes in its body, so the body is read
     // whole before the request is judged.
     const body = request.method === "POST" ? new Uint8Array(await request.arrayBuffer()) : null;
-    const refused = stoe.GitRule.refused(
+    const refused = stol.GitRule.refused(
       request.method,
       request.url,
       this.ctx.props.repository,
@@ -388,7 +388,7 @@ export class WayOut extends WorkerEntrypoint {
   async fetch(request) {
     // A secret is a string; anything else is not set.
     const secret = (name) => (typeof this.env[name] === "string" ? this.env[name] : undefined);
-    const way = JSON.parse(stoe.WayOutRule.onward(waysOut(this.env), request.url, secret));
+    const way = JSON.parse(stol.WayOutRule.onward(waysOut(this.env), request.url, secret));
     if (way.status) {
       return said(way.status, way.reason);
     }
@@ -407,7 +407,7 @@ export class WayOut extends WorkerEntrypoint {
     });
     const kept = new Headers(answer.headers);
     for (const name of [...kept.keys()]) {
-      if (stoe.WayOutRule.withheld(name)) {
+      if (stol.WayOutRule.withheld(name)) {
         kept.delete(name);
       }
     }

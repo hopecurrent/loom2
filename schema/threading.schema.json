@@ -75,12 +75,12 @@
         "EventType": {
             "description": "The six kinds of event (crates/engine/src/event.rs, `Kind::type_name`).",
             "enum": [
-                "stoelzl.record.posted",
-                "stoelzl.record.refused",
-                "stoelzl.record.moved",
-                "stoelzl.record.gone",
-                "stoelzl.command.started",
-                "stoelzl.command.ended"
+                "stol.record.posted",
+                "stol.record.refused",
+                "stol.record.moved",
+                "stol.record.gone",
+                "stol.command.started",
+                "stol.command.ended"
             ]
         },
         "FromEnv": {
@@ -144,7 +144,7 @@
         },
         "listen": {
             "type": "string",
-            "description": "The address the stoe listens on; left out, loopback."
+            "description": "The address the stol listens on; left out, loopback."
         },
         "log_keep": {
             "type": "string",
@@ -153,7 +153,7 @@
         },
         "port": {
             "type": "integer",
-            "description": "The port the stoe serves on.",
+            "description": "The port the stol serves on.",
             "maximum": 65535,
             "minimum": 0
         },

@@ -1,20 +1,20 @@
-# Where a stoe runs
+# Where a stol runs
 
 A weave, and a threading when there is one, are the same in every
-place below, and so is the host: written once, in `stoe-host`, it calls
+place below, and so is the host: written once, in `stol-host`, it calls
 `step` and decides everything a host decides (decision 0035). What differs
 is the place: what keeps the records, has the clock, and runs a leaf's
-command (decisions 0012, 0013, 0015). On a machine a stoe
-with no upstreams needs no threading: `stoe <weave.json>` starts it,
+command (decisions 0012, 0013, 0015). On a machine a stol
+with no upstreams needs no threading: `stol <weave.json>` starts it,
 and a posted record enters the weave's entry state when it names one
 (decision 0017, point 2). With several entry states, a threading says
 which.
 
-| | the binary on a machine | stoe inside a container | a Worker on Cloudflare |
+| | the binary on a machine | stol inside a container | a Worker on Cloudflare |
 |---|---|---|---|
 | you write | a weave, your commands, a threading when needed | the same, and a Dockerfile | a weave, a threading, your commands, a Dockerfile, deployment config |
-| you start it with | `stoe dev.json`, or `stoe --host runner.json` | `docker run my-image dev.json` | `wrangler deploy --var WEAVE:…`, once, handed the weave as data |
-| the place is | the `stoe` binary | the same binary, inside the container (so on Fly.io) | a Durable Object |
+| you start it with | `stol dev.json`, or `stol --host runner.json` | `docker run my-image dev.json` | `wrangler deploy --var WEAVE:…`, once, handed the weave as data |
+| the place is | the `stol` binary | the same binary, inside the container (so on Fly.io) | a Durable Object |
 | records are kept in | a journal file (`--data`, or `data` in the threading); else memory | a journal file inside the container: lost when it stops unless a folder is mounted | the Durable Object's storage |
 | work arrives by | `POST /records`, or a poll of an upstream: now when it notifies, else the fallback poll | the same, while the container is up | the same; a notification wakes the object |
 | it serves | `GET /records/{type}?since=`, what it produced, which a downstream polls; `GET /held/{type}`, what it holds, each record in its state | the same | the same |
@@ -26,14 +26,14 @@ which.
 
 ## The host, and the places it runs in
 
-Decision 0035. The host is `stoe_host::host::Host`, in
+Decision 0035. The host is `stol_host::host::Host`, in
 `crates/host/src/host.rs`, with no IO and no clock. It is handed one of
 three things, with the time: a request (`fetch`), a timer that fired
 (`alarm`), or how a command ended (`command_ended`). It says what to carry
 out: the reply, the commands to start (`commands`), the events to deliver
 and the adapters that take each (`deliveries`), the lines to log (`log`),
 and when to wake it next. It checks the token, reads the request
-(`stoe_host::request`), looks a post's key up, calls `step`, builds an
+(`stol_host::request`), looks a post's key up, calls `step`, builds an
 ending from an exit, says the events and numbers them. A place does none
 of that.
 
@@ -41,9 +41,9 @@ A place is an adapter. It does five things and decides nothing:
 
 | | the laptop, and Fly.io (`crates/server`) | a Worker (`crates/worker`) |
 |---|---|---|
-| the adapter | `stoe.rs`: the host behind one lock | `host.rs`: the host over SQLite, its results said as a Worker's; `object.rs` carries them out |
+| the adapter | `stol.rs`: the host behind one lock | `host.rs`: the host over SQLite, its results said as a Worker's; `object.rs` carries them out |
 | **listen**: hand each request to the host, send its reply | axum, one fallback for every path (`http.rs`), reading a body no further than the host's `request::BODY_LIMIT` | the Durable Object's `fetch` (`object.rs`) |
-| **keep**: the store, behind `stoe_host::keep::Keep`, a post's key and its step as one write | the journal (`journal.rs`), else the engine's store in memory | SQLite (`store.rs`), each step one transaction |
+| **keep**: the store, behind `stol_host::keep::Keep`, a post's key and its step as one write | the journal (`journal.rs`), else the engine's store in memory | SQLite (`store.rs`), each step one transaction |
 | **run**: start a command it is handed, and say how it ended | a process with `sh -c`, or `docker run` of the threading's image (`command.rs`) | a container object for each command (`leaf.rs`), which says its ending back to the object |
 | **deliver**: hand an event to an adapter of the threading | a bounded queue for each adapter, a command or an address (`events.rs`) | a post to each address, through `ctx.waitUntil` (`object.rs`); an adapter that names a command stops the start |
 | **wake**: call the host at the time it asked for | one tokio task | the Durable Object's alarm |
@@ -84,21 +84,21 @@ what shows two places agree.
 ## Adding a place
 
 A machine reached over SSH, say. Decision 0035 leaves open what that is.
-If it is the `stoe` binary started there by a script, it is the laptop's
+If it is the `stol` binary started there by a script, it is the laptop's
 place and nothing below is needed. If it is new, it is an adapter and
 none of the host:
 
-1. Its own crate, depending on `stoe-host` and `stoe-engine`. It builds
+1. Its own crate, depending on `stol-host` and `stol-engine`. It builds
    the host with `Host::new(host::placed(parts, endpoint)?, store, Told {
    .. })`, `Told` holding the weave's ID, the token, the threading's
    adapters as it writes them and `log_keep`. Each adapter's address and
    headers are read once, with `Adapter::settle`.
-2. **keep.** A store that implements `stoe_host::keep::Keep`: `sent`, and
+2. **keep.** A store that implements `stol_host::keep::Keep`: `sent`, and
    `one_write`, which runs the step and keeps the post's key in the same
    write, or nothing. Or one that is there: the journal, the engine's
    store in memory. A new store is added to
    `crates/worker/tests/store-contract.rs`.
-3. **listen.** Read each request into `stoe_host::request::Request`,
+3. **listen.** Read each request into `stol_host::request::Request`,
    reading the body only when `Host::reads_body` says and no further
    than `request::BODY_LIMIT` (past it, send `Response::too_large`, the
    host's reply), hand it to
@@ -124,7 +124,7 @@ none of the host:
    pass is not a host. A case it cannot pass yet runs ignored, naming a
    finding.
 9. `./check` green, the count of what is written twice no higher. A line
-   it shares with another place belongs in `stoe-host`.
+   it shares with another place belongs in `stol-host`.
 
 ## What the host does when a step produces an effect
 
@@ -162,8 +162,8 @@ A Worker:
    only the allowed hosts and adds the model key or the repository token.
 6. When the command ends, the entry sends its output and how it ended to the
    container object, at an address that exists only inside the container.
-7. The container object hands that to the stoe's object and destroys the
-   container. The stoe's object hands it to the host, which makes it the
+7. The container object hands that to the stol's object and destroys the
+   container. The stol's object hands it to the host, which makes it the
    same result's record, or `<effect>-failed`, and calls `step` with it.
    An ending is taken once.
 8. If the alarm fires first, the container object destroys the container and
@@ -172,14 +172,14 @@ A Worker:
 
 On a Worker the container class and the rules for what may leave the
 container are a small piece of JavaScript, because the Rust library for
-Workers cannot yet declare them. The stoe's host is Rust, as everywhere.
+Workers cannot yet declare them. The stol's host is Rust, as everywhere.
 
 ## Choosing
 
-- **stoe inside a container** is the least to set up. It has to stay up to be
+- **stol inside a container** is the least to set up. It has to stay up to be
   given work, it forgets its records when it stops, and its secrets are
   inside.
 - **A Worker** costs nothing when idle and keeps secrets out. It is the most
   to set up: a base image and a deployment config.
 - **The binary** is what runs on your own machine, and is the same code as
-  stoe inside a container.
+  stol inside a container.

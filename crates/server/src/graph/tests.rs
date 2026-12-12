@@ -1,10 +1,10 @@
-//! `stoe graph` called in this process, handed its reader and writers.
+//! `stol graph` called in this process, handed its reader and writers.
 
 use super::*;
 
 /// The dev example, by the path of its file from this crate's directory,
 /// where a test runs.
-const DEV: &str = "../../examples/weaves/dev.stoe.json";
+const DEV: &str = "../../examples/weaves/dev.stol.json";
 
 /// What the dev example is drawn as.
 const DEV_DRAWN: &str = include_str!("../../../engine/tests/fixtures/dev.mmd");
@@ -44,7 +44,7 @@ fn graph_0026_24_5_draws_dot_and_svg() {
 }
 
 /// Decision 0026, items 24.4 and 25.4: a weave with faults is not drawn:
-/// each fault goes to stderr as `stoe check` says it, the weave `-` when
+/// each fault goes to stderr as `stol check` says it, the weave `-` when
 /// read from stdin, and the status is 1.
 #[test]
 fn graph_0026_25_4_a_weave_with_faults_is_not_drawn() {
@@ -59,7 +59,7 @@ fn graph_0026_25_4_a_weave_with_faults_is_not_drawn() {
 fn graph_0026_24_4_a_weave_that_cannot_be_read_is_status_2() {
     let (status, out, err) = drawn("no/such/weave.json", Format::Mermaid, "");
     assert_eq!((status, out.as_str()), (2, ""));
-    assert!(err.starts_with("stoe: no/such/weave.json: "), "{err}");
+    assert!(err.starts_with("stol: no/such/weave.json: "), "{err}");
 }
 
 /// Item 24.17: the lines of an SVG's `<style>` are sorted, and an SVG

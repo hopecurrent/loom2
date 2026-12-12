@@ -4,25 +4,25 @@
 # there is one machine.
 #
 # Nothing here names an account, and no secret is here. The token is the
-# owner's, set once for the app and seen by the host as STOE_TOKEN:
+# owner's, set once for the app and seen by the host as STOL_TOKEN:
 #
-#   fly secrets set --app "$FLY_APP" STOE_TOKEN=…
+#   fly secrets set --app "$FLY_APP" STOL_TOKEN=…
 #
 # Keys as https://docs.fly.io/reference/configuration writes them.
 
 # No app is named here, and no image: an app's name is an address,
 # <app>.fly.dev (decision 0031). scripts/deploy reads both from variables,
-# FLY_APP and STOE_IMAGE, and runs
-#   fly deploy --config fly.toml --app "$FLY_APP" --image "$STOE_IMAGE" --ha=false
+# FLY_APP and STOL_IMAGE, and runs
+#   fly deploy --config fly.toml --app "$FLY_APP" --image "$STOL_IMAGE" --ha=false
 # --ha=false: `fly deploy` makes two machines unless told, and the journal
-# is one file on one volume. STOE_IMAGE is built and published before a
+# is one file on one volume. STOL_IMAGE is built and published before a
 # deploy, never by it (decision 0029, point 4).
 
 # The journal, /data/issues.journal (threading.fly.json). A volume is
 # attached to one machine: create it once,
-# `fly volumes create stoe_data --app "$FLY_APP"`, in the app's region.
+# `fly volumes create stol_data --app "$FLY_APP"`, in the app's region.
 [[mounts]]
-  source = "stoe_data"
+  source = "stol_data"
   destination = "/data"
 
 [http_service]

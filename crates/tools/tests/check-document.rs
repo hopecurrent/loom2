@@ -9,8 +9,8 @@
 
 use std::error::Error;
 
-use stoe_engine::define::Weave;
-use stoe_tools::check::check;
+use stol_engine::define::Weave;
+use stol_tools::check::check;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -42,11 +42,11 @@ fn check_0026_places_a_refused_key_on_its_line() -> TestResult {
     let cases = [
         (
             r#""weavecode": 2"#,
-            "`weavecode` 2 is not read: this stoe reads weavecode version 0.1, written as \"weavecode\": 0.1",
+            "`weavecode` 2 is not read: this stol reads weavecode version 0.1, written as \"weavecode\": 0.1",
         ),
         (
             r#""loom": "x""#,
-            "`loom` is not read: a weave has no name; the host names the stoe, with --name or else the weave's file name",
+            "`loom` is not read: a weave has no name; the host names the stol, with --name or else the weave's file name",
         ),
         (
             r#""entries": ["a"]"#,
@@ -100,7 +100,7 @@ fn check_0026_places_every_weavecode_not_read_on_its_line() -> TestResult {
         assert_eq!(
             message,
             format!(
-                "`weavecode` {shown} is not read: this stoe reads weavecode version 0.1, written as \"weavecode\": 0.1"
+                "`weavecode` {shown} is not read: this stol reads weavecode version 0.1, written as \"weavecode\": 0.1"
             )
         );
     }

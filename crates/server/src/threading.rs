@@ -1,12 +1,12 @@
 //! The threading: everything a host is told, as data.
 //!
-//! **`STOE-host`.** A stoe is its weave, and a weave is data
+//! **`STOL-host`.** A stol is its weave, and a weave is data
 //! (decision 0003). What a host needs to run one is data too, and it is one
 //! JSON document:
 //!
 //! ```json
 //! {
-//!   "weave": "weaves/dev.stoe.json",
+//!   "weave": "weaves/dev.stol.json",
 //!   "port": 3000,
 //!   "listen": "127.0.0.1",
 //!   "data": "dev.journal",
@@ -22,16 +22,16 @@
 //! | `weave` | the weave: the path of a weave's JSON document, read from the document's own folder when it is relative ([`beside`]) | the host does not start |
 //! | `port` | the port to serve on; 0 lets the system pick one | [`DEFAULT_PORT`] |
 //! | `listen` | the address of the interface to listen on; `0.0.0.0` is every interface | [`DEFAULT_LISTEN`], loopback |
-//! | `data` | the file the stoe's records are kept in | they are kept in memory |
+//! | `data` | the file the stol's records are kept in | they are kept in memory |
 //! | `leaves` | for each effect the host carries out, its leaf | no effect is carried out |
 //! | `token` | `{ "env": "NAME" }`: the variable holding the token every request but `GET /health` carries | the host is open, and says so on stderr |
 //! | `adapters` | who is told each event: `{ "command": … }` or `{ "url": …, "headers": … }`, each with an optional `events` list ([`crate::events`]) | no event is said |
-//! | `log_keep` | how much of the end of one command's stderr is kept, in the record's log and in the events: a whole number and `b`, `kb` or `mb`, as in `"8kb"` | 8 KB ([`stoe_host::event::LOG_KEEP`]) |
+//! | `log_keep` | how much of the end of one command's stderr is kept, in the record's log and in the events: a whole number and `b`, `kb` or `mb`, as in `"8kb"` | 8 KB ([`stol_host::event::LOG_KEEP`]) |
 //! | `image` | the image every command of the weave is run in, as `docker run` takes it: each command runs in a new container of it ([`crate::command`]) | each command runs on the machine itself |
 //! | `variables` | the names of the variables a command's container is handed, with `image`: each one set here is passed as `docker run -e NAME`, its value never on a command line ([`crate::command`]) | a container is handed no variable |
 //!
-//! **`STOE-entry`.** A weave names its start, and this document says
-//! nothing of where a record is placed. **`STOE-start`.** A posted record
+//! **`STOL-entry`.** A weave names its start, and this document says
+//! nothing of where a record is placed. **`STOL-start`.** A posted record
 //! sent to no state is placed at the start when it arrives. No upstream is
 //! polled (decision 0019).
 //!
@@ -56,9 +56,9 @@
 //! host is started in, and a command is run there. No host knows a
 //! weave by name: `weave` is always a file.
 //!
-//! **The stoe's name.** A weave has no name (decision 0020). The stoe
+//! **The stol's name.** A weave has no name (decision 0020). The stol
 //! is named where it is started: `--name`, or else the weave's file
-//! name without `.stoe.json` or `.json` ([`name_of`]). The manifest
+//! name without `.stol.json` or `.json` ([`name_of`]). The manifest
 //! carries it.
 //!
 //! A key the document does not know is an error, here and in a leaf.
@@ -78,16 +78,16 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use stoe_engine::MemoryStore;
-use stoe_engine::define::Weave;
-use stoe_host::serve::sha256;
+use stol_engine::MemoryStore;
+use stol_engine::define::Weave;
+use stol_host::serve::sha256;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
 use crate::command::{self, Leaves};
 use crate::journal::Journal;
-use crate::stoe::{self, HostConfig, RunningStoe};
-use stoe_host::threading::Settled;
-pub use stoe_host::threading::{FromEnv, Threading, Token, WrittenLeaf};
+use crate::stol::{self, HostConfig, RunningStol};
+use stol_host::threading::Settled;
+pub use stol_host::threading::{FromEnv, Threading, Token, WrittenLeaf};
 
 /// The port a host serves on when it is told none.
 pub const DEFAULT_PORT: u16 = 3000;
@@ -116,8 +116,8 @@ pub fn read(path: &Path) -> io::Result<Threading> {
 /// found beside the document wherever the host is started. An absolute
 /// `weave` is kept as written.
 ///
-/// [`read`] reads a document through this, and so do `stoe check --host`
-/// and `stoe dash`, so the three find the same weave.
+/// [`read`] reads a document through this, and so do `stol check --host`
+/// and `stol dash`, so the three find the same weave.
 pub fn beside(mut document: Threading, path: &Path) -> Threading {
     let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
     document.weave = document
@@ -192,7 +192,7 @@ pub fn settle_with(
 pub struct Host {
     /// The weave: the path of a weave's document.
     pub weave: String,
-    /// The stoe's name, as `--name` gives it; none names it after its
+    /// The stol's name, as `--name` gives it; none names it after its
     /// weave's file ([`name_of`]).
     pub name: Option<String>,
     /// The port to serve on; 0 lets the system pick one.
@@ -200,7 +200,7 @@ pub struct Host {
     /// The address to listen on: [`DEFAULT_LISTEN`] unless the host was
     /// told another.
     pub listen: String,
-    /// The file the stoe's records are kept in; none keeps them in memory.
+    /// The file the stol's records are kept in; none keeps them in memory.
     pub data: Option<PathBuf>,
     /// The leaf for each effect the threading gives one for.
     pub leaves: Leaves,
@@ -224,7 +224,7 @@ pub struct Host {
 }
 
 impl Host {
-    /// Start the stoe on the address the host was told to listen on, at
+    /// Start the stol on the address the host was told to listen on, at
     /// its port: the manifest carries the address actually bound. A caller
     /// cannot name an interface the host was not told.
     ///
@@ -232,13 +232,13 @@ impl Host {
     ///
     /// An [`io::Error`] when the address cannot be bound, when the
     /// weave is not a document that can be read, and
-    /// as [`crate::stoe::start`]: the weave is not a stoe, an effect
+    /// as [`crate::stol::start`]: the weave is not a stol, an effect
     /// has no leaf, the data file cannot be
     /// opened.
-    pub async fn start(self) -> io::Result<RunningStoe> {
+    pub async fn start(self) -> io::Result<RunningStol> {
         if self.token.is_none() {
             eprintln!(
-                "stoe: no token is set: this stoe is open, and serves anyone who can reach {}:{}",
+                "stol: no token is set: this stol is open, and serves anyone who can reach {}:{}",
                 self.listen, self.port
             );
         }
@@ -259,18 +259,18 @@ impl Host {
     }
 }
 
-/// The name of a stoe started from the weave at `path` with no name
-/// of its own: the file's name without `.stoe.json` (decision 0041, point
-/// 4), or else without `.json`, so `examples/weaves/dev.stoe.json` and
+/// The name of a stol started from the weave at `path` with no name
+/// of its own: the file's name without `.stol.json` (decision 0041, point
+/// 4), or else without `.json`, so `examples/weaves/dev.stol.json` and
 /// `weaves/dev.json` are both `dev`. A file with any other name is the
-/// stoe's name as it is.
+/// stol's name as it is.
 #[must_use]
 pub fn name_of(path: &Path) -> String {
     let file = path
         .file_name()
         .map(|file| file.to_string_lossy().into_owned())
         .unwrap_or_default();
-    file.strip_suffix(".stoe.json")
+    file.strip_suffix(".stol.json")
         .or_else(|| file.strip_suffix(".json"))
         .unwrap_or(&file)
         .to_string()
@@ -293,16 +293,16 @@ fn read_weave(path: &Path) -> io::Result<(Weave, String)> {
     Ok((weave, sha256(json.as_bytes())))
 }
 
-/// Start the stoe whose weave is the JSON document at `path` on
-/// `listener`, which is already bound. The stoe is named after its
+/// Start the stol whose weave is the JSON document at `path` on
+/// `listener`, which is already bound. The stol is named after its
 /// weave's file ([`name_of`]).
 ///
-/// The stoe's records are JSON: each is the JSON that arrived, a
+/// The stol's records are JSON: each is the JSON that arrived, a
 /// `serde_json::Value` whose `state` field is its state. Nothing checks a
 /// record's shape. A guard that reads a field the record does not have does
 /// not pass.
 ///
-/// With a `journal` the stoe keeps its records in that file and carries on
+/// With a `journal` the stol keeps its records in that file and carries on
 /// from it when it starts again ([`Journal`]); with none it keeps them in
 /// memory.
 ///
@@ -310,37 +310,37 @@ fn read_weave(path: &Path) -> io::Result<(Weave, String)> {
 /// host looks for an effect's command when the threading names none and
 /// the run carries none (decision 0017).
 ///
-/// **`STOE-command`.** A command that would be run as a file, in that
-/// folder or at a path a list names, is looked for before the stoe starts:
+/// **`STOL-command`.** A command that would be run as a file, in that
+/// folder or at a path a list names, is looked for before the stol starts:
 /// one that is not there or cannot be run is refused, as
-/// `command::missing` says, and the stoe does not start.
+/// `command::missing` says, and the stol does not start.
 ///
 /// # Errors
 ///
 /// An [`io::Error`] when the weave's document cannot be read or is not
-/// a stoe, when a command it names is missing, when the journal cannot be
-/// opened, and as [`stoe::start`].
+/// a stol, when a command it names is missing, when the journal cannot be
+/// opened, and as [`stol::start`].
 pub fn start_on(
     path: &Path,
     listener: TcpListener,
     journal: Option<&Path>,
     config: HostConfig,
-) -> io::Result<RunningStoe> {
+) -> io::Result<RunningStol> {
     start_named(path, &name_of(path), listener, journal, config)
 }
 
-/// Start the stoe called `name` as [`start_on`] does.
+/// Start the stol called `name` as [`start_on`] does.
 fn start_named(
     path: &Path,
     name: &str,
     listener: TcpListener,
     journal: Option<&Path>,
     mut config: HostConfig,
-) -> io::Result<RunningStoe> {
+) -> io::Result<RunningStol> {
     let (weave, sha256) = read_weave(path)?;
     let parts = weave
         .parts::<Value, _>(name)
-        .map_err(|errors| stoe::refused(&errors))?;
+        .map_err(|errors| stol::refused(&errors))?;
     config.weave_sha256 = Some(sha256);
     config.folder = path.parent().map(Path::to_path_buf);
     let folder = config.folder.clone().unwrap_or_default();
@@ -353,12 +353,12 @@ fn start_named(
         )));
     }
     match journal {
-        Some(file) => stoe::start(listener, parts, Journal::open(file)?, config),
-        None => stoe::start(listener, parts, MemoryStore::new(), config),
+        Some(file) => stol::start(listener, parts, Journal::open(file)?, config),
+        None => stol::start(listener, parts, MemoryStore::new(), config),
     }
 }
 
-/// Bind `address` and start the stoe whose weave is the document at
+/// Bind `address` and start the stol whose weave is the document at
 /// `path` on it, as [`start_on`] does; port 0 picks a free port.
 ///
 /// # Errors
@@ -369,6 +369,6 @@ pub async fn start_at(
     address: impl ToSocketAddrs,
     journal: Option<&Path>,
     config: HostConfig,
-) -> io::Result<RunningStoe> {
+) -> io::Result<RunningStol> {
     start_on(path, TcpListener::bind(address).await?, journal, config)
 }

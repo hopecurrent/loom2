@@ -1,10 +1,10 @@
 #!/bin/sh
 # scripts/check — check one piece of work that scripts/work did.
 #
-# The dev stoe's host runs this as the `run` of `checking`
+# The dev stol's host runs this as the `run` of `checking`
 # (examples/dev.json binds `check` to it):
 #
-#     stoe --host examples/dev.json
+#     stol --host examples/dev.json
 #
 # It changes nothing: it pushes nothing, and with `run` the record stays as
 # it was. It only says whether the work holds.
@@ -25,18 +25,18 @@
 #   1. every red test is green;
 #   2. every changed file is under an allowed path;
 #   3. head is the tip of branch, and merges into base with no conflict;
-#   4. the type and lint checks pass: STOE_CHECKS, in a checkout of head.
+#   4. the type and lint checks pass: STOL_CHECKS, in a checkout of head.
 #
 # stdout  Nothing. Everything git and the checks print goes to stderr.
 #
 # exit    0 when all four hold. 1 when one does not, with the reason as the
 #         last line of stderr.
 #
-# env     STOE_CHECKS   The type and lint checks: a command run with
+# env     STOL_CHECKS   The type and lint checks: a command run with
 #                       `sh -c` in a checkout of head, which passes when it
 #                       exits 0. It runs the work's code on this machine.
 #                       Default: none, and the fourth check holds.
-#         STOE_SCRATCH  Where the checkout is made. Each run makes its own
+#         STOL_SCRATCH  Where the checkout is made. Each run makes its own
 #                       and removes it at the end. Default: $TMPDIR or /tmp.
 #
 # needs   git 2.38 or later, jq
@@ -46,7 +46,7 @@ set -eu
 # ignored.
 for old in LOOM_CHECKS LOOM_SCRATCH; do
     if eval "[ -n \"\${$old+x}\" ]"; then
-        echo "$0: $old is not read: set STOE_${old#LOOM_}" >&2
+        echo "$0: $old is not read: set STOL_${old#LOOM_}" >&2
         exit 2
     fi
 done
@@ -86,7 +86,7 @@ base=$(field .base)
 [ -n "$branch" ] || fail "the record names no branch"
 [ -n "$head" ] || fail "the record names no head"
 
-scratch_in=${STOE_SCRATCH:-${TMPDIR:-/tmp}}
+scratch_in=${STOL_SCRATCH:-${TMPDIR:-/tmp}}
 mkdir -p "$scratch_in" || fail "could not make $scratch_in"
 scratch=$(mktemp -d "$scratch_in/check.XXXXXX") ||
     fail "could not make a scratch directory"
@@ -103,7 +103,7 @@ git -C "$scratch/mine" merge-tree --write-tree "$onto" "$head" >/dev/null ||
     fail "$branch does not merge into ${base:-the default branch}"
 
 # 4. The type and lint checks.
-checks=${STOE_CHECKS:-}
+checks=${STOL_CHECKS:-}
 if [ -n "$checks" ]; then
     git clone --quiet --no-hardlinks "$scratch/mine" "$scratch/tree" ||
         fail "could not make a checkout"

@@ -1,22 +1,22 @@
-//! A stoe is data (decision 0003): served from a weave file, with no
+//! A stol is data (decision 0003): served from a weave file, with no
 //! Rust type for its record.
 //!
-//! **`STOE-host`** / **`STOE-construct`.** The stoe here exists only as a
+//! **`STOL-host`** / **`STOL-construct`.** The stol here exists only as a
 //! JSON document in a file. No struct in this file or any other describes
 //! its record, and nothing but the threading names it: the host is told
 //! the file, a port, where to keep the records and the leaf for one
-//! command, and serves the stoe. Its record is the JSON that arrived.
+//! command, and serves the stol. Its record is the JSON that arrived.
 
 use std::error::Error;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use stoe_core::StoeManifest;
-use stoe_host::AsItStands;
-use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use stoe_server::stoe::RunningStoe;
-use stoe_server::threading::{self, Threading};
+use stol_core::StolManifest;
+use stol_host::AsItStands;
+use stol_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
+use stol_server::stol::RunningStol;
+use stol_server::threading::{self, Threading};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -56,7 +56,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let file = format!("stoe-weave-file-{}-{name}", std::process::id());
+        let file = format!("stol-weave-file-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(file);
         let _ = std::fs::remove_file(&path);
         Self(path)
@@ -80,7 +80,7 @@ impl Drop for Scratch {
 }
 
 /// Start what the threading `document` says, on localhost.
-async fn start(document: &Value) -> Result<RunningStoe, Failure> {
+async fn start(document: &Value) -> Result<RunningStol, Failure> {
     let host = threading::settle(Threading::from_json(&document.to_string())?)?;
     Ok(host.start().await?)
 }
@@ -94,7 +94,7 @@ async fn post(client: &reqwest::Client, base: &str, record: &Value) -> Result<u1
     Ok(posted.status().as_u16())
 }
 
-/// The records the stoe at the address holds, as they stand: what
+/// The records the stol at the address holds, as they stand: what
 /// `GET /held` serves.
 async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, Failure> {
     let held: Vec<AsItStands> = client
@@ -128,16 +128,16 @@ async fn wait_for(
     Err(format!("{id} never reached {state:?}; it stands as {last}").into())
 }
 
-/// **`STOE-host`.** A stoe is served from a weave file with no Rust
+/// **`STOL-host`.** A stol is served from a weave file with no Rust
 /// type for it. The threading names the file; the manifest is the
 /// weave's. A book with the votes passes the guard, the host runs the
 /// leaf for the command of the state it enters, and what the command
-/// printed is the book now (`STOE-verb`): it is being read. A book without the votes,
+/// printed is the book now (`STOL-verb`): it is being read. A book without the votes,
 /// and one that does not say, wait for the timeout and are dropped. Stopped
-/// and started again from the same data file, the stoe still holds all of
+/// and started again from the same data file, the stol still holds all of
 /// them.
 #[tokio::test]
-async fn stoe_host_serves_a_stoe_from_a_weave_file_with_no_rust_type() -> TestResult {
+async fn stol_host_serves_a_stol_from_a_weave_file_with_no_rust_type() -> TestResult {
     let weave = Scratch::holding("club.json", CLUB)?;
     let data = Scratch::new("club.journal");
     let document = json!({
@@ -151,18 +151,18 @@ async fn stoe_host_serves_a_stoe_from_a_weave_file_with_no_rust_type() -> TestRe
             }
         }
     });
-    let stoe = start(&document).await?;
-    let base = stoe.base_url().to_string();
+    let stol = start(&document).await?;
+    let base = stol.base_url().to_string();
     let client = reqwest::Client::new();
 
-    let manifest: StoeManifest = client
+    let manifest: StolManifest = client
         .get(format!("{base}{MANIFEST_PATH}"))
         .send()
         .await?
         .json()
         .await?;
-    // The stoe is named after its weave's file, without `.json`.
-    let file = format!("stoe-weave-file-{}-club", std::process::id());
+    // The stol is named after its weave's file, without `.json`.
+    let file = format!("stol-weave-file-{}-club", std::process::id());
     assert_eq!(manifest.name, file);
 
     // The state a sender writes is not read: every book is proposed. The
@@ -191,7 +191,7 @@ async fn stoe_host_serves_a_stoe_from_a_weave_file_with_no_rust_type() -> TestRe
         wait_for(&client, &base, id, "dropped").await?;
     }
 
-    stoe.shutdown().await;
+    stol.shutdown().await;
     let again = start(&document).await?;
     let held = holds(&client, again.base_url()).await?;
     let states: Vec<(&str, &str)> = held
@@ -205,17 +205,17 @@ async fn stoe_host_serves_a_stoe_from_a_weave_file_with_no_rust_type() -> TestRe
     Ok(())
 }
 
-/// **`STOE-construct`.** A weave file is validated as a weave
-/// built in Rust is, and a host that is told one that is not a stoe does
+/// **`STOL-construct`.** A weave file is validated as a weave
+/// built in Rust is, and a host that is told one that is not a stol does
 /// not start: a file that is not there, a document with a key it does not
 /// know, a weave that does not say `"weavecode": 0.1` (decision 0025, point
 /// 12), and a way out that can never be taken are each refused, in words
 /// that say which.
 #[tokio::test]
-async fn stoe_construct_weave_file_that_is_not_a_stoe_does_not_start() -> TestResult {
+async fn stol_construct_weave_file_that_is_not_a_stol_does_not_start() -> TestResult {
     let refused = |document: Value| async move {
         match start(&document).await {
-            Ok(_) => "the stoe started".to_string(),
+            Ok(_) => "the stol started".to_string(),
             Err(error) => error.to_string(),
         }
     };

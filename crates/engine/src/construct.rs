@@ -1,50 +1,50 @@
-//! Construction — a stoe that cannot be one is not built.
+//! Construction — a stol that cannot be one is not built.
 //!
-//! **`STOE-construct`.** A stoe MUST NOT start when its table, manifest, or
+//! **`STOL-construct`.** A stol MUST NOT start when its table, manifest, or
 //! effect set is internally inconsistent. It MUST report every inconsistency.
 //!
 //! Each way a weave can be wrong is one [`ConstructionError`] variant,
 //! carrying what made it wrong. Every one is
-//! [`FailureKind::Construction`]: there is no stoe to carry on with.
+//! [`FailureKind::Construction`]: there is no stol to carry on with.
 //!
 //! Everything here is pure: no network, no filesystem, no clock.
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
-use stoe_core::{Exited, StoeManifest, Transition};
+use stol_core::{Exited, StolManifest, Transition};
 
 use crate::carry::Carry;
 use crate::failure::FailureKind;
 use crate::record::Defined;
 
-/// Everything a stoe is built from, as plain data.
+/// Everything a stol is built from, as plain data.
 ///
-/// Nothing here is checked: any value can be written down. [`Stoe::new`] is
-/// what decides whether the parts make a stoe.
-pub struct StoeParts<R, P = ()> {
-    /// The stoe's public declaration. It is an input, checked against the
+/// Nothing here is checked: any value can be written down. [`Stol::new`] is
+/// what decides whether the parts make a stol.
+pub struct StolParts<R, P = ()> {
+    /// The stol's public declaration. It is an input, checked against the
     /// rest; construction does not derive it.
-    pub manifest: StoeManifest,
-    /// The transitions the stoe allows, in order; first match wins.
+    pub manifest: StolManifest,
+    /// The transitions the stol allows, in order; first match wins.
     pub table: Vec<Transition<R, P>>,
-    /// **`STOE-start`.** The start: the state a record that comes in is
+    /// **`STOL-start`.** The start: the state a record that comes in is
     /// placed in when nothing places it elsewhere (decision 0018, point 2).
     pub start: String,
-    /// Every state the stoe has, each once: the start, each state the
+    /// Every state the stol has, each once: the start, each state the
     /// weave opens, and each state a way out goes to.
     pub states: Vec<String>,
     /// Each timeout of the table: a state, and how long a record is in it
     /// before a way out of it opens. A step returns its next wake time from
     /// these.
     pub timeouts: Vec<Timeout>,
-    /// Each state's command, at most one for a state (`STOE-verb`).
+    /// Each state's command, at most one for a state (`STOL-verb`).
     pub commands: Vec<Command>,
-    /// What the stoe's events carry of a record (decision 0039).
+    /// What the stol's events carry of a record (decision 0039).
     pub carry: Carry,
 }
 
-impl<R, P> StoeParts<R, P> {
+impl<R, P> StolParts<R, P> {
     /// What a step reads of these parts.
     #[must_use]
     pub fn defined(&self) -> Defined<'_, R, P> {
@@ -56,7 +56,7 @@ impl<R, P> StoeParts<R, P> {
     }
 }
 
-/// **`STOE-verb`.** How a state's command is run: the three verbs differ only
+/// **`STOL-verb`.** How a state's command is run: the three verbs differ only
 /// in what is done with what comes back. What comes back is never a record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -64,15 +64,15 @@ pub enum Verb {
     /// ended.
     Run,
     /// The record is replaced by what the command printed, on exit status 0
-    /// only (`STOE-take`); the ways out may test how the command ended and
+    /// only (`STOL-take`); the ways out may test how the command ended and
     /// the new record.
     Take,
     /// The record is left as it was; the ways out may test how the command
-    /// ended and what it printed, for one try only (`STOE-query`).
+    /// ended and what it printed, for one try only (`STOL-query`).
     Query,
 }
 
-/// **`STOE-verb`.** A state's command: the state it is run in, its verb, and
+/// **`STOL-verb`.** A state's command: the state it is run in, its verb, and
 /// its line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
@@ -85,7 +85,7 @@ pub struct Command {
     pub line: Line,
 }
 
-/// **`STOE-verb`.** A command as the weave writes it (decision 0020,
+/// **`STOL-verb`.** A command as the weave writes it (decision 0020,
 /// point 7): a string, the line to run, or a list, the program and each
 /// argument. Written in a document as itself: `"./check --strict"` or
 /// `["./check", "--strict"]`.
@@ -166,12 +166,12 @@ pub struct Timeout {
     pub after: u64,
 }
 
-/// A stoe whose parts have been checked against each other.
+/// A stol whose parts have been checked against each other.
 ///
-/// Every field is private and [`Stoe::new`] is the only way to obtain one, so
-/// a `Stoe` that exists has passed every check.
-pub struct Stoe<R, P = ()> {
-    manifest: StoeManifest,
+/// Every field is private and [`Stol::new`] is the only way to obtain one, so
+/// a `Stol` that exists has passed every check.
+pub struct Stol<R, P = ()> {
+    manifest: StolManifest,
     table: Vec<Transition<R, P>>,
     start: String,
     states: Vec<String>,
@@ -180,14 +180,14 @@ pub struct Stoe<R, P = ()> {
     carry: Carry,
 }
 
-impl<R, P> Stoe<R, P> {
-    /// Build a stoe from its parts, or say every reason it cannot be built.
+impl<R, P> Stol<R, P> {
+    /// Build a stol from its parts, or say every reason it cannot be built.
     ///
-    /// **`STOE-construct`.** Every fault is reported, not only the first:
+    /// **`STOL-construct`.** Every fault is reported, not only the first:
     /// table faults in row order, then each state given more than one
     /// command, then each way out after a command out of a state with none
-    /// (`STOE-verb`), then each way out after a command that can never be
-    /// taken (`STOE-exit`), in row order, then each way out of a state with
+    /// (`STOL-verb`), then each way out after a command that can never be
+    /// taken (`STOL-exit`), in row order, then each way out of a state with
     /// a command that is neither after it nor its timeout, in row order,
     /// then the manifest's name and endpoint. Construction does no IO: no
     /// clock, no socket, no fetch.
@@ -198,8 +198,8 @@ impl<R, P> Stoe<R, P> {
     /// # Errors
     ///
     /// One [`ConstructionError`] for each fault found, in the order above.
-    pub fn new(parts: StoeParts<R, P>) -> Result<Self, Vec<ConstructionError>> {
-        let StoeParts {
+    pub fn new(parts: StolParts<R, P>) -> Result<Self, Vec<ConstructionError>> {
+        let StolParts {
             manifest,
             table,
             start,
@@ -226,26 +226,26 @@ impl<R, P> Stoe<R, P> {
         })
     }
 
-    /// The stoe's public declaration.
+    /// The stol's public declaration.
     #[must_use]
-    pub fn manifest(&self) -> &StoeManifest {
+    pub fn manifest(&self) -> &StolManifest {
         &self.manifest
     }
 
-    /// The transitions the stoe allows, in order.
+    /// The transitions the stol allows, in order.
     #[must_use]
     pub fn table(&self) -> &[Transition<R, P>] {
         &self.table
     }
 
-    /// **`STOE-start`.** The start: where a record that comes in is placed
+    /// **`STOL-start`.** The start: where a record that comes in is placed
     /// when nothing places it elsewhere.
     #[must_use]
     pub fn start(&self) -> &str {
         &self.start
     }
 
-    /// Every state the stoe has, as its parts give them.
+    /// Every state the stol has, as its parts give them.
     #[must_use]
     pub fn states(&self) -> &[String] {
         &self.states
@@ -258,26 +258,26 @@ impl<R, P> Stoe<R, P> {
         &self.timeouts
     }
 
-    /// **`STOE-verb`.** Each state's command, at most one for a state.
+    /// **`STOL-verb`.** Each state's command, at most one for a state.
     #[must_use]
     pub fn commands(&self) -> &[Command] {
         &self.commands
     }
 
-    /// **`STOE-verb`.** The command of `state`, when it has one.
+    /// **`STOL-verb`.** The command of `state`, when it has one.
     #[must_use]
     pub fn command(&self, state: &str) -> Option<&Command> {
         self.commands.iter().find(|command| command.state == state)
     }
 
-    /// What the stoe's events carry of a record, as its weave says
+    /// What the stol's events carry of a record, as its weave says
     /// (decision 0039).
     #[must_use]
     pub fn carry(&self) -> &Carry {
         &self.carry
     }
 
-    /// What a step reads of this stoe.
+    /// What a step reads of this stol.
     #[must_use]
     pub fn defined(&self) -> Defined<'_, R, P> {
         Defined::new(&self.table)
@@ -288,8 +288,8 @@ impl<R, P> Stoe<R, P> {
     }
 }
 
-/// **`STOE-construct`.** Every fault of the table and the commands, in the
-/// order [`Stoe::new`] documents: the table's, then the commands', then each
+/// **`STOL-construct`.** Every fault of the table and the commands, in the
+/// order [`Stol::new`] documents: the table's, then the commands', then each
 /// way out beside a command. Everything but the manifest, whose address is
 /// the caller's: [`Weave::parts`](crate::define::Weave::parts)
 /// runs this too, so a weave with faults of its own says these as well.
@@ -351,7 +351,7 @@ fn winning_row<R, P>(table: &[Transition<R, P>], row: usize) -> Option<usize> {
     })
 }
 
-/// **`STOE-verb`.** Add the commands' faults to `errors`: each state given
+/// **`STOL-verb`.** Add the commands' faults to `errors`: each state given
 /// more than one command, once, in the order first named; then each way out
 /// after a command out of a state that has none, in row order; then each way
 /// out after a command that can never be taken, in row order.
@@ -390,7 +390,7 @@ fn check_commands<R, P>(
         }
     }
 
-    // **`STOE-exit`.** The completed ways out of a state are a ladder, and so
+    // **`STOL-exit`.** The completed ways out of a state are a ladder, and so
     // are the failed ones (decision 0008): one written after a way out of
     // the same ending with no condition is never reached.
     for (index, row) in table.iter().enumerate() {
@@ -412,7 +412,7 @@ fn check_commands<R, P>(
     }
 }
 
-/// **`STOE-exit`.** Add to `errors`, in row order, each way out of a state
+/// **`STOL-exit`.** Add to `errors`, in row order, each way out of a state
 /// with a command that is not after the command and is not its timeout:
 /// only `completed`, `failed` and `after` may leave such a state (decision
 /// 0021), for any other could take the record away before its command ends.
@@ -455,7 +455,7 @@ fn check_beside_commands<R, P>(
 }
 
 /// Add the manifest's own faults to `errors`: its name, then its endpoint.
-fn check_manifest(manifest: &StoeManifest, errors: &mut Vec<ConstructionError>) {
+fn check_manifest(manifest: &StolManifest, errors: &mut Vec<ConstructionError>) {
     let name = &manifest.name;
     let named = !name.is_empty()
         && name
@@ -478,7 +478,7 @@ fn is_http(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }
 
-/// One reason a stoe cannot be built.
+/// One reason a stol cannot be built.
 ///
 /// A row is named by its index in the table, counted from zero, so a reason
 /// points at the row that has to change.
@@ -512,7 +512,7 @@ pub enum ConstructionError {
         /// The endpoint, as the manifest gives it.
         endpoint: String,
     },
-    /// **`STOE-start`.** The weave names no start, so a record that
+    /// **`STOL-start`.** The weave names no start, so a record that
     /// comes in has nowhere to be placed.
     NoStart,
     /// A way out is written after a way out of the same state that has no
@@ -526,19 +526,19 @@ pub enum ConstructionError {
         /// The state the way out goes to.
         to: String,
     },
-    /// **`STOE-start`.** The start is a state the stoe does not have: the
+    /// **`STOL-start`.** The start is a state the stol does not have: the
     /// weave never opens it and no way out leads to it.
     UnknownStart {
         /// The start, as the weave gives it.
         state: String,
     },
-    /// **`STOE-verb`.** A state is given more than one command. A state has
+    /// **`STOL-verb`.** A state is given more than one command. A state has
     /// at most one: two commands are two states.
     TwoCommands {
         /// The state given more than one command.
         state: String,
     },
-    /// **`STOE-verb`.** A way out after a command leaves a state that has no
+    /// **`STOL-verb`.** A way out after a command leaves a state that has no
     /// command, so there is nothing for it to be after.
     NoCommand {
         /// The way out's index in the table: its row.
@@ -548,7 +548,7 @@ pub enum ConstructionError {
         /// The state the way out goes to.
         to: String,
     },
-    /// **`STOE-exit`.** A way out after a command is written after one of
+    /// **`STOL-exit`.** A way out after a command is written after one of
     /// the same ending, out of the same state, that has no condition. The
     /// completed ways out are a ladder, as are the failed ones, and the
     /// unconditioned one is always open, so this one can never be taken
@@ -563,7 +563,7 @@ pub enum ConstructionError {
         /// The state the way out goes to.
         to: String,
     },
-    /// **`STOE-exit`.** A way out of a state with a command is not after
+    /// **`STOL-exit`.** A way out of a state with a command is not after
     /// the command, and is not the state's timeout. Only `completed`, `failed`
     /// and `after` may leave a state with a command: any other could take
     /// the record away before its command ends.
@@ -607,7 +607,7 @@ impl fmt::Display for ConstructionError {
                 "state {state:?}: the way out to {to:?} can never be taken, it is written after a way out with no condition"
             ),
             Self::UnknownStart { state } => {
-                write!(f, "the start {state:?} is not a state the stoe has")
+                write!(f, "the start {state:?} is not a state the stol has")
             }
             Self::TwoCommands { state } => write!(
                 f,

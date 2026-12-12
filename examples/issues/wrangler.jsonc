@@ -2,7 +2,7 @@
 // container that exists only while it runs.
 //
 // Two Durable Object classes, as for the dev example
-// (crates/worker/wrangler.jsonc): `StoeObject` is the stoe, the Rust host
+// (crates/worker/wrangler.jsonc): `StolObject` is the stol, the Rust host
 // in crates/worker, and `CommandObject` is where a command runs, each in a
 // container of its own. The Worker is built in that crate, so `main` and
 // the build point there. This file sits beside the weave because what it
@@ -12,15 +12,15 @@
 // data, in the variable WEAVE, each time it is started, from this
 // directory:
 //
-//   npx wrangler dev --var "WEAVE:$(cat issues.stoe.json)"
+//   npx wrangler dev --var "WEAVE:$(cat issues.stol.json)"
 //
 // Nothing here names an account, and no secret is here. The token,
-// STOE_TOKEN, is a secret: for `wrangler dev` it is a line of `.dev.vars`
-// beside this file, which is never committed. With none, the stoe is open
+// STOL_TOKEN, is a secret: for `wrangler dev` it is a line of `.dev.vars`
+// beside this file, which is never committed. With none, the stol is open
 // to anyone, and says so in its log. There is no model key and no git
 // token: `validate` reaches nothing.
 {
-  "name": "stoe-issues",
+  "name": "stol-issues",
   "main": "../../crates/worker/runner/index.js",
   "compatibility_date": "2026-12-01",
 
@@ -35,7 +35,7 @@
   "vars": {
     // The address this Worker is reached at, with no trailing slash: the
     // manifest's `endpoint`. `wrangler dev` serves on this one;
-    // scripts/deploy hands the deployed one, STOE_ENDPOINT, in its place.
+    // scripts/deploy hands the deployed one, STOL_ENDPOINT, in its place.
     "ENDPOINT": "http://localhost:8787",
 
     // The threading, as threading.json beside it says it to the
@@ -52,8 +52,8 @@
     {
       // The class in crates/worker/runner/index.js that owns a container.
       "class_name": "CommandObject",
-      // Starts FROM stoe-command:local: build that first, for
-      // linux/amd64, which wrangler builds for (STOE_PLATFORM=linux/amd64
+      // Starts FROM stol-command:local: build that first, for
+      // linux/amd64, which wrangler builds for (STOL_PLATFORM=linux/amd64
       // scripts/build-command-image).
       "image": "./Dockerfile",
       // A quarter vCPU and 1 GiB: jq needs no more.
@@ -64,17 +64,18 @@
 
   "durable_objects": {
     "bindings": [
-      { "name": "STOE_OBJECT", "class_name": "StoeObject" },
+      { "name": "STOL_OBJECT", "class_name": "StolObject" },
       { "name": "COMMAND_OBJECT", "class_name": "CommandObject" }
     ]
   },
 
   // v2 (decision 0033): the class `LoomObject` was `StoObject`; v3 (decision
-  // 0041): it is `StoeObject`. A Worker deployed before either keeps its
-  // object's storage under the new class.
+  // 0041): `StoeObject`; v4 (decision 0043): it is `StolObject`. A Worker
+  // deployed before any of them keeps its object's storage under the new class.
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["LoomObject", "CommandObject"] },
     { "tag": "v2", "renamed_classes": [{ "from": "LoomObject", "to": "StoObject" }] },
-    { "tag": "v3", "renamed_classes": [{ "from": "StoObject", "to": "StoeObject" }] }
+    { "tag": "v3", "renamed_classes": [{ "from": "StoObject", "to": "StoeObject" }] },
+    { "tag": "v4", "renamed_classes": [{ "from": "StoeObject", "to": "StolObject" }] }
   ]
 }
