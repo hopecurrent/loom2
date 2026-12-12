@@ -65,7 +65,7 @@ fn host(weave: &str) -> Result<Hosted, Box<dyn Error>> {
         .parts::<Value, ()>("asking")
         .map_err(reasons)?;
     Ok(Host::new(
-        placed(parts, "https://sto.test")?,
+        placed(parts, "https://stoe.test")?,
         MemoryStore::new(),
         told,
     ))
@@ -137,7 +137,7 @@ fn decision_0039_a_weave_with_no_event_says_what_it_said() -> TestResult {
         r#"{"specversion":"1.0","id":"1000-1","source":"asking","type":"stoelzl.command.started","time":"1970-01-01T00:00:01.000Z","subject":"1","data":{"from":"asking","command":"./ask"}}"#,
         r#"{"specversion":"1.0","id":"1000-2","source":"asking","type":"stoelzl.command.ended","time":"1970-01-01T00:00:02.000Z","subject":"1","data":{"from":"asking","command":"./ask","exit":0,"stderr":"","duration_ms":1000}}"#,
         r#"{"specversion":"1.0","id":"1000-3","source":"asking","type":"stoelzl.record.moved","time":"1970-01-01T00:00:02.000Z","subject":"1","data":{"from":"asking","to":"answered","reason":"Completed"}}"#,
-        r#"{"specversion":"1.0","id":"1000-4","source":"asking","type":"stoelzl.record.refused","time":"1970-01-01T00:00:03.000Z","subject":"r","data":{"reason":"Refused","message":"\"nowhere\" is not a state the sto has"}}"#,
+        r#"{"specversion":"1.0","id":"1000-4","source":"asking","type":"stoelzl.record.refused","time":"1970-01-01T00:00:03.000Z","subject":"r","data":{"reason":"Refused","message":"\"nowhere\" is not a state the stoe has"}}"#,
         r#"{"specversion":"1.0","id":"1000-5","source":"asking","type":"stoelzl.record.posted","time":"1970-01-01T00:00:04.000Z","subject":"2","data":{"to":"once","reason":"Posted"}}"#,
         r#"{"specversion":"1.0","id":"1000-6","source":"asking","type":"stoelzl.command.started","time":"1970-01-01T00:00:04.000Z","subject":"2","data":{"from":"once","command":"./once"}}"#,
         r#"{"specversion":"1.0","id":"1000-7","source":"asking","type":"stoelzl.command.ended","time":"1970-01-01T00:00:05.000Z","subject":"2","data":{"from":"once","command":"./once","exit":1,"stderr":"","duration_ms":1000}}"#,

@@ -42,7 +42,7 @@ environment, never as an argument:
 Three identities, each with the least it needs: `default` changes the
 table and the users; a writer may insert into `stoe_events` and nothing
 else, and is what a host posts as; a reader may select from
-`stoe_events` and nothing else, and is what `sto dash` and any check of a
+`stoe_events` and nothing else, and is what `stoe dash` and any check of a
 live service read as. Each role has two users, `stoe_writer_a` and
 `stoe_writer_b`, `stoe_reader_a` and `stoe_reader_b`, so that a new
 password never locks out a host still using the one before.
@@ -71,7 +71,7 @@ adapters/clickhouse/setup table
 adapters/clickhouse/setup users
 adapters/clickhouse/setup credentials writer   # into the host's CLICKHOUSE_USER and CLICKHOUSE_KEY
 adapters/clickhouse/setup address              # into the host's CLICKHOUSE_URL
-adapters/clickhouse/setup credentials reader   # into sto dash's CLICKHOUSE_READER_USER and CLICKHOUSE_READER_KEY, or a check's
+adapters/clickhouse/setup credentials reader   # into stoe dash's CLICKHOUSE_READER_USER and CLICKHOUSE_READER_KEY, or a check's
 ```
 
 `table` and `users` may be run again at any time and change nothing that
@@ -142,7 +142,7 @@ is held as the key is (decision 0031): each is set where the host runs, on a lap
 its environment and on a Worker as a secret, and neither is written in the
 threading or in this repository. A host never says the address: where it
 names the adapter, in a refusal to start, in a line for a post that
-failed, or in `sto dash`, it says `$CLICKHOUSE_URL`. An address written
+failed, or in `stoe dash`, it says `$CLICKHOUSE_URL`. An address written
 out in the threading, `"url": "https://…"`, still works, and is said up to
 its query, as before. A variable named and not set stops the start, and
 the host says which.
@@ -152,12 +152,12 @@ Each writer is given only what it needs, as `setup users` gives it:
 GRANT INSERT ON default.stoe_events TO stoe_writer_a;
 ```
 
-### Reading it back: `sto dash`
+### Reading it back: `stoe dash`
 
-`sto dash` shows a sto's newest events from ClickHouse at the adapter's
+`stoe dash` shows a stoe's newest events from ClickHouse at the adapter's
 address, its scheme, host and port only. It reads as a reader, never with
 the adapter's headers, which are a writer's and may not read. The reader
-is held in two variables where `sto dash` runs, the two lines
+is held in two variables where `stoe dash` runs, the two lines
 `setup credentials reader` writes:
 
 | variable | what it holds |
@@ -166,7 +166,7 @@ is held in two variables where `sto dash` runs, the two lines
 | `CLICKHOUSE_READER_KEY` | its password |
 
 They are sent as `setup` sends a user and a key, in `X-ClickHouse-User`
-and `X-ClickHouse-Key`. When either is not set, the sto's ClickHouse
+and `X-ClickHouse-Key`. When either is not set, the stoe's ClickHouse
 history says which, by name, and the rest of the page is as ever. Neither
 the address, the key nor a header reaches the page.
 
@@ -203,7 +203,7 @@ event does not carry is `NULL`. A field no one declared yet is kept too,
 as a dynamic path. Chosen over the two others:
 
 - **Columns of their own, `data` dropped** (a `Tuple`, or ten top-level
-  columns filled by `MATERIALIZED` expressions): a field Stoe adds later
+  columns filled by `MATERIALIZED` expressions): a field stoe adds later
   is lost until the table is changed.
 - **`data` as a `String`, with materialized columns beside it**: every
   field is stored twice, `stderr` (up to 8 KB an event) the dearest.

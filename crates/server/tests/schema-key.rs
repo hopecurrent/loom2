@@ -1,9 +1,9 @@
 //! Decision 0032: a weave and a threading may say `"$schema"` at the top,
 //! where an editor finds the file's JSON Schema, and each reader reads it
-//! and sets it aside: `sto check`, `sto check --host`, `sto graph`, and
+//! and sets it aside: `stoe check`, `stoe check --host`, `stoe graph`, and
 //! the laptop host at its start. The readers are tested in
 //! `crates/tools/tests/check.rs` and `crates/host/tests/threading.rs`,
-//! `sto lsp` in `lsp.rs`, `sto dash` in `dash.rs`, the Worker in
+//! `stoe lsp` in `lsp.rs`, `stoe dash` in `dash.rs`, the Worker in
 //! `crates/worker/tests/host.rs`.
 
 use std::error::Error;
@@ -55,16 +55,16 @@ impl Drop for Folder {
     }
 }
 
-/// `sto <args>`.
-fn sto(args: &[&Path]) -> std::io::Result<Output> {
-    Command::new(env!("CARGO_BIN_EXE_sto")).args(args).output()
+/// `stoe <args>`.
+fn stoe(args: &[&Path]) -> std::io::Result<Output> {
+    Command::new(env!("CARGO_BIN_EXE_stoe")).args(args).output()
 }
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// **`STOE-construct`**, decision 0032. `sto check` says nothing of a
+/// **`STOE-construct`**, decision 0032. `stoe check` says nothing of a
 /// weave's `$schema` and exits 0, and with `--host` nothing of the
 /// threading's either. A `$schema` that is not a string is a fault at its
 /// line and column, and `check` exits 1.
@@ -72,7 +72,7 @@ fn text(bytes: &[u8]) -> String {
 fn decision_0032_check_reads_a_schema_and_says_one_not_a_string() -> TestResult {
     let folder = Folder::new("check", &weave())?;
 
-    let alone = sto(&[Path::new("check"), &folder.file("weave.json")])?;
+    let alone = stoe(&[Path::new("check"), &folder.file("weave.json")])?;
     assert_eq!(
         (
             alone.status.code(),
@@ -81,7 +81,7 @@ fn decision_0032_check_reads_a_schema_and_says_one_not_a_string() -> TestResult 
         ),
         (Some(0), String::new(), String::new())
     );
-    let hosted = sto(&[
+    let hosted = stoe(&[
         Path::new("check"),
         Path::new("--host"),
         &folder.file("threading.json"),
@@ -97,7 +97,7 @@ fn decision_0032_check_reads_a_schema_and_says_one_not_a_string() -> TestResult 
         "numbered",
         &weave().replace("\"https://example.com/weavecode.schema.json\"", "7"),
     )?;
-    let output = sto(&[Path::new("check"), &numbered.file("weave.json")])?;
+    let output = stoe(&[Path::new("check"), &numbered.file("weave.json")])?;
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         text(&output.stdout),
@@ -109,15 +109,15 @@ fn decision_0032_check_reads_a_schema_and_says_one_not_a_string() -> TestResult 
     Ok(())
 }
 
-/// Decision 0032, with decision 0026, item 24.4. `sto graph` draws a weave
+/// Decision 0032, with decision 0026, item 24.4. `stoe graph` draws a weave
 /// that says `$schema` as it draws the same weave without it.
 #[test]
 fn decision_0032_graph_draws_a_weave_that_says_its_schema() -> TestResult {
     let with = Folder::new("graph-with", &weave())?;
     let without = Folder::new("graph-without", &weave().replace(SCHEMA_LINE, ""))?;
 
-    let drawn = sto(&[Path::new("graph"), &with.file("weave.json")])?;
-    let plain = sto(&[Path::new("graph"), &without.file("weave.json")])?;
+    let drawn = stoe(&[Path::new("graph"), &with.file("weave.json")])?;
+    let plain = stoe(&[Path::new("graph"), &without.file("weave.json")])?;
     assert_eq!(drawn.status.code(), Some(0), "{}", text(&drawn.stderr));
     assert_eq!(text(&drawn.stderr), "");
     assert_eq!(text(&drawn.stdout), text(&plain.stdout));
@@ -133,9 +133,9 @@ fn decision_0032_graph_draws_a_weave_that_says_its_schema() -> TestResult {
 async fn decision_0032_the_laptop_host_starts_and_hashes_the_bytes() -> TestResult {
     let folder = Folder::new("host", &weave())?;
     let document = threading::read(&folder.file("threading.json"))?;
-    let sto = threading::settle(document)?.start().await?;
+    let stoe = threading::settle(document)?.start().await?;
 
-    let health: Value = reqwest::get(format!("{}/health", sto.base_url()))
+    let health: Value = reqwest::get(format!("{}/health", stoe.base_url()))
         .await?
         .json()
         .await?;
@@ -146,6 +146,6 @@ async fn decision_0032_the_laptop_host_starts_and_hashes_the_bytes() -> TestResu
         sha256(weave().replace(SCHEMA_LINE, "").as_bytes())
     );
 
-    sto.shutdown().await;
+    stoe.shutdown().await;
     Ok(())
 }

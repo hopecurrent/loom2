@@ -7,11 +7,13 @@ decisions from 0022 on, then the plan's sections 23 to 29.
 Brought up to date twice on 2026-12-11. In the morning, after the sweeps
 23.15 to 23.17 and sections 24 and 25 landed, "The names" and "The plan"
 were written; they stand as of then. In the evening, for the first
-release, the date line and "Where Stoe stands" were rewritten against
+release, the date line and "Where stoe stands" were rewritten against
 `main` at `352a12d`, and late that night again at `df703b0`, for the
 first release candidate: they say what is true now. Every other section is
 as written on 2026-12-10, with the notes of the morning of 2026-12-11
-inside it, and is history.
+inside it, and is history. On 2026-12-11, late, item 23.27 (decision 0041)
+wrote `stoe` for "sto" and "Stoe" down to "Choices workers made"; the
+sweeps listed under "The names" keep the names of their day.
 
 For the first release candidate, `v0.1.0-rc.1` (decision 0040), what
 is settled, what is left and the steps: `design/release.md`. Its notes:
@@ -21,7 +23,7 @@ is settled, what is left and the steps: `design/release.md`. Its notes:
 ## Section 28, 2026-12-11, late: the host is one
 
 Decision 0035, plan section 28 (#264 to #268, #276, #277, #279 to #281).
-Before it, the laptop (`crates/server/src/sto.rs`) and the
+Before it, the laptop (`crates/server/src/stoe.rs`) and the
 Worker (`crates/worker/src/host.rs`) were each a host of about 700 lines:
 one host written twice. Now:
 
@@ -32,7 +34,7 @@ one host written twice. Now:
   deliveries, the log lines and when to wake. Any change to what a host
   does is made there, and nowhere else.
 - **A place is an adapter** that listens, keeps, runs, delivers and
-  wakes, and decides nothing: the laptop and Fly.io are `sto.rs` with
+  wakes, and decides nothing: the laptop and Fly.io are `stoe.rs` with
   `http.rs`, `events.rs`, `command.rs`, `journal.rs`; Cloudflare is the
   Worker's `host.rs` with `object.rs`, `store.rs`, `leaf.rs`.
   `design/hosts.md` has the table, and the steps to add a third place.
@@ -55,16 +57,18 @@ What a host does that changed is in `design/releases/v0.1.0-rc.1.md`,
 
 ## The names
 
-The project is **Stoelzl**, **Stoe** for short (decisions 0022, 0023).
+The project is **Stoelzl**, **stoe** for short (decisions 0022, 0023, 0041).
 The repository is `hopecurrent/stoe`, renamed from `loom2` (the owner
 chose `stoe`, 2026-12-10); the clone is still the folder `loom2`. A
-**sto** is the program that runs (decision 0033, 2026-12-11: "loom" is
-retired; `sto` is also the binary's name). What it follows is a **weave**: one
+**stoe** is the program that runs (decision 0033, 2026-12-11: "loom" is
+retired; decision 0041, the same day: "sto" is retired, and the program,
+its binary and the project are the one word `stoe`). What it follows is a **weave**: one
 file of weavecode, and what it says (decision 0030, 2026-12-11: "draft" is
 retired, as "definition" was). The deployment of one weave, and its
 file, is the **threading**.
 
-Five sweeps have run, each alone:
+Six sweeps have run, each alone. Each bullet says the names of its day;
+the last says what they are now:
 
 - **23.15 (#222).** A way out after a command is `completed`, not
   `passed` (a read error that says so). A weave must say `"weavecode": 1`
@@ -86,15 +90,24 @@ Five sweeps have run, each alone:
   for the machine's own platform; the Worker's variable `WEAVE`
   (`DEFINITION` is refused) and the manifest `/.well-known/stoe.json`.
   The names that kept "loom" then, and why, are in that brief. A weave
-  repository that pins Stoe by commit moves with the list in that brief.
+  repository that pins stoe by commit moves with the list in that brief.
 - **23.26.** The program that runs is a sto (decision 0033), in two
   parts (`design/work/23.26-a-sto-not-a-loom.md`): the documents say
   sto, with `specs/sto.md` and `roadmap/sto.md` the files; and the names
   23.23 kept are renamed: `Sto`, `StoParts`, `StoManifest`, the Worker's
   `StoObject` and its binding `STO_OBJECT`, the binding `STO`, the dash's
   `/stos`, and `sto: ` at the start of what a Worker logs.
+- **23.27.** One word, `stoe`, for the program that runs, its binary and
+  the project (decision 0041; `design/work/23.27-stoe-one-word.md`): the
+  binary is `stoe` and its lines begin `stoe: `; a weave's file ends in
+  `.stoe.json`; the names are `Stoe`, `StoeParts`, `StoeManifest`, the
+  Worker's `StoeObject` and its binding `STOE_OBJECT`, the binding `STOE`,
+  the dash's `/stoes`; the files are `specs/stoe.md`, `roadmap/stoe.md`
+  and `guides/running-a-stoe.md`. A weave repository that pins stoe by
+  commit renames its `.sto.json` files and its calls of `sto` when it
+  moves its pin.
 
-## Where Stoe stands
+## Where stoe stands
 
 Read on 2026-12-11, late, against `main` at `df703b0`.
 
@@ -107,9 +120,9 @@ time". The candidate, its tag and its pre-release are what is left
 (`design/release.md`, decision 0040); the deploys come after the tag.
 
 The parts (decision 0034, section 27): `stoe-core`, `stoe-engine` (the
-sto and nothing else), `stoe-host` (what every host is told and says,
+stoe and nothing else), `stoe-host` (what every host is told and says,
 and since 28.4 the host itself), `stoe-tools` (`check` and `graph`),
-`stoe-server` (the laptop and the `sto` binary) and `stoe-worker` (the
+`stoe-server` (the laptop and the `stoe` binary) and `stoe-worker` (the
 Worker). `AGENTS.md`, "The parts", says each.
 
 What a host does, on a laptop and on a Worker alike unless said:
@@ -117,7 +130,7 @@ What a host does, on a laptop and on a Worker alike unless said:
 - **One host, written once** (decision 0035). The Worker runs the host
   in `stoe-host` (28.4, #268), and so does the laptop (28.5, #276). 28.6
   to 28.9 merged after (#277, #279, #280, #281): see "Section 28" above.
-  28.10, a deadline the sto keeps on a command (decision 0038), waits
+  28.10, a deadline the stoe keeps on a command (decision 0038), waits
   for after the first release.
 - `POST /records` takes the record itself, any JSON object. The post's
   own ID is the `Idempotency-Key` header, a quoted string; the same key
@@ -146,9 +159,9 @@ What a host does, on a laptop and on a Worker alike unless said:
 - A weave says `"weavecode": 0.1`, the weavecode version (31.2); a way
   out after a command is `completed` or `failed` (23.15). A threading names its weave with
   `weave`, found from the threading's folder (23.23a, 25.5a). A weave's
-  file ends in `.sto.json` (23.24). Either may say `"$schema"` (24.15);
+  file ends in `.stoe.json` (23.24). Either may say `"$schema"` (24.15);
   `schema/` holds a JSON Schema for each, made from `cue/` (24.7).
-- A laptop sto refuses to start when a command its weave names cannot be
+- A laptop stoe refuses to start when a command its weave names cannot be
   found (23.8); an unknown word in a threading is refused (23.9). A step
   is one write on both hosts (23.10).
 - On a laptop, a threading's `image` runs each command in a new
@@ -168,21 +181,21 @@ What a host does, on a laptop and on a Worker alike unless said:
   directory and asks its `GET /health` (23.18); `scripts/setup`
   installs what it runs (23.25). It has made dry runs only. Section 29
   (decision 0036), a leaf that is a request, a deploy that checks itself
-  and a sto that watches, is written and not built; it is left for the
+  and a stoe that watches, is written and not built; it is left for the
   design loop to build (decision 0040).
-- The binary says what a weave does (section 24): `sto check`
-  (`--json`, `--host`), `sto graph` (Mermaid, DOT, SVG; every state and
-  every way out, 24.18), `sto lsp`, `sto dash <threading>…`, which reads
+- The binary says what a weave does (section 24): `stoe check`
+  (`--json`, `--host`), `stoe graph` (Mermaid, DOT, SVG; every state and
+  every way out, 24.18), `stoe lsp`, `stoe dash <threading>…`, which reads
   history from the file adapter or from ClickHouse as a reader,
   `CLICKHOUSE_READER_USER` and `CLICKHOUSE_READER_KEY` (30.2, #287). `./check`
   checks and draws every example weave, runs `cue/check --test` (24.16),
   and fails when what is written twice across the crates rises (28.1).
-- `examples/issues/` is the easy example; `examples/weaves/dev.sto.json`
+- `examples/issues/` is the easy example; `examples/weaves/dev.stoe.json`
   with `examples/dev.json` the other. `examples/intake/` is the older
   example, written with `query`.
 
 Not yet: a VS Code extension (24.10, 24.11); who may send a record
-beyond the one token (18.2); 13.8, the first deployed sto. 67 rows of
+beyond the one token (18.2); 13.8, the first deployed stoe. 67 rows of
 `quality/findings.md` are `open`. None of the 259 merged pull requests
 carries a review on GitHub.
 
@@ -199,16 +212,16 @@ Section 23, before the first deploy:
 | 23.1 to 23.17, 23.19 to 23.22, finding 72 | done |
 | 23.18, the deploy script | not started. It is `scripts/deploy <directory>` only: the button is not in this repository (decision 0027). With decision 0029 it deploys to Fly.io too |
 | 23.23, the last sweep of names, in five parts | being built, alone, one part after another |
-| 23.24, a weave's file ends in `.sto.json` | brief written; after 23.23 |
+| 23.24, a weave's file ends in `.stoe.json` | brief written; after 23.23 |
 
 Decision 0029 (2026-12-10): a weave's tools live in its container image,
 built and published by the weave repository's own pipeline; every place
-its commands run uses that image; Stoe runs on Cloudflare and on Fly.io.
+its commands run uses that image; stoe runs on Cloudflare and on Fly.io.
 The pipeline, `Dockerfile` and `fly.toml` of each weave are built in the
 weave's repository, not here.
 
-Section 24, "Stoe says what it does" (decision 0026): `check`, `graph`,
-a dashboard, a language server, a VS Code extension. The session "Stoe
+Section 24, "stoe says what it does" (decision 0026): `check`, `graph`,
+a dashboard, a language server, a VS Code extension. The session "stoe
 UX and dashboard" wrote it and ran its first two workers; this part is
 its. Its workers and the sweeps of 23.15 to 23.17 change the same
 files: run the sweeps when no section 24 worker runs.
@@ -216,7 +229,7 @@ files: run the sweeps when no section 24 worker runs.
 | item | state |
 |---|---|
 | 24.1 to 24.6, 24.8, 24.9, 24.12 to 24.14 | done (see the plan for each pull request) |
-| 24.7, 24.10, 24.11 (schema, VS Code) | not started; 23.15, which they waited on, is done. 24.7 is matched to `*.sto.json` (23.24) |
+| 24.7, 24.10, 24.11 (schema, VS Code) | not started; 23.15, which they waited on, is done. 24.7 is matched to `*.stoe.json` (23.24) |
 
 Section 25, "What the first runs found": every item is done, 25.1 to
 25.8 (25.2 after the owner said "it should report as many as it can").
@@ -229,7 +242,7 @@ fixed them. What follows, to the end of this section, is as written on
 To settle when they land:
 
 - **Finding 81 (the branches' 80).** `Definition::parts` returns its faults before
-  `Sto::new` looks, so a draft with both kinds shows only the first:
+  `Stoe::new` looks, so a draft with both kinds shows only the first:
   "names no start" hides a way out of a state with no command. The host
   does the same at its start. Until it is fixed, `check` cannot claim
   "every fault".
@@ -254,8 +267,8 @@ Before the next wave:
   step that splits out a shared model of states and edges, or run them
   one after the other.
 - **The CUE schemas (#181) overlap 24.7 and `check`.** `cue/weavecode.cue`
-  says what is wrong with a draft, mirroring the sto's reader, and
-  `cue/check --strict` adds two checks the sto does not make. Decision
+  says what is wrong with a draft, mirroring the stoe's reader, and
+  `cue/check --strict` adds two checks the stoe does not make. Decision
   0026 says one checker. Ask the owner before 24.7 starts (see "What the
   owner still has to do or say").
 - Tell each worker to read `design/work/rules-for-a-worker.md` first.
@@ -282,7 +295,7 @@ Another session, asked by the owner, wrote schemas in CUE
 `#Draft` to `#Weave` and `testdata/draft` to `testdata/weave`):
 
 - `cue/weavecode.cue`: `#Draft`, what the reader reads and the checks
-  `Definition::parts` and `Sto::new` make, worded as the sto words
+  `Definition::parts` and `Stoe::new` make, worded as the stoe words
   them. `#StrictDraft` adds a way out to a state not written under
   `state` (finding 80, below).
 - `cue/threading.cue`: `#Threading`, the host document's keys, leaves,
@@ -292,7 +305,7 @@ Another session, asked by the owner, wrote schemas in CUE
   `CUE=<path>`; nothing in `./check` needs it.
 - `cue/testdata/{draft,threading}/{ok,bad}`: 36 drafts, 12 threadings.
   `crates/server/tests/cue-fixtures.rs` reads the same files through the
-  sto, so `./check` goes red when the sto stops agreeing with them.
+  stoe, so `./check` goes red when the stoe stops agreeing with them.
   The two agree on whether a file is read, not on the words.
 
 What it means for the plan:
@@ -310,10 +323,10 @@ What it means for the plan:
   --out jsonschema` runs on cue v0.18.0, but loses the shape of `state`:
   it writes `additionalProperties: true` there. Not enough for 24.7 as it
   is; whether 24.7 starts from CUE or by hand is the owner's to say.
-- **24.1 (`sto check`)** is the same idea in Rust and is the authority.
-  `cue/check` is for an editor or CI without a build of Stoe.
+- **24.1 (`stoe check`)** is the same idea in Rust and is the authority.
+  `cue/check` is for an editor or CI without a build of stoe.
 - **Finding 80**, on `main`: a way out to a state the draft never writes
-  under `state` is read without a word; the sto makes it a state with no
+  under `state` is read without a word; the stoe makes it a state with no
   way out and a record that takes it stays there. Only `--strict` says
   so. It is the "a typo is accepted and does nothing" row of
   `design/what-stoe-learns.md`. Not the finding 24.1 and 24.4 call 80.
@@ -338,7 +351,7 @@ What it means for the plan:
 - For section 24, three questions, each before its item starts:
   1. Is 24.7's JSON Schema generated from `cue/weavecode.cue`, or written
      by hand beside it? And do `cue/check --strict`'s two checks become
-     the sto's own, so `check` has them?
+     the stoe's own, so `check` has them?
   2. Finding 81: should the host report every fault of a weave at
      once? Answered 2026-12-10, "it should report as many as it can";
      built in 25.2.
@@ -347,7 +360,7 @@ What it means for the plan:
      stderr, so `graph x > x.mmd` writes no fault into the drawing.
 - Proposed in the section 24 talk and not decided: a pipeline step
   that posts the drawing before and after on a pull request that
-  changes a weave; `sto held`, `sto show` and `sto post`, so no one
+  changes a weave; `stoe held`, `stoe show` and `stoe post`, so no one
   writes `curl` with a token; and an MCP server over the same three.
   None is in the plan.
 
@@ -396,7 +409,7 @@ What it means for the plan:
 ## Things that will bite
 
 - **The documents are far behind.** `README.md`, `AGENTS.md`'s "The
-  parts", `specs/sto.md` and `design/seams/core.md` describe an older
+  parts", `specs/stoe.md` and `design/seams/core.md` describe an older
   loom. Findings 68, 70, 71, 73, 76, 77, 78 name the lines.
 - **A store saved before today is not read.** Three changes today each
   broke the stored form (since, state, log). Remove the journal file, or

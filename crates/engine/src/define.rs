@@ -1,4 +1,4 @@
-//! Weave — a sto written by state, as its diagram is drawn.
+//! Weave — a stoe written by state, as its diagram is drawn.
 //!
 //! Decision 0007: a weave names a state, then each way out of it with
 //! its condition. Decision 0008: the ways out of one state are a ladder, read
@@ -57,15 +57,15 @@
 //! state a record that comes in is placed in, and the only state a
 //! weave must have (**`STOE-start`**). It names no upstream and no
 //! sender, and no other state a record may come in at: a sender may name
-//! any state the sto has (decision 0020, point 8), and a record sent to none
+//! any state the stoe has (decision 0020, point 8), and a record sent to none
 //! is placed at the start. So one weave runs unchanged wherever its
 //! records come from (**`STOE-entry`**).
 //!
-//! [`Weave::parts`] yields what [`Sto::new`](crate::construct::Sto::new) validates, or every reason
-//! the weave cannot be a sto (**`STOE-construct`**).
+//! [`Weave::parts`] yields what [`Stoe::new`](crate::construct::Stoe::new) validates, or every reason
+//! the weave cannot be a stoe (**`STOE-construct`**).
 //!
 //! A weave has no name (decision 0020): nothing in it refers to one.
-//! The sto is named where it is started, and [`Weave::parts`] is
+//! The stoe is named where it is started, and [`Weave::parts`] is
 //! handed that name.
 //!
 //! # A weave is data
@@ -74,7 +74,7 @@
 //! of one thing. [`Weave::to_json`] writes the document and
 //! [`Weave::from_json`] reads it; a weave read is the weave
 //! that was built, and goes through the same [`Weave::parts`] and
-//! [`Sto::new`](crate::construct::Sto::new), with the same errors. The document is written by state,
+//! [`Stoe::new`](crate::construct::Stoe::new), with the same errors. The document is written by state,
 //! in the builder's words:
 //!
 //! ```json
@@ -145,7 +145,7 @@
 //!   in at. A document names no upstream: the host binds each source and
 //!   record type to a state, or leaves it to the start. `entries` is an
 //!   error that says `start` is written in its place.
-//! - The document names no sto: `"loom"` is an error that says the host
+//! - The document names no stoe: `"loom"` is an error that says the host
 //!   names it.
 //! - A key the document does not know is an error, as is a way out with two
 //!   conditions. Everything else that can be wrong with a weave is a
@@ -154,11 +154,11 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use stoe_core::{Exited, Expr, Guard, StoManifest, Times, Transition};
+use stoe_core::{Exited, Expr, Guard, StoeManifest, Times, Transition};
 
 use crate::carry::{Carry, WayEvent};
 use crate::construct::{
-    Command, ConstructionError, Line, StoParts, Timeout, Verb, check_table_and_commands,
+    Command, ConstructionError, Line, StoeParts, Timeout, Verb, check_table_and_commands,
 };
 
 mod document;
@@ -166,7 +166,7 @@ mod document;
 pub use document::{read_duration, write_duration};
 
 /// The weavecode version: the one a weave says under `weavecode`, the only
-/// one this sto reads, and the one `GET /health` replies as `version`
+/// one this stoe reads, and the one `GET /health` replies as `version`
 /// (decision 0039, points 5 and 17). Serde writes it as `0.1`.
 pub const WEAVECODE_VERSION: f64 = 0.1;
 
@@ -291,11 +291,11 @@ impl WayOut {
     }
 }
 
-/// A sto's weave, being written: its start, its states and the ways
+/// A stoe's weave, being written: its start, its states and the ways
 /// out of each.
 ///
 /// Nothing is checked while it is written. [`Weave::parts`] checks it
-/// and yields the parts [`Sto::new`](crate::construct::Sto::new) validates.
+/// and yields the parts [`Stoe::new`](crate::construct::Stoe::new) validates.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(try_from = "document::Document", into = "document::Document")]
 pub struct Weave {
@@ -311,7 +311,7 @@ pub struct Weave {
 }
 
 impl Weave {
-    /// Begin a weave. It has no name: the sto is named where it is
+    /// Begin a weave. It has no name: the stoe is named where it is
     /// started, and [`Weave::parts`] is handed the name.
     #[must_use]
     pub fn new() -> Self {
@@ -322,7 +322,7 @@ impl Weave {
     /// [module](self) for the document.
     ///
     /// Reading checks only that the document is one. Whether the weave
-    /// is a sto is for [`Weave::parts`] and [`Sto::new`](crate::construct::Sto::new) to say, as
+    /// is a stoe is for [`Weave::parts`] and [`Stoe::new`](crate::construct::Stoe::new) to say, as
     /// it is for a weave built in Rust.
     ///
     /// # Errors
@@ -383,7 +383,7 @@ impl Weave {
         State { weave: self, name }
     }
 
-    /// **`STOE-construct`.** The parts [`Sto::new`](crate::construct::Sto::new) validates, for the sto
+    /// **`STOE-construct`.** The parts [`Stoe::new`](crate::construct::Stoe::new) validates, for the stoe
     /// called `name` whose record is `R`.
     ///
     /// The table has one row for each way out, in the order written. Every
@@ -395,8 +395,8 @@ impl Weave {
     /// named `from->to`.
     ///
     /// The manifest is derived: its `name` and `id` are `name`, the name the
-    /// sto is started with. Its `endpoint` is empty:
-    /// where a sto runs is not part of what it is, and the caller fills it
+    /// stoe is started with. Its `endpoint` is empty:
+    /// where a stoe runs is not part of what it is, and the caller fills it
     /// in. Each `after` is also one of
     /// the parts' timeouts (**`STOE-timeout`**). Each state's command is one of the parts' commands (**`STOE-verb`**).
     ///
@@ -407,10 +407,10 @@ impl Weave {
     /// in the order written, ways out after a command aside; then a start
     /// that is not a state the weave opens or a way out goes to. When
     /// there is any of these, the faults of the table and the commands
-    /// follow them, as [`Sto::new`](crate::construct::Sto::new) says them,
+    /// follow them, as [`Stoe::new`](crate::construct::Stoe::new) says them,
     /// a dead way out not said again as a dead row. When there is none,
-    /// those are [`Sto::new`](crate::construct::Sto::new)'s to say.
-    pub fn parts<R, P>(self, name: &str) -> Result<StoParts<R, P>, Vec<ConstructionError>>
+    /// those are [`Stoe::new`](crate::construct::Stoe::new)'s to say.
+    pub fn parts<R, P>(self, name: &str) -> Result<StoeParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
         P: 'static,
@@ -445,7 +445,7 @@ impl Weave {
         let states: Vec<String> = self.states().into_iter().map(str::to_string).collect();
 
         // **`STOE-construct`.** A weave with faults of its own still has its
-        // table and its commands checked, by the code `Sto::new` runs, so
+        // table and its commands checked, by the code `Stoe::new` runs, so
         // every fault is said at once: its own first. A dead way out is not
         // said again as a dead row: one fault, one place.
         let mut errors = self.faults();
@@ -467,8 +467,8 @@ impl Weave {
             return Err(errors);
         }
 
-        Ok(StoParts {
-            manifest: StoManifest {
+        Ok(StoeParts {
+            manifest: StoeManifest {
                 name: name.to_string(),
                 id: name.to_string(),
                 endpoint: String::new(),
@@ -519,7 +519,7 @@ impl Weave {
             .collect()
     }
 
-    /// Every state the sto built from this weave has, each once: the start
+    /// Every state the stoe built from this weave has, each once: the start
     /// first, then each state written under `state` in the order written,
     /// then each state only a way out goes to, in the order written. These
     /// are the states [`Weave::parts`] gives, in its order; the drawing
@@ -558,7 +558,7 @@ impl Weave {
 
         // The states that already have a way out with no condition: nothing
         // written after it in that state is ever reached. Which way out
-        // after a command is never reached is `Sto::new`'s to say.
+        // after a command is never reached is `Stoe::new`'s to say.
         let mut closed: Vec<&str> = Vec::new();
         for (row, way) in self
             .ways
@@ -685,7 +685,7 @@ impl<const WRITTEN: bool> State<WRITTEN> {
     /// # Errors
     ///
     /// Every fault in the weave, as [`Weave::parts`] says.
-    pub fn parts<R, P>(self, name: &str) -> Result<StoParts<R, P>, Vec<ConstructionError>>
+    pub fn parts<R, P>(self, name: &str) -> Result<StoeParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
         P: 'static,

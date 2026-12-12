@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{Value, json};
 use stoe_core::{Exited, Expr, Op, Times, WayOut, way_out};
-use stoe_engine::construct::{ConstructionError, Sto, StoParts};
+use stoe_engine::construct::{ConstructionError, Stoe, StoeParts};
 use stoe_engine::define::{Weave, days, minutes, read_duration, write_duration};
 use stoe_engine::{Command, Line, Verb};
 
@@ -43,12 +43,12 @@ fn code() -> Weave {
 }
 
 /// The parts of `weave` for a [`Ticket`], or its faults.
-fn parts(weave: Weave) -> Result<StoParts<Ticket>, Vec<ConstructionError>> {
+fn parts(weave: Weave) -> Result<StoeParts<Ticket>, Vec<ConstructionError>> {
     weave.parts("code")
 }
 
 /// What a table says of each row, guards aside.
-fn rows(parts: &StoParts<Ticket>) -> Vec<(&str, &str, &str)> {
+fn rows(parts: &StoeParts<Ticket>) -> Vec<(&str, &str, &str)> {
     parts
         .table
         .iter()
@@ -207,7 +207,7 @@ fn stoe_construct_weave_read_from_json_gets_the_same_errors() -> TestResult {
     assert_eq!(parts(built).err().unwrap_or_default(), errors);
     assert_eq!(
         errors[1].to_string(),
-        "the start \"nowhere\" is not a state the sto has"
+        "the start \"nowhere\" is not a state the stoe has"
     );
 
     let nowhere_to_enter =
@@ -329,7 +329,7 @@ fn a_weave_without_weavecode_is_refused() -> TestResult {
 
 /// A weave that says any weavecode version but `0.1` (decision 0039,
 /// point 17) is a read error that names the version written and the one
-/// this sto reads, in words that say to write `"weavecode": 0.1`: `1`
+/// this stoe reads, in words that say to write `"weavecode": 0.1`: `1`
 /// (decision 0025, point 12, wrote it so), `0`, `1.0`, the string `"0.1"`,
 /// `null` and any other value are all refused.
 #[test]
@@ -355,7 +355,7 @@ fn a_weave_that_says_another_weavecode_is_not_read() {
             .unwrap_or_default();
         assert!(
             error.starts_with(&format!(
-                "`weavecode` {shown} is not read: this sto reads weavecode version 0.1, written as \"weavecode\": 0.1"
+                "`weavecode` {shown} is not read: this stoe reads weavecode version 0.1, written as \"weavecode\": 0.1"
             )),
             "{version}: {error}"
         );
@@ -364,7 +364,7 @@ fn a_weave_that_says_another_weavecode_is_not_read() {
 
 /// **`STOE-start`** / **`STOE-construct`.** A weave names its start
 /// at the top, `"start": "<state>"`, and no other state a record may come
-/// in at (decision 0020, points 2 and 8): it builds, and the sto knows its
+/// in at (decision 0020, points 2 and 8): it builds, and the stoe knows its
 /// start and its states. A second start cannot be written: the key said
 /// twice is a read error.
 #[test]
@@ -393,10 +393,10 @@ fn stoe_start_a_weave_with_a_start_and_no_side_channel_builds() -> TestResult {
     let mut parts = parts(read).map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://court.test".to_string();
 
-    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
 
-    assert_eq!(sto.start(), "received");
-    assert_eq!(sto.states(), ["received", "ruling", "ruled"]);
+    assert_eq!(stoe.start(), "received");
+    assert_eq!(stoe.states(), ["received", "ruling", "ruled"]);
 
     let twice = r#"{ "weavecode": 0.1, "start": "received", "start": "ruling", "state": { "received": {} } }"#;
     let error = Weave::from_json(twice).err().map(|error| error.to_string());
@@ -409,11 +409,11 @@ fn stoe_start_a_weave_with_a_start_and_no_side_channel_builds() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** What `Sto::new` checks, it checks of a weave
-/// read from JSON as of any other: a sto with no address of its own is
+/// **`STOE-construct`.** What `Stoe::new` checks, it checks of a weave
+/// read from JSON as of any other: a stoe with no address of its own is
 /// refused, and the same one with an address is built.
 #[test]
-fn stoe_construct_weave_read_from_json_is_validated_by_sto_new() -> TestResult {
+fn stoe_construct_weave_read_from_json_is_validated_by_stoe_new() -> TestResult {
     let read = Weave::from_json(
         r#"{
             "weavecode": 0.1,
@@ -425,21 +425,21 @@ fn stoe_construct_weave_read_from_json_is_validated_by_sto_new() -> TestResult {
             }
         }"#,
     )?;
-    let located = |mut parts: StoParts<Ticket>| {
+    let located = |mut parts: StoeParts<Ticket>| {
         parts.manifest.endpoint = "http://post.test".to_string();
         parts
     };
 
     let nowhere = parts(read.clone()).map_err(|errors| format!("{errors:?}"))?;
     assert_eq!(
-        Sto::new(nowhere).err().unwrap_or_default(),
+        Stoe::new(nowhere).err().unwrap_or_default(),
         [ConstructionError::InvalidEndpoint {
             endpoint: String::new(),
         }]
     );
 
     let located = located(parts(read).map_err(|errors| format!("{errors:?}"))?);
-    assert!(Sto::new(located).is_ok());
+    assert!(Stoe::new(located).is_ok());
     Ok(())
 }
 
@@ -576,7 +576,7 @@ fn stoe_construct_lengths_of_time_are_read_and_written() {
 /// place: `"states"` is written `"state"`; a state written as a list is one
 /// object, its ways out under `move`; `"otherwise": true` beside `go` is
 /// `otherwise` holding the state; `go` beside `otherwise` is not written;
-/// `"loom"` is not written, for the host names the sto; and `run` on a way
+/// `"loom"` is not written, for the host names the stoe; and `run` on a way
 /// out is not written, for a way out runs nothing and a state has a command
 /// (decision 0018).
 #[test]
@@ -584,7 +584,7 @@ fn stoe_construct_weave_old_form_is_refused_in_words() {
     let cases = [
         (
             r#"{ "loom": "x", "state": { "a": {} } }"#,
-            "`loom` is not read: a weave has no name; the host names the sto, with --name or else the weave's file name",
+            "`loom` is not read: a weave has no name; the host names the stoe, with --name or else the weave's file name",
         ),
         (
             r#"{ "states": { "a": [{ "go": "b" }] } }"#,
@@ -643,7 +643,7 @@ fn commanded(verb: &str, line: &Value) -> String {
 
 /// What a table says of each row: where it leaves and goes, the ending it
 /// is after, and whether it has a guard.
-fn exits(parts: &StoParts<Ticket>) -> Vec<(&str, &str, Option<Exited>, bool)> {
+fn exits(parts: &StoeParts<Ticket>) -> Vec<(&str, &str, Option<Exited>, bool)> {
     parts
         .table
         .iter()
@@ -726,15 +726,15 @@ fn stoe_exit_completed_and_failed_are_read_and_written_as_written() -> TestResul
 
 /// **`STOE-exit`** / **`STOE-construct`.** Which way out after a command is
 /// never reached is not a fault of the weave: its parts are built, and
-/// `Sto::new` says it.
+/// `Stoe::new` says it.
 #[test]
-fn stoe_exit_dead_way_out_after_a_command_is_for_sto_new() -> TestResult {
+fn stoe_exit_dead_way_out_after_a_command_is_for_stoe_new() -> TestResult {
     let read = Weave::from_json(
         r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "run": "./check", "move": [{ "completed": "b" }, { "completed": "c" }] } } }"#,
     )?;
     let mut parts = parts(read).map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://code.test".to_string();
-    let faults = Sto::new(parts).err().unwrap_or_default();
+    let faults = Stoe::new(parts).err().unwrap_or_default();
     assert_eq!(
         faults,
         [ConstructionError::DeadAfterCommand {
@@ -1055,7 +1055,7 @@ fn stoe_guard_a_condition_with_arrived_or_input_is_a_read_error() {
 }
 
 /// **`STOE-construct`**, decision 0034, point 4: a weave says its states
-/// as the sto built from it has them, each once: the start first, then
+/// as the stoe built from it has them, each once: the start first, then
 /// each written under `state` in the order written, then each only a way
 /// out goes to.
 #[test]

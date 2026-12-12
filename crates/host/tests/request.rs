@@ -40,10 +40,10 @@ fn submit(record: &Value, state: Option<&str>) -> Result<Route, Response> {
 }
 
 /// **`STOE-http-manifest`** / **`STOE-http-held`** / **decision 0025.**
-/// What a sto serves is read as what it asks: its manifest, its health,
+/// What a stoe serves is read as what it asks: its manifest, its health,
 /// what it holds, a record by its ID, and a post.
 #[test]
-fn stoe_http_each_path_a_sto_serves_is_read() {
+fn stoe_http_each_path_a_stoe_serves_is_read() {
     assert_eq!(get("/.well-known/stoe.json"), Ok(Route::Manifest));
     assert_eq!(get("/health"), Ok(Route::Health));
     assert_eq!(get("/held"), Ok(Route::Held));
@@ -53,8 +53,8 @@ fn stoe_http_each_path_a_sto_serves_is_read() {
 }
 
 /// **`STOE-no-produce`.** 404: nothing produced is served: a path under
-/// `/records/` deeper than one segment is a path the sto does not serve,
-/// whatever the method or the query. A path no sto serves is 404 whatever
+/// `/records/` deeper than one segment is a path the stoe does not serve,
+/// whatever the method or the query. A path no stoe serves is 404 whatever
 /// the method, with no body and no `Allow`. **Decision 0025, point 7.**
 /// One segment is a record's ID, percent-decoded: whether a record is held
 /// under it is the host's to say.
@@ -78,9 +78,9 @@ fn stoe_no_produce_a_path_not_served_is_404() {
     );
 }
 
-/// **`STOE-http-held`.** What a sto holds is read whole, at `/held`, and
+/// **`STOE-http-held`.** What a stoe holds is read whole, at `/held`, and
 /// with no `since`: a query string is not read. `/held/{anything}` is a
-/// path the sto does not serve: there is no record type to ask by.
+/// path the stoe does not serve: there is no record type to ask by.
 #[test]
 fn stoe_http_held_is_every_record_and_not_by_type() {
     assert_eq!(get("/held"), Ok(Route::Held));

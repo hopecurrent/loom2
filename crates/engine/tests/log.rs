@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 use stoe_core::{Exited, Transition};
-use stoe_engine::construct::{Sto, StoParts};
+use stoe_engine::construct::{Stoe, StoeParts};
 use stoe_engine::define::Weave;
 use stoe_engine::record::Entry;
 use stoe_engine::step::{CUT, Ending, kept_end};
@@ -24,7 +24,7 @@ fn checking(line: Line) -> Result<MemoryEngine, String> {
 /// As [`checking`], with only the ways out of `checking` in `ways`.
 #[rustfmt::skip]
 fn checking_by(line: Line, ways: &[(Exited, &str)]) -> Result<MemoryEngine, String> {
-    let mut parts: StoParts<Value> = Weave::new()
+    let mut parts: StoeParts<Value> = Weave::new()
         .start("queued")
         .state("queued")
             .go("checking")
@@ -41,8 +41,8 @@ fn checking_by(line: Line, ways: &[(Exited, &str)]) -> Result<MemoryEngine, Stri
     for (exited, to) in ways {
         parts.table.push(after(*exited, to));
     }
-    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    Ok(Engine::new(sto, MemoryStore::new()))
+    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    Ok(Engine::new(stoe, MemoryStore::new()))
 }
 
 /// A way out of `checking` to `to` after its command ended as `exited`.

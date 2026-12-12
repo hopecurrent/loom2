@@ -1,6 +1,6 @@
 /target
 **/*.rs.bk
-# Where the example threadings keep their stos' records.
+# Where the example threadings keep their stoes' records.
 /*.journal
 # What building and running the Worker leaves behind.
 /crates/worker/build

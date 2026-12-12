@@ -1,11 +1,11 @@
-//! `sto check`: print every fault the host would refuse a weave for
+//! `stoe check`: print every fault the host would refuse a weave for
 //! (decision 0026, point 2), then each warning: what the host starts but
 //! is likely a slip. Given a threading, it checks the weave the threading
 //! names, and each command the host would not find.
 //!
 //! The faults are found by [`stoe_tools::check`], in this process; this
 //! file reads the files and says what was found, as lines or as one JSON
-//! object, and the status `sto check` exits with.
+//! object, and the status `stoe check` exits with.
 
 use std::io::{Read, Write};
 use std::path::Path;
@@ -17,7 +17,7 @@ use stoe_tools::check::Fault;
 use crate::command;
 use crate::threading::{self, Threading};
 
-/// `sto check <weave>`: read the weave, from `stdin` when it is `-`, and
+/// `stoe check <weave>`: read the weave, from `stdin` when it is `-`, and
 /// print each fault [`stoe_tools::check::check`] finds to `out`, the file
 /// first, then each of its [`stoe_tools::check::warnings`], after
 /// `warning: `. The status is 0 with no fault and 1 with any, the warnings
@@ -47,7 +47,7 @@ pub fn check(
         }
         Err(error) => {
             // Nowhere is left to say that stderr could not be written.
-            let _ = writeln!(err, "sto: {weave}: {error}");
+            let _ = writeln!(err, "stoe: {weave}: {error}");
             return 2;
         }
     };
@@ -75,7 +75,7 @@ pub(crate) fn print_said(out: &mut impl Write, shown: &str, faults: &[Fault], wa
     }
 }
 
-/// `sto check --host <threading>`: check the weave the threading names,
+/// `stoe check --host <threading>`: check the weave the threading names,
 /// found beside the threading as a host finds it ([`threading::beside`]), as
 /// [`check`] does, then each command the host's start would refuse it
 /// for ([`command::unfound`]), each said at its state's command key, code
@@ -120,7 +120,7 @@ pub fn check_threading(
         }
         Err(error) => {
             // Nowhere is left to say that stderr could not be written.
-            let _ = writeln!(err, "sto: {error}");
+            let _ = writeln!(err, "stoe: {error}");
             2
         }
     }

@@ -1,10 +1,11 @@
-# Stoe — the one plan
+# stoe — the one plan
 
-2026-12-11: this file was `roadmap/loom.md` until item 23.26, and the
-program that runs is a **sto** (decision 0033). Sections 1 to 22 and the
+2026-12-11: this file was `roadmap/loom.md` until item 23.26 and
+`roadmap/sto.md` until item 23.27, and the program that runs is a
+**stoe**, as the project is (decision 0041). Sections 1 to 22 and the
 rows of items already built are as written, in the words of their day:
-"loom", "loomcode", "definition", "host document" there are not
-rewritten. "Where we are" was rewritten on 2026-12-11 in today's words, and again
+"loom", "loomcode", "definition", "host document", and "sto" and "Stoe"
+from 23.26 to 23.27, there are not rewritten. "Where we are" was rewritten on 2026-12-11 in today's words, and again
 that night for the first release candidate.
 
 Draft, 2026-12-08. This file replaces `a-working-loom.md`,
@@ -28,7 +29,7 @@ Zero other state is recorded here.
 As of 2026-12-11, late, read against `main` at `df703b0`. Rewritten that
 day in today's words; what it said before is in the history of this file.
 
-A **sto** reads one **weave**, holds records and moves them as the weave
+A **stoe** reads one **weave**, holds records and moves them as the weave
 says. A weave is one file of weavecode, `"weavecode": 0.1` at its top: a
 `start`, and under `state` each state with at most one command (`run`,
 `take` or `query`) and its ways out under `move` (`completed`, `failed`,
@@ -36,22 +37,22 @@ says. A weave is one file of weavecode, `"weavecode": 0.1` at its top: a
 JSON object, posted to `POST /records`; a post may name the state it is
 placed in. A **threading** says how one weave is deployed on one host:
 its port, its journal, its commands, its token, its adapters, its image.
-No sto polls or notifies another: decision 0019 took that away (22.36,
+No stoe polls or notifies another: decision 0019 took that away (22.36,
 22.37).
 
 The host is written once, in `stoe-host` (decision 0035): the laptop's
-`sto` binary runs it (28.5) and so does the Worker, one Durable Object
+`stoe` binary runs it (28.5) and so does the Worker, one Durable Object
 (28.4). On Fly.io the laptop host runs inside the weave's image (23.22).
 Each record keeps its log; six events go to adapters, a file or
 ClickHouse, and a weave may name fields of the record they carry (31.1);
 one token guards every request but `GET /health`. The binary
-also says what a weave does: `sto check`, `sto graph`, `sto lsp`,
-`sto dash` (section 24). `scripts/deploy` deploys a weave's directory to
+also says what a weave does: `stoe check`, `stoe graph`, `stoe lsp`,
+`stoe dash` (section 24). `scripts/deploy` deploys a weave's directory to
 Fly.io or Cloudflare (23.18).
 
 **Nothing is deployed.** Every proof is on a laptop: `./check`, Docker,
 `wrangler dev`. `scripts/deploy` has made dry runs only. 13.8, the first
-deployed sto, is open.
+deployed stoe, is open.
 
 Sections 26 to 28 are done but 28.10, which waits for after the first
 release (decision 0038); sections 30 and 31 are done. Open now: section
@@ -572,13 +573,13 @@ removes; 22.21 deletes it.
 | # | item | size | state | blocks | waits on |
 |---|---|---|---|---|---|
 | [22.1](../design/work/22.1-the-owner-decides.md) | **the owner decides** the three questions below; the decisions are written as a decision, and each brief that waits on one is brought up to date. Q1 and Q2 are decided (decision 0020); Q3 is open | L | in part | — | — |
-| [22.2](../design/work/22.2-the-spec-says-what-0018-settles.md) | `specs/sto.md` says what decision 0018 settles in no one's spelling | XS | done | — | — |
+| [22.2](../design/work/22.2-the-spec-says-what-0018-settles.md) | `specs/stoe.md` says what decision 0018 settles in no one's spelling | XS | done | — | — |
 | [22.3](../design/work/22.3-a-way-out-after-a-command.md) | core: a way out may open only when a command passed, or only when it failed; `way_out_after` is handed how a command ended | S | done | — | — |
 | [22.4](../design/work/22.4-a-state-carries-one-command.md) | engine: a state has at most one command, with its verb and its line; building refuses a second, and a passed or failed way out in a state with none | S | done | 22.3 | — |
 | [22.5](../design/work/22.5-entering-a-state-starts-its-command.md) | engine: a record that enters a state with a command, by a move or by being placed, makes `step` return the command for the host to start | S | done | 22.4 | — |
 | [22.6](../design/work/22.6-step-is-told-how-a-command-ended.md) | engine: `step` is told how each command it started ended; `run` leaves the record as it was; one reading of an exit for both hosts | S | done | 22.5 | — |
 | 22.27 | dev, ci and runner are examples, not built in: no host knows a definition by name (owner, 2026-12-09) | S | done, #105 | — | — |
-| [22.28](../design/work/22.28-the-spec-says-what-0019-settles.md) | `specs/sto.md` says what decision 0019 settles in no one's spelling: a record stands alone, the engine assumes only `state`, a command is known by a number the loom hands out, nothing is produced | XS | done | — | — |
+| [22.28](../design/work/22.28-the-spec-says-what-0019-settles.md) | `specs/stoe.md` says what decision 0019 settles in no one's spelling: a record stands alone, the engine assumes only `state`, a command is known by a number the loom hands out, nothing is produced | XS | done | — | — |
 | [22.7](../design/work/22.7-a-command-is-known-by-a-number.md) | engine: a command is known by a number the loom hands out. `Started` and `Ended` carry the number and no record ID; the stay named by a record's ID and entry time goes; the store finds a record by its command's number | S | done, #116 | 22.6 | — |
 | [22.10](../design/work/22.10-what-stands-beside-a-command.md) | engine: a condition may follow `passed` or `failed`, and the passed ways out are a ladder, as are the failed ones; only `after` stands beside them; building refuses the rest | S | done, #120 | 22.4 | — |
 | [22.8](../design/work/22.8-take-replaces-on-exit-zero.md) | engine: `take` replaces the record with what its command printed, on exit 0 only | S | done, #121 | 22.7 | — |
@@ -608,7 +609,7 @@ removes; 22.21 deletes it.
 | [22.24](../design/work/22.24-records-from-before.md) | a store saved before §22 is not read: the README says to remove it before upgrading | XS | done, #151 | 22.34 | — |
 | [22.35](../design/work/22.35-the-engine-is-measured-and-split.md) | the language, the build checks, serving and the host document are split from the engine as internal modules, as Q3 says. The count and the size test are dropped (the owner, 2026-12-10) | M | — | 22.24 | Q3 |
 | [22.39](../design/work/22.39-what-internal-means-for-the-rules.md) | what follows from the Rust being internal for the repository's own rules (`AGENTS.md`, the workspace lints): the owner kept `missing_docs` and relaxed the other three rules as proposed | S | done, #152 | — | — |
-| [22.25](../design/work/22.25-the-spec-says-the-rest.md) | `specs/sto.md`: the ids the decisions settle are written as built, and the ids of results, inputs, record types and the loom-to-loom parts are removed | S | — | 22.39 | — |
+| [22.25](../design/work/22.25-the-spec-says-the-rest.md) | `specs/stoe.md`: the ids the decisions settle are written as built, and the ids of results, inputs, record types and the loom-to-loom parts are removed | S | — | 22.39 | — |
 | [22.26](../design/work/22.26-the-docs-say-what-was-built.md) | `README.md`, `design/glossary.md`, `design/seams/`, `design/hosts.md`, `guides/` and `AGENTS.md` say what was built | S | — | 22.25 | — |
 
 ### 22.1 — The owner decides
@@ -855,7 +856,7 @@ item.
 | the Rust calls for tests, mirroring the JSON form | 22.13 |
 | both hosts | 22.15, 22.16, 22.18 |
 | the examples | 22.19, 22.20 |
-| `specs/sto.md` | 22.2 (done), 22.28, 22.25 |
+| `specs/stoe.md` | 22.2 (done), 22.28, 22.25 |
 | README, glossary, seams, `design/hosts.md`, guides, `AGENTS.md` | 22.26 |
 | the engine measured, and the parts around it split | 22.35 |
 | the Rust is internal: what the repository's own rules relax | 22.39 |
@@ -883,16 +884,18 @@ up `dev`, `ci` and `runner` as three looms (`weave-e2e.rs`, `ci-e2e.rs`,
 `runner-e2e.rs`, and the weave in the Worker's `native.rs`) go earlier, in
 22.19, with those examples.
 
-## 23. Before the first deploy (twenty-six items)
+## 23. Before the first deploy (twenty-seven items)
 
-Decisions 0022 to 0025, and 0029 for where a weave's tools live and where Stoe runs. The owner, 2026-12-10: "we are close to deploy",
+Decisions 0022 to 0025, and 0029 for where a weave's tools live and where stoe runs. The owner, 2026-12-10: "we are close to deploy",
 and "make issues - all xs or s. parallelize as much as possible". The
 names in the code stay as they are until 23.15 to 23.17, which run last
 and alone, so that the items before them can be built side by side. Decision 0030
 retired "draft"; 23.23 renames what still says it, and what still says
 "loom" for the project, in five parts that run one after another, alone.
 Decision 0033 retired "loom" for the program that runs; 23.26 says "sto"
-in the documents and in the names 23.23 kept.
+in the documents and in the names 23.23 kept. Decision 0041 made the
+program, the binary and the project one word, "stoe"; 23.27 says it
+everywhere.
 
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
@@ -926,13 +929,14 @@ in the documents and in the names 23.23 kept.
 | [23.23e](../design/work/23.23e-the-worker-and-the-manifest-say-stoe.md) | The Workers are `stoe-*`, the weave is the variable `WEAVE`, the manifest is at `/.well-known/stoe.json` | XS | done, #236 | 23.23d | — |
 | [23.24](../design/work/23.24-a-weaves-file-ends-in-sto-json.md) | A weave's file ends in `.sto.json`, and a sto's name drops it (decision 0026) | S | done, #243 | 23.23e | — |
 | [23.25](../design/work/23.25-setup-installs-what-deploy-runs.md) | `scripts/setup` installs every tool `scripts/deploy` runs, each at a pinned version: flyctl from its own release, checked by SHA-256 (finding 112) | XS | done, #242 | 23.18, 23.20 | — |
-| [23.26](../design/work/23.26-a-sto-not-a-loom.md) | The program that runs is a sto, not a loom (decision 0033; the owner, 2026-12-11: "change it these places too", and the word: "sto"). Two parts, side by side: the documents, with `specs/sto.md` and `roadmap/sto.md`; and the names 23.23 kept: `Sto`, `StoParts`, `StoManifest`, `StoObject` and `STO_OBJECT`, the binding `STO`, the dash's `/stos`, the Worker's `sto: ` | S and S | done, #249, #250 | 23.23e | — |
+| [23.26](../design/work/23.26-a-sto-not-a-loom.md) | The program that runs is a sto, not a loom (decision 0033; the owner, 2026-12-11: "change it these places too", and the word: "sto"). Two parts, side by side: the documents, with `specs/stoe.md` and `roadmap/stoe.md`; and the names 23.23 kept: `Sto`, `StoParts`, `StoManifest`, `StoObject` and `STO_OBJECT`, the binding `STO`, the dash's `/stos`, the Worker's `sto: ` | S and S | done, #249, #250 | 23.23e | — |
+| [23.27](../design/work/23.27-stoe-one-word.md) | One word, `stoe`, lowercase, for the program that runs, its binary and the project (decision 0041; the owner, 2026-12-11: "call it stoe now not sto or Stoe. one four letter word everywhere please."). One commit, names and words only: the binary and its `stoe: `, `stoe check`, `stoe graph`, `stoe lsp`, `stoe dash`; a weave's file ends in `.stoe.json`; `Stoe`, `StoeParts`, `StoeManifest`, `RunningStoe`, `StoeObject` and `STOE_OBJECT` (a migration `v3`), the binding `STOE`, the dash's `/stoes`; `specs/stoe.md`, `roadmap/stoe.md`, `guides/running-a-stoe.md`; the documents | S | — | 23.26 | — |
 
 Not before the first deploy: `retry`, a comment in a draft,
 written limits, watching, labels (`design/what-stoe-learns.md`), and
 22.35, 22.25 and 22.26.
 
-## 24. Stoe says what it does (seventeen items)
+## 24. stoe says what it does (seventeen items)
 
 Decision 0026. The owner, 2026-12-10: "communication is key". 24.1 to
 24.6 come before the first deploy and share no file with section 23 but
@@ -991,7 +995,7 @@ it apart from them. 25.2 touches `define.rs` as 25.1 and 25.7 do.
 Decision 0031. The owner, 2026-12-11: "no server urls in the source, and
 therefore not in the threading", "fix cloudflare we need ch-loom ther
 too", and "fix laptop docker". A command of a weave reaches
-clickhouse-loom, a memory server many weaves share, wherever Stoe runs,
+clickhouse-loom, a memory server many weaves share, wherever stoe runs,
 and no address of the owner's servers is written in a repository.
 
 | item | what | size | state | after | waits on |
@@ -1008,7 +1012,7 @@ it after.
 ## 27. Each crate holds one thing (eight items)
 
 Decision 0034. The owner, 2026-12-11: "drawing the graph is
-in the engine. feels accessory." No item changes what a sto does or what
+in the engine. feels accessory." No item changes what a stoe does or what
 the binary prints: each is a move, a rename, or the same thing written
 once.
 
@@ -1047,14 +1051,14 @@ duplication must be minimized as much as possible for q/a to pass."
 | [28.7](../design/work/28.7-every-place-passes-one-contract.md) | Every place passes one contract: one list of cases, run against the host and each adapter | S | done, #279 | 28.5 | — |
 | [28.8](../design/work/28.8-the-documents-say-how-a-place-is-added.md) | The documents say what an adapter does and how a place is added | XS | done, #280 | 28.1 to 28.7 | — |
 | [28.9](../design/work/28.9-the-places-agree-where-the-contract-found-they-did-not.md) | The two places agree where the contract found they did not (findings 129 and 130) | S | done, #281 | 28.7 | — |
-| [28.10](../design/work/28.10-a-command-has-a-deadline-the-sto-keeps.md) | A command has a deadline the sto keeps: with no ending said by its limit and a margin, `step` ends it as failed (decision 0038) | S | — | 28.9 | after the first release: the owner, 2026-12-11, "probably too much work for first release" |
+| [28.10](../design/work/28.10-a-command-has-a-deadline-the-sto-keeps.md) | A command has a deadline the stoe keeps: with no ending said by its limit and a margin, `step` ends it as failed (decision 0038) | S | — | 28.9 | after the first release: the owner, 2026-12-11, "probably too much work for first release" |
 
 **Parallel.** 28.1, 28.2 and 28.3 can run side by side: 28.1 touches no
 source, and 28.2 and 28.3 share only `crates/host/src/lib.rs` and a few
 lines of each host. 28.4 and 28.5 run one after the other, alone. 28.6
-runs after 28.5 if both are ready, as both change `sto.rs`.
+runs after 28.5 if both are ready, as both change `stoe.rs`.
 
-## 29. A deploy that checks, and a sto that watches (nine items)
+## 29. A deploy that checks, and a stoe that watches (nine items)
 
 Decision 0036. None of it is built, and it is left for the design loop to
 build (decision 0040). The owner, 2026-12-11, offered builders for a leaf
@@ -1076,7 +1080,7 @@ each weave inside stoe".
 | [29.5](../design/work/29.5-deploy-refuses-a-weave-that-strands-a-record.md) | `scripts/deploy` asks the place's `/held` first, and refuses a weave that has no state a held record is in | S | — | — | — |
 | [29.6](../design/work/29.6-deploy-posts-records-and-sees-where-they-end.md) | `scripts/deploy` posts each record under `after-deploy/<state>/` and waits until each is held there | S | — | 29.5 | — |
 | [29.7](../design/work/29.7-deploy-goes-back.md) | `scripts/deploy` notes what the place runs, and deploys that again when a check after the deploy fails | S | — | 29.6 | — |
-| [29.8](../design/work/29.8-deploy-says-watch-this.md) | `scripts/deploy` posts `{ "watch": "<name>" }` to the health sto when all checks hold | XS | — | 29.7, 29.4 | — |
+| [29.8](../design/work/29.8-deploy-says-watch-this.md) | `scripts/deploy` posts `{ "watch": "<name>" }` to the health stoe when all checks hold | XS | — | 29.7, 29.4 | — |
 | [29.9](../design/work/29.9-the-documents-say-a-leaf-may-be-a-request.md) | The glossary, `design/hosts.md`, the README and the guides say a leaf may be a request, and what a deploy checks | XS | — | 29.1 to 29.8 | — |
 
 **Parallel.** Two lanes that share no file: 29.1 to 29.4, and 29.5 to
@@ -1086,14 +1090,14 @@ one after the other.
 
 **Not in this repository.** The design loop weave is the first thing
 watched, and gets its `after-deploy` records: its own brief 42, in
-`hopecurrent/design-loop`. Deploying the health sto to a Worker is the
+`hopecurrent/design-loop`. Deploying the health stoe to a Worker is the
 owner's, as every deploy is.
 
-## 30. Stoe's ClickHouse adapter (two items)
+## 30. stoe's ClickHouse adapter (two items)
 
 Decision 0037. The owner, 2026-12-11: "so that's making the statement,
 stoe speaks to clickhouse. fine by me. clickhouse-loom too, sure." Then:
-follow common practice as far as it can. What Stoe needs of a ClickHouse
+follow common practice as far as it can. What stoe needs of a ClickHouse
 is written once, here; `hopecurrent/infra` keeps ClickHouse Cloud's API,
 Fly.io and Cloudflare, and calls it.
 
@@ -1190,7 +1194,7 @@ while the owner decides; 22.28 shares no file with the others.
 
 Multi-tenancy, metrics, tracing, retry backoff, a database adapter, a plugin
 ABI. (Checking who sent a record was here; it is 18.2 now, because a deployed
-sto needs it.) Each is real; none is on the path from "gates nothing" to "gates
+stoe needs it.) Each is real; none is on the path from "gates nothing" to "gates
 what it is given, and remembers, and a commit cannot land untested". Adding one
 means a line here saying which box it unblocks.
 

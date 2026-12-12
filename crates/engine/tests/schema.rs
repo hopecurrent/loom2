@@ -6,7 +6,7 @@
 //! weave, and `cue def --out jsonschema` cannot say every shape CUE says:
 //! the bad fixtures it lets through are listed in [`NOT_REFUSED`], each with
 //! why, and the test fails if one of them starts to be refused or another
-//! starts to pass. `cue/check` and `sto check` are the whole check.
+//! starts to pass. `cue/check` and `stoe check` are the whole check.
 
 use std::error::Error;
 use std::fs;
@@ -45,7 +45,7 @@ const NOT_REFUSED: &[(&str, &str)] = &[
     ),
     (
         "weave/bad/unknown-start.json",
-        "a start that is no state of the sto",
+        "a start that is no state of the stoe",
     ),
     // `error()` beside two optional keys, which the generator leaves out.
     (

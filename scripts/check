@@ -1,10 +1,10 @@
 #!/bin/sh
 # scripts/check — check one piece of work that scripts/work did.
 #
-# The dev sto's host runs this as the `run` of `checking`
+# The dev stoe's host runs this as the `run` of `checking`
 # (examples/dev.json binds `check` to it):
 #
-#     sto --host examples/dev.json
+#     stoe --host examples/dev.json
 #
 # It changes nothing: it pushes nothing, and with `run` the record stays as
 # it was. It only says whether the work holds.

@@ -33,7 +33,7 @@
 #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID  what wrangler uses
 #   STOE_ENDPOINT  the address the Worker is reached at, handed to it as
 #                  ENDPOINT; its /health is asked
-#   STOE_TOKEN must be a secret of the Worker, or the sto is open to
+#   STOE_TOKEN must be a secret of the Worker, or the stoe is open to
 #   anyone: `wrangler secret list` is asked for its name.
 #   Wrangler builds a Worker's container images for linux/amd64, so with
 #   containers it runs only where amd64 is native (finding 111): on
@@ -270,7 +270,7 @@ deploy_cloudflare() {
         held=$(wrangler secret list --config "$config" --format json) ||
             stop "wrangler secret list failed: put STOE_TOKEN first (wrangler secret put STOE_TOKEN --config $config)"
         printf '%s' "$held" | jq -r '.[] | .name | strings' | grep -qx STOE_TOKEN ||
-            stop "STOE_TOKEN is not a secret of the Worker, so its sto would be open to anyone: wrangler secret put STOE_TOKEN --config $config. Nothing was deployed"
+            stop "STOE_TOKEN is not a secret of the Worker, so its stoe would be open to anyone: wrangler secret put STOE_TOKEN --config $config. Nothing was deployed"
     fi
 
     run wrangler deploy --config "$config" --var "WEAVE:$text" --var "ENDPOINT:$endpoint"

@@ -1,9 +1,9 @@
 //! The host serves any weave (decision 0003).
 //!
-//! **`STOE-host`** / **`STOE-construct`.** The sto here is none of the
+//! **`STOE-host`** / **`STOE-construct`.** The stoe here is none of the
 //! examples: its record type and its weave are written in this
 //! file, and nothing outside this file knows them. It is started by the same
-//! `sto::start_at` every sto is started by, with a store and no upstream,
+//! `stoe::start_at` every stoe is started by, with a store and no upstream,
 //! and it is posted to and read over real HTTP. No engine file and no host
 //! file was changed to serve it.
 
@@ -15,14 +15,14 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use stoe_core::StoManifest;
-use stoe_engine::construct::StoParts;
+use stoe_core::StoeManifest;
+use stoe_engine::construct::StoeParts;
 use stoe_engine::define::Weave;
 use stoe_engine::{Engine, Held, MemoryStore, Stepped, Store};
 use stoe_host::AsItStands;
 use stoe_host::keep::{self, Keep, Work};
 use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use stoe_server::sto::{self, HostConfig, RunningSto, Served};
+use stoe_server::stoe::{self, HostConfig, RunningStoe, Served};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -56,19 +56,19 @@ fn post() -> Weave {
 }
 
 /// The parts of [`post`].
-fn post_parts() -> Result<StoParts<Parcel>, Failure> {
+fn post_parts() -> Result<StoeParts<Parcel>, Failure> {
     Ok(post()
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?)
 }
 
-/// The post sto, served on a random localhost port over `store`.
-async fn serve<S>(store: S) -> Result<RunningSto, Failure>
+/// The post stoe, served on a random localhost port over `store`.
+async fn serve<S>(store: S) -> Result<RunningStoe, Failure>
 where
     S: Keep<Parcel> + Send + 'static,
 {
     let config = HostConfig::default();
-    Ok(sto::start_at(("127.0.0.1", 0), post_parts()?, store, config).await?)
+    Ok(stoe::start_at(("127.0.0.1", 0), post_parts()?, store, config).await?)
 }
 
 /// A parcel of `grams`, posted with the `Idempotency-Key` `id`.
@@ -93,7 +93,7 @@ async fn post_to(
         .await
 }
 
-/// The records the sto at the address holds, as they stand: what
+/// The records the stoe at the address holds, as they stand: what
 /// `GET /held` serves.
 async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, reqwest::Error> {
     let held: Vec<AsItStands> = client
@@ -109,28 +109,28 @@ fn state_of(one: &AsItStands) -> Option<&str> {
     Some(one.state.as_str())
 }
 
-/// **`STOE-host`.** A third sto, defined in this file, is served by the
+/// **`STOE-host`.** A third stoe, defined in this file, is served by the
 /// generic start: its manifest is its weave's, a posted parcel is
 /// placed in the weave's entry state and moved by its first way out
 /// before the post is replied to.
 /// The host then sleeps until the shelf's timeout and steps the parcel to
 /// `held` on its own: no interval, and no upstream, brought that step.
 #[tokio::test]
-async fn stoe_host_serves_a_sto_defined_in_the_test() -> TestResult {
-    let sto = serve(MemoryStore::new()).await?;
+async fn stoe_host_serves_a_stoe_defined_in_the_test() -> TestResult {
+    let stoe = serve(MemoryStore::new()).await?;
     let client = reqwest::Client::new();
 
-    let manifest: StoManifest = client
-        .get(format!("{}{MANIFEST_PATH}", sto.base_url()))
+    let manifest: StoeManifest = client
+        .get(format!("{}{MANIFEST_PATH}", stoe.base_url()))
         .send()
         .await?
         .json()
         .await?;
     assert_eq!(manifest.name, "post");
-    assert_eq!(manifest.id, format!("post::{}", sto.base_url()));
-    assert_eq!(manifest.endpoint, sto.base_url());
+    assert_eq!(manifest.id, format!("post::{}", stoe.base_url()));
+    assert_eq!(manifest.endpoint, stoe.base_url());
 
-    let result = post_to(&client, sto.base_url(), &parcel("p-1", 250)).await?;
+    let result = post_to(&client, stoe.base_url(), &parcel("p-1", 250)).await?;
     assert_eq!(result.status().as_u16(), 201);
     // The reply is the ID the store handed out, not the post's key.
     let reply: Value = result.json().await?;
@@ -138,7 +138,7 @@ async fn stoe_host_serves_a_sto_defined_in_the_test() -> TestResult {
 
     // Placed in `sorting`, whatever the sender wrote, and shelved by the
     // step the post was.
-    let held = holds(&client, sto.base_url()).await?;
+    let held = holds(&client, stoe.base_url()).await?;
     assert_eq!(held.len(), 1, "{held:?}");
     assert_eq!(held[0].id, "1");
     assert_eq!(held[0].record.get("grams"), Some(&json!(250)));
@@ -148,7 +148,7 @@ async fn stoe_host_serves_a_sto_defined_in_the_test() -> TestResult {
     // The shelf's timeout is a way out: the host wakes for it.
     let mut held = Vec::new();
     for _ in 0..TRIES {
-        held = holds(&client, sto.base_url()).await?;
+        held = holds(&client, stoe.base_url()).await?;
         if held.first().and_then(state_of) == Some("held") {
             break;
         }
@@ -166,15 +166,15 @@ async fn stoe_host_serves_a_sto_defined_in_the_test() -> TestResult {
     // The post, and the wake at the timeout: the host called `step` twice
     // or, when its sleep ended a moment early, three times. Then nothing is
     // due, and it calls no more.
-    let steps = sto.steps();
+    let steps = stoe.steps();
     assert!((2..=3).contains(&steps), "{steps} steps");
     tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(sto.steps(), steps);
+    assert_eq!(stoe.steps(), steps);
 
     // A record's type is not read: a letter is taken as a parcel is.
     let mut letter = parcel("l-1", 20);
     letter.1["type"] = json!("letter");
-    let result = post_to(&client, sto.base_url(), &letter).await?;
+    let result = post_to(&client, stoe.base_url(), &letter).await?;
     assert_eq!(result.status().as_u16(), 201);
     let reply: Value = result.json().await?;
     assert_eq!(reply, json!({ "id": "2" }));
@@ -274,17 +274,17 @@ impl Served<Parcel> for NoRoom {
 }
 
 /// **`STOE-host`** / **`STOE-http-submit`.** The store is the host's, and
-/// any store will do. A post the store could not keep is a 500, the sto's own
+/// any store will do. A post the store could not keep is a 500, the stoe's own
 /// failure, so a sender is never told a record is held when it is not: the
-/// result carries the store's own words, and the sto holds no parcel. A
+/// result carries the store's own words, and the stoe holds no parcel. A
 /// store that held the parcel and could not keep that its post's key was
 /// sent (`STOE-arrival`) is a 500 too.
 #[tokio::test]
 async fn stoe_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResult {
-    let sto = serve(NoRoom::default()).await?;
+    let stoe = serve(NoRoom::default()).await?;
     let client = reqwest::Client::new();
 
-    let result = post_to(&client, sto.base_url(), &parcel("p-1", 250)).await?;
+    let result = post_to(&client, stoe.base_url(), &parcel("p-1", 250)).await?;
 
     assert_eq!(result.status().as_u16(), 500);
     let body: Value = result.json().await?;
@@ -292,8 +292,8 @@ async fn stoe_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResult
         body.get("error").and_then(Value::as_str),
         Some("record store: the shelf is full")
     );
-    assert!(holds(&client, sto.base_url()).await?.is_empty());
-    assert_eq!(sto.steps(), 1);
+    assert!(holds(&client, stoe.base_url()).await?.is_empty());
+    assert_eq!(stoe.steps(), 1);
 
     let unnoted = serve(NoRoom(MemoryStore::new(), true)).await?;
     let result = post_to(&client, unnoted.base_url(), &parcel("p-1", 250)).await?;
@@ -303,14 +303,14 @@ async fn stoe_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResult
     Ok(())
 }
 
-/// **`STOE-construct`.** Parts that do not make a sto do not start one: the
+/// **`STOE-construct`.** Parts that do not make a stoe do not start one: the
 /// start replies with each reason, and nothing is served. A name that is
 /// not one is a reason.
 #[tokio::test]
-async fn stoe_host_does_not_start_what_is_not_a_sto() -> TestResult {
+async fn stoe_host_does_not_start_what_is_not_a_stoe() -> TestResult {
     let mut parts = post_parts()?;
     parts.manifest.name = "Not A Name".to_string();
-    let started = sto::start_at(
+    let started = stoe::start_at(
         ("127.0.0.1", 0),
         parts,
         MemoryStore::new(),
@@ -319,7 +319,7 @@ async fn stoe_host_does_not_start_what_is_not_a_sto() -> TestResult {
     .await;
 
     let Err(error) = started else {
-        return Err("a sto with a name that is not one was started".into());
+        return Err("a stoe with a name that is not one was started".into());
     };
     assert!(error.to_string().contains("Not A Name"), "{error}");
     Ok(())

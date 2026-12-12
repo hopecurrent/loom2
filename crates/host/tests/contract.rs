@@ -54,7 +54,7 @@ impl Alone {
         let parts = Weave::from_json(contract::WEAVE)?
             .parts::<Value, ()>(contract::NAME)
             .map_err(reasons)?;
-        let sto = placed(parts, contract::ENDPOINT)?;
+        let stoe = placed(parts, contract::ENDPOINT)?;
         let adapter: Adapter = serde_json::from_value(json!({
             "url": format!("{}/events", contract::ENDPOINT)
         }))?;
@@ -66,7 +66,7 @@ impl Alone {
         };
         let breaker = Breaker::default();
         Ok(Self {
-            host: Host::new(sto, Flaky::new(breaker.clone()), told),
+            host: Host::new(stoe, Flaky::new(breaker.clone()), told),
             breaker,
             clock: Clock::default(),
             running: Vec::new(),

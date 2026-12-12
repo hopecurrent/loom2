@@ -1,24 +1,24 @@
-//! stoe-engine — a sto as one call, `step`, with no input or output inside.
+//! stoe-engine — a stoe as one call, `step`, with no input or output inside.
 //!
 //! Depends on `stoe-core`, serde, serde_json and nothing else, so it builds for
 //! WebAssembly and runs unchanged in a process, in a Durable Object or in a
 //! test. A host keeps the store, has the clock and the network, and calls
 //! [`Engine::step`] (decisions 0012 and 0013).
 //!
-//! The engine is the sto and nothing else (decision 0034, point 1): what a
+//! The engine is the stoe and nothing else (decision 0034, point 1): what a
 //! host is told, replies and says is `stoe-host`'s, and the tools over a
 //! weave, `check` and `graph`, are `stoe-tools`'. What `step` itself
 //! reads of it, the end of a stderr that is kept ([`step::kept_end`]), is
 //! here.
 //!
-//! - [`define`] and [`construct`]: a sto's weave, and the checks that
-//!   make it a [`Sto`](construct::Sto).
+//! - [`define`] and [`construct`]: a stoe's weave, and the checks that
+//!   make it a [`Stoe`](construct::Stoe).
 //! - [`carry`]: what a weave says its events carry of a record.
 //! - [`record`]: the strictly pure function that steps one record.
 //! - [`store`]: what the engine asks of the place records are kept, and the
 //!   store kept in memory.
 //! - [`step`]: the engine, a validated weave and a store.
-//! - [`failure`]: the kinds of failure a sto can meet.
+//! - [`failure`]: the kinds of failure a stoe can meet.
 
 pub mod carry;
 pub mod construct;

@@ -275,7 +275,7 @@
         },
         "Name": {
             "type": "string",
-            "description": "#Name is a state's name: any string but the empty one, which the sto\nrefuses as an empty `from` or `to`.",
+            "description": "#Name is a state's name: any string but the empty one, which the stoe\nrefuses as an empty `from` or `to`.",
             "not": {
                 "const": ""
             }
@@ -447,7 +447,7 @@
         }
     },
     "type": "object",
-    "description": "#Weave is a weave as the sto reads it.",
+    "description": "#Weave is a weave as the stoe reads it.",
     "additionalProperties": false,
     "properties": {
         "$schema": {
@@ -464,7 +464,7 @@
         },
         "state": {
             "type": "object",
-            "description": "Each state, its command and its ways out. A state that a way out\ngoes to is a state of the sto even when it is not written here.\nA state's name is any string but the empty one, held here by a\nregular expression and not by #Name, so that the JSON Schema made\nfrom this file (schema/make) keeps each state's shape: `cue def --out\njsonschema` drops a pattern that is a definition.",
+            "description": "Each state, its command and its ways out. A state that a way out\ngoes to is a state of the stoe even when it is not written here.\nA state's name is any string but the empty one, held here by a\nregular expression and not by #Name, so that the JSON Schema made\nfrom this file (schema/make) keeps each state's shape: `cue def --out\njsonschema` drops a pattern that is a definition.",
             "additionalProperties": false,
             "patternProperties": {
                 "[\\s\\S]": {

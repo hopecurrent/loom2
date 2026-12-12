@@ -26,5 +26,5 @@ lsp-server = { workspace = true }
 lsp-types = { workspace = true }
 
 [[bin]]
-name = "sto"
+name = "stoe"
 path = "src/main.rs"

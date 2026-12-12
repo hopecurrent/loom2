@@ -2,7 +2,7 @@
 //! Fly.io or to a Cloudflare Worker and asks its `GET /health`.
 //!
 //! The spec has no requirement id for it: these tests cite plan item 23.18
-//! and decisions 0029 (point 3: Stoe runs on Cloudflare and on Fly.io, and
+//! and decisions 0029 (point 3: stoe runs on Cloudflare and on Fly.io, and
 //! `scripts/deploy <directory>` is the one way in) and 0031 (no address in
 //! the source; a Fly.io app's name is read from `FLY_APP`).
 //!
@@ -225,7 +225,7 @@ fn cloudflare_env(health: &str) -> Vec<(&str, &str)> {
 #[test]
 fn deploy_fly_deploys_the_app_fly_app_names_and_asks_its_health() -> TestResult {
     let place = Place::new("deploy-fly")?;
-    let want = sha256_of(&repo().join(ISSUES).join("issues.sto.json"))?;
+    let want = sha256_of(&repo().join(ISSUES).join("issues.stoe.json"))?;
     let served = health(&want);
     let ran = place.deploy(&[ISSUES, "fly"], &fly_env(&served))?;
     assert_eq!(ran.code(), Some(0), "{}", ran.stderr());
@@ -263,7 +263,7 @@ fn deploy_fly_deploys_the_app_fly_app_names_and_asks_its_health() -> TestResult 
 #[test]
 fn deploy_fails_when_health_serves_another_weave() -> TestResult {
     let place = Place::new("deploy-other-weave")?;
-    let want = sha256_of(&repo().join(ISSUES).join("issues.sto.json"))?;
+    let want = sha256_of(&repo().join(ISSUES).join("issues.stoe.json"))?;
     let other = "0".repeat(64);
     let served = health(&other);
     let ran = place.deploy(&[ISSUES, "fly"], &fly_env(&served))?;
@@ -421,7 +421,7 @@ fn deploy_fly_without_fly_says_scripts_setup_installs_it() -> TestResult {
 #[test]
 fn deploy_dry_run_prints_what_it_would_run_and_runs_nothing() -> TestResult {
     let place = Place::new("deploy-dry")?;
-    let want = sha256_of(&repo().join(ISSUES).join("issues.sto.json"))?;
+    let want = sha256_of(&repo().join(ISSUES).join("issues.stoe.json"))?;
     let ran = place.deploy(&["--dry-run", ISSUES, "fly"], &fly_env(""))?;
     assert_eq!(ran.code(), Some(0), "{}", ran.stderr());
     assert_eq!(
@@ -477,7 +477,7 @@ fn deploy_is_told_the_place_by_the_directory_or_refuses_to_guess() -> TestResult
 #[test]
 fn deploy_cloudflare_hands_the_weave_and_endpoint_and_asks_health() -> TestResult {
     let place = Place::new("deploy-cloudflare")?;
-    let weave = repo().join(ISSUES).join("issues.sto.json");
+    let weave = repo().join(ISSUES).join("issues.stoe.json");
     let want = sha256_of(&weave)?;
     let served = health(&want);
     let ran = place.deploy(&[ISSUES, "cloudflare"], &cloudflare_env(&served))?;

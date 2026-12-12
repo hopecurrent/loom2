@@ -3,7 +3,7 @@
 # made with, in GitHub's issue form syntax:
 # https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms
 #
-# Brief 17b copies it, as it is, to Stoe's
+# Brief 17b copies it, as it is, to stoe's
 # .github/ISSUE_TEMPLATE/design-loop.yml. GitHub writes each answer into
 # the issue's body under a `### <label>` heading, and github/issue-record
 # reads "Size" and "Touches" from there: a label changed here must be

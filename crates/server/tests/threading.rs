@@ -20,7 +20,7 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// A document that says everything a document can.
 const WHOLE: &str = r#"{
-  "weave": "../../examples/weaves/dev.sto.json",
+  "weave": "../../examples/weaves/dev.stoe.json",
   "port": 3002,
   "listen": "127.0.0.1",
   "data": "runner.journal",
@@ -39,7 +39,7 @@ const WHOLE: &str = r#"{
 fn stoe_threading_says_everything_a_host_is_told() -> TestResult {
     let host = threading::settle(Threading::from_json(WHOLE)?)?;
 
-    assert_eq!(host.weave, "../../examples/weaves/dev.sto.json");
+    assert_eq!(host.weave, "../../examples/weaves/dev.stoe.json");
     assert_eq!(host.port, 3002);
     assert_eq!(host.listen, "127.0.0.1");
     assert_eq!(host.data, Some(PathBuf::from("runner.journal")));
@@ -62,13 +62,13 @@ fn stoe_threading_says_everything_a_host_is_told() -> TestResult {
 #[test]
 fn stoe_threading_fills_in_what_is_left_out() -> TestResult {
     let host = threading::settle(Threading::from_json(
-        r#"{ "weave": "../../examples/weaves/dev.sto.json" }"#,
+        r#"{ "weave": "../../examples/weaves/dev.stoe.json" }"#,
     )?)?;
 
     assert_eq!(
         host,
         Host {
-            weave: "../../examples/weaves/dev.sto.json".to_string(),
+            weave: "../../examples/weaves/dev.stoe.json".to_string(),
             name: None,
             port: DEFAULT_PORT,
             listen: DEFAULT_LISTEN.to_string(),
@@ -109,7 +109,7 @@ fn stoe_threading_laid_over_another_stands_where_it_speaks() -> TestResult {
     assert_eq!(file.clone().over(Threading::default()), file);
 
     let flags = Threading {
-        weave: Some("../../examples/weaves/dev.sto.json".to_string()),
+        weave: Some("../../examples/weaves/dev.stoe.json".to_string()),
         port: Some(0),
         listen: Some("0.0.0.0".to_string()),
         data: Some(PathBuf::from("other.journal")),
@@ -135,7 +135,7 @@ fn stoe_threading_laid_over_another_stands_where_it_speaks() -> TestResult {
 
     assert_eq!(
         both.weave.as_deref(),
-        Some("../../examples/weaves/dev.sto.json")
+        Some("../../examples/weaves/dev.stoe.json")
     );
     assert_eq!(both.port, Some(0));
     assert_eq!(both.listen.as_deref(), Some("0.0.0.0"));
@@ -165,7 +165,7 @@ fn stoe_threading_laid_over_another_stands_where_it_speaks() -> TestResult {
     let host = threading::settle(port_only.over(file.clone()))?;
     assert_eq!(host.port, 4002);
     assert_eq!(host.image.as_deref(), Some("stoe-dev:local"));
-    assert_eq!(host.weave, "../../examples/weaves/dev.sto.json");
+    assert_eq!(host.weave, "../../examples/weaves/dev.stoe.json");
     Ok(())
 }
 
@@ -192,7 +192,7 @@ fn stoe_threading_is_read_from_a_file() -> TestResult {
     // The relative `weave` is found beside the file (`STOE-host`).
     written.weave = Some(
         std::env::temp_dir()
-            .join("../../examples/weaves/dev.sto.json")
+            .join("../../examples/weaves/dev.stoe.json")
             .display()
             .to_string(),
     );
@@ -224,23 +224,23 @@ fn example(name: &str) -> std::io::Result<Threading> {
 }
 
 /// **`STOE-host`.** The threading checked in under `examples/` is the
-/// one sto the README runs, `dev`, on port 3000, with its records kept in
+/// one stoe the README runs, `dev`, on port 3000, with its records kept in
 /// `dev.journal`. It binds the two commands its weave names to the
 /// scripts that do them, the work for ten minutes at most.
 ///
 /// **`STOE-entry`.** A posted `work-item` is placed at the start. It names
 /// its weave by the path of its file from its own folder, and the
-/// weave is found there wherever the host starts. It starts its sto;
+/// weave is found there wherever the host starts. It starts its stoe;
 /// here from this crate's directory, on a port the system picks, with its
 /// records kept in memory.
 #[tokio::test]
-async fn stoe_host_checked_in_document_starts_the_dev_sto() -> TestResult {
+async fn stoe_host_checked_in_document_starts_the_dev_stoe() -> TestResult {
     let ten_minutes = Duration::from_secs(600);
     let host = threading::settle(example("dev")?)?;
     let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     assert_eq!(
         host.weave,
-        examples.join("weaves/dev.sto.json").display().to_string()
+        examples.join("weaves/dev.stoe.json").display().to_string()
     );
     assert_eq!(host.port, 3000);
     assert_eq!(host.data, Some(PathBuf::from("dev.journal")));
@@ -258,46 +258,46 @@ async fn stoe_host_checked_in_document_starts_the_dev_sto() -> TestResult {
         data: None,
         ..host
     };
-    let sto = here.start().await?;
-    assert_eq!(sto.manifest().name, "dev");
-    sto.shutdown().await;
+    let stoe = here.start().await?;
+    assert_eq!(stoe.manifest().name, "dev");
+    stoe.shutdown().await;
     Ok(())
 }
 
-/// **`STOE-host`.** A running sto says the address its listener is bound
+/// **`STOE-host`.** A running stoe says the address its listener is bound
 /// to: a host started on `127.0.0.1` is bound to loopback.
 #[tokio::test]
 async fn stoe_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
     let host = threading::settle(Threading::from_json(
-        r#"{ "weave": "../../examples/weaves/dev.sto.json", "port": 0,
+        r#"{ "weave": "../../examples/weaves/dev.stoe.json", "port": 0,
              "leaves": { "work": { "command": "cat" }, "check": { "command": "cat" } } }"#,
     )?)?;
-    let sto = host.start().await?;
-    assert!(sto.bound().ip().is_loopback(), "{}", sto.bound());
-    assert_ne!(sto.bound().port(), 0);
-    sto.shutdown().await;
+    let stoe = host.start().await?;
+    assert!(stoe.bound().ip().is_loopback(), "{}", stoe.bound());
+    assert_ne!(stoe.bound().port(), 0);
+    stoe.shutdown().await;
     Ok(())
 }
 
 /// **`STOE-host`.** A host listens on loopback unless it is told: a
 /// document with no `listen` settles to `127.0.0.1`, and one that says
-/// `"listen": "0.0.0.0"` starts a sto bound to every interface.
+/// `"listen": "0.0.0.0"` starts a stoe bound to every interface.
 #[tokio::test]
 async fn stoe_host_listens_on_loopback_unless_told() -> TestResult {
     let untold = threading::settle(Threading::from_json(
-        r#"{ "weave": "../../examples/weaves/dev.sto.json" }"#,
+        r#"{ "weave": "../../examples/weaves/dev.stoe.json" }"#,
     )?)?;
     assert_eq!(untold.listen, "127.0.0.1");
     assert_eq!(DEFAULT_LISTEN, "127.0.0.1");
 
     let told = threading::settle(Threading::from_json(
-        r#"{ "weave": "../../examples/weaves/dev.sto.json", "port": 0, "listen": "0.0.0.0",
+        r#"{ "weave": "../../examples/weaves/dev.stoe.json", "port": 0, "listen": "0.0.0.0",
              "leaves": { "work": { "command": "cat" }, "check": { "command": "cat" } } }"#,
     )?)?;
     assert_eq!(told.listen, "0.0.0.0");
-    let sto = told.start().await?;
-    assert!(sto.bound().ip().is_unspecified(), "{}", sto.bound());
-    sto.shutdown().await;
+    let stoe = told.start().await?;
+    assert!(stoe.bound().ip().is_unspecified(), "{}", stoe.bound());
+    stoe.shutdown().await;
     Ok(())
 }
 
@@ -328,7 +328,7 @@ const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapt
 #[test]
 fn stoe_host_threading_with_an_unknown_word_is_refused() -> TestResult {
     let path = std::env::temp_dir().join(format!("stoe-threading-{}.json", std::process::id()));
-    let threading = r#"{ "weave": "../../examples/weaves/dev.sto.json", "log_kept": "8kb" }"#;
+    let threading = r#"{ "weave": "../../examples/weaves/dev.stoe.json", "log_kept": "8kb" }"#;
     std::fs::write(&path, threading)?;
     let read = threading::read(&path);
     std::fs::remove_file(&path)?;
@@ -446,9 +446,9 @@ async fn stoe_host_threading_finds_its_weave_beside_it_from_another_folder() -> 
 
     let host = threading::settle(threading::read(&threading)?)?;
     assert_eq!(host.weave, weave.display().to_string());
-    let sto = host.start().await?;
-    assert_eq!(sto.manifest().name, "beside");
-    sto.shutdown().await;
+    let stoe = host.start().await?;
+    assert_eq!(stoe.manifest().name, "beside");
+    stoe.shutdown().await;
 
     // A threading not read from a file keeps its `weave` as written.
     let written = Threading::from_json(r#"{ "weave": "beside.json" }"#)?;
@@ -470,9 +470,9 @@ async fn stoe_host_threading_with_an_absolute_weave_reads_it_as_written() -> Tes
 
     let host = threading::settle(threading::read(&threading)?)?;
     assert_eq!(host.weave, weave.display().to_string());
-    let sto = host.start().await?;
-    assert_eq!(sto.manifest().name, "elsewhere");
-    sto.shutdown().await;
+    let stoe = host.start().await?;
+    assert_eq!(stoe.manifest().name, "elsewhere");
+    stoe.shutdown().await;
     Ok(())
 }
 
@@ -482,7 +482,7 @@ async fn said_before_listening(
     folder: &Path,
     args: &[&OsStr],
 ) -> Result<Vec<String>, Box<dyn Error + Send + Sync>> {
-    let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_stoe"))
         .current_dir(folder)
         .args(args)
         .stdout(Stdio::piped())
@@ -506,7 +506,7 @@ async fn said_before_listening(
     if listening {
         Ok(said)
     } else {
-        Err(format!("the sto never listened: {said:?}").into())
+        Err(format!("the stoe never listened: {said:?}").into())
     }
 }
 
@@ -525,7 +525,7 @@ async fn stoe_host_weave_flag_is_read_from_where_the_host_starts() -> TestResult
 
     let found = said_before_listening(&here.0, &["--host".as_ref(), threading.as_os_str()]).await?;
     assert!(
-        found.contains(&format!("sto: {}", beside.display())),
+        found.contains(&format!("stoe: {}", beside.display())),
         "{found:?}"
     );
 
@@ -539,6 +539,6 @@ async fn stoe_host_weave_flag_is_read_from_where_the_host_starts() -> TestResult
         ],
     )
     .await?;
-    assert!(typed.contains(&"sto: typed.json".to_string()), "{typed:?}");
+    assert!(typed.contains(&"stoe: typed.json".to_string()), "{typed:?}");
     Ok(())
 }

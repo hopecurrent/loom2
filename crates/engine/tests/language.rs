@@ -16,7 +16,7 @@ use std::error::Error;
 
 use serde_json::Value;
 use stoe_core::{Expr, Op};
-use stoe_engine::construct::{Sto, StoParts};
+use stoe_engine::construct::{Stoe, StoeParts};
 use stoe_engine::define::{Weave, minutes};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -253,12 +253,12 @@ fn stoe_words_every_word_written_in_rust_is_the_json_form() -> TestResult {
     );
     assert_eq!(Weave::from_json(&built.to_json())?, built);
 
-    let mut parts: StoParts<Value> = built
+    let mut parts: StoeParts<Value> = built
         .parts("language")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://language.test".to_string();
-    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    assert_eq!(sto.start(), "received");
+    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    assert_eq!(stoe.start(), "received");
     Ok(())
 }
 

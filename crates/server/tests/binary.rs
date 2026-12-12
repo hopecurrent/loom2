@@ -1,9 +1,9 @@
-//! The `sto` binary, run as a process: `sto --host <file>`, and
-//! `sto <weave.json>`.
+//! The `stoe` binary, run as a process: `stoe --host <file>`, and
+//! `stoe <weave.json>`.
 //!
 //! **`STOE-host`.** One threading tells the binary everything. The
 //! process here is the real one, started with that flag and nothing else,
-//! serving a sto that exists only as a weave file; it is talked to
+//! serving a stoe that exists only as a weave file; it is talked to
 //! over HTTP and stopped as a process is stopped, by a request to terminate.
 
 use std::error::Error;
@@ -50,8 +50,8 @@ fn alive(id: i32) -> bool {
     kill(Pid::from_raw(id), None).is_ok()
 }
 
-/// **`STOE-host`.** `sto --host <file>` runs what the document says: it
-/// serves the sto the document's weave file defines, on the port the
+/// **`STOE-host`.** `stoe --host <file>` runs what the document says: it
+/// serves the stoe the document's weave file defines, on the port the
 /// system picked, and runs the command of the state a record enters with
 /// the document's leaf. Told to terminate, it stops, exits with success,
 /// and kills the command it was running: nothing the host started outlives
@@ -79,7 +79,7 @@ async fn stoe_host_binary_runs_a_threading_and_stops_when_told() -> TestResult {
     });
     let document = Scratch::holding("host.json", &document.to_string())?;
 
-    let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_stoe"))
         .arg("--host")
         .arg(&document.0)
         .stdout(Stdio::piped())
@@ -89,13 +89,13 @@ async fn stoe_host_binary_runs_a_threading_and_stops_when_told() -> TestResult {
     let mut lines = BufReader::new(stdout).lines();
     let mut said = Vec::new();
     let base = loop {
-        let line = lines.next_line().await?.ok_or("the sto never listened")?;
+        let line = lines.next_line().await?.ok_or("the stoe never listened")?;
         if let Some((_, url)) = line.split_once(" listening on ") {
             break url.to_string();
         }
         said.push(line);
     };
-    assert!(said.contains(&format!("sto: {}", weave.0.display())));
+    assert!(said.contains(&format!("stoe: {}", weave.0.display())));
     assert!(
         said.iter()
             .any(|line| line.starts_with("leaf ask runs, for 5m at most: sleep 60")),
@@ -162,7 +162,7 @@ async fn stoe_host_binary_runs_a_threading_and_stops_when_told() -> TestResult {
 async fn stoe_host_binary_refuses_a_document_with_an_unknown_key() -> TestResult {
     let document = Scratch::holding("wrong.json", r#"{ "weave": "dev", "leafs": {} }"#)?;
 
-    let output = Command::new(env!("CARGO_BIN_EXE_sto"))
+    let output = Command::new(env!("CARGO_BIN_EXE_stoe"))
         .arg("--host")
         .arg(&document.0)
         .output()
@@ -170,14 +170,14 @@ async fn stoe_host_binary_refuses_a_document_with_an_unknown_key() -> TestResult
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("sto: threading"), "{stderr}");
+    assert!(stderr.contains("stoe: threading"), "{stderr}");
     assert!(stderr.contains("wrong.json"), "{stderr}");
     assert!(stderr.contains("unknown field `leafs`"), "{stderr}");
     Ok(())
 }
 
-/// **`STOE-host`** / **`STOE-command`.** `sto <weave.json>` runs a
-/// sto that is a weave and a folder of commands, and nothing else:
+/// **`STOE-host`** / **`STOE-command`.** `stoe <weave.json>` runs a
+/// stoe that is a weave and a folder of commands, and nothing else:
 /// no threading. What is posted is placed at the start. The command
 /// for `check` is `leaves/check` beside the weave: it passed, and the
 /// change is `green`, or failed, and it is `red`. Run as a user would run
@@ -209,7 +209,7 @@ async fn stoe_host_binary_runs_a_weave_and_its_leaves_folder() -> TestResult {
     std::fs::write(&check, "#!/bin/sh\ngrep -q '\"ok\":true'\n")?;
     std::fs::set_permissions(&check, std::fs::Permissions::from_mode(0o755))?;
 
-    let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_stoe"))
         .arg(&weave)
         .args(["--port", "0"])
         .stdout(Stdio::piped())
@@ -218,7 +218,7 @@ async fn stoe_host_binary_runs_a_weave_and_its_leaves_folder() -> TestResult {
     let stdout = process.stdout.take().ok_or("the process has no stdout")?;
     let mut lines = BufReader::new(stdout).lines();
     let base = loop {
-        let line = lines.next_line().await?.ok_or("the sto never listened")?;
+        let line = lines.next_line().await?.ok_or("the stoe never listened")?;
         if let Some((_, url)) = line.split_once(" listening on ") {
             break url.to_string();
         }

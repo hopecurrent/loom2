@@ -1,4 +1,4 @@
-//! Decision 0026, items 24.5, 24.17 and 24.18: `sto graph --format dot`
+//! Decision 0026, items 24.5, 24.17 and 24.18: `stoe graph --format dot`
 //! prints the weave as Graphviz DOT and `--format svg` as SVG, each drawing
 //! what Mermaid draws (decision 0028: each state's command under its name,
 //! no colours; item 24.17: short labels, top to bottom; item 24.18: every
@@ -17,7 +17,7 @@ use std::process::{Command, Output, Stdio};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, from the crate's folder.
-const DEV: &str = "../../examples/weaves/dev.sto.json";
+const DEV: &str = "../../examples/weaves/dev.stoe.json";
 
 /// What every DOT drawing starts with: how a state, the start and the end
 /// are drawn.
@@ -98,13 +98,13 @@ impl Drop for Scratch {
     }
 }
 
-/// `sto graph <args>`, its stdin `input`, with the environment emptied
+/// `stoe graph <args>`, its stdin `input`, with the environment emptied
 /// when `alone`, so no program outside the binary can be found. Only
 /// `LLVM_PROFILE_FILE` is kept, when set: the coverage runtime reads it, not
-/// `sto`, and without it an instrumented binary writes its profile into the
+/// `stoe`, and without it an instrumented binary writes its profile into the
 /// crate's folder instead of under `target/` (finding 89).
 fn graph(args: &[&str], input: &str, alone: bool) -> std::io::Result<Output> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_sto"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_stoe"));
     command.arg("graph").args(args);
     if alone {
         command.env_clear();
@@ -123,7 +123,7 @@ fn graph(args: &[&str], input: &str, alone: bool) -> std::io::Result<Output> {
     process.wait_with_output()
 }
 
-/// What `sto graph <args>` prints, when it exits 0 with nothing on
+/// What `stoe graph <args>` prints, when it exits 0 with nothing on
 /// stderr.
 fn drawn(args: &[&str], input: &str) -> Result<String, Box<dyn Error>> {
     let output = graph(args, input, false)?;
@@ -318,7 +318,7 @@ fn graph_0026_24_5_makes_svg_with_no_program_outside_it() -> TestResult {
 
 /// Decision 0026, items 24.5 and 25.4: a weave with faults is drawn in no
 /// format: each fault is printed on stderr at its line and column, as
-/// `sto check` prints it, and it exits 1, as for Mermaid.
+/// `stoe check` prints it, and it exits 1, as for Mermaid.
 #[test]
 fn graph_0026_24_5_draws_no_weave_with_faults_in_any_format() -> TestResult {
     let weave = Scratch::holding(
@@ -333,7 +333,7 @@ fn graph_0026_24_5_draws_no_weave_with_faults_in_any_format() -> TestResult {
         assert_eq!(
             String::from_utf8(output.stderr)?,
             format!(
-                "{path}:1:21: the start \"nowhere\" is not a state the sto has\n\
+                "{path}:1:21: the start \"nowhere\" is not a state the stoe has\n\
                  {path}:1:1: the table has no rows\n"
             )
         );
@@ -342,7 +342,7 @@ fn graph_0026_24_5_draws_no_weave_with_faults_in_any_format() -> TestResult {
 }
 
 /// The design loop's weave (see `crates/engine/tests/graph.rs`).
-const DESIGN_LOOP: &str = "../engine/tests/fixtures/design-loop.sto.json";
+const DESIGN_LOOP: &str = "../engine/tests/fixtures/design-loop.stoe.json";
 
 /// The width and height an SVG says it is.
 fn size_of(svg: &str) -> Result<(f64, f64), Box<dyn Error>> {
@@ -377,7 +377,7 @@ fn graph_0026_24_18_draws_the_design_loop_as_svg_within_bounds() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.5: a format `sto graph` does not draw is
+/// Decision 0026, item 24.5: a format `stoe graph` does not draw is
 /// refused before any weave is read, with the formats it does draw.
 #[test]
 fn graph_0026_24_5_refuses_a_format_it_does_not_draw() -> TestResult {

@@ -1,6 +1,6 @@
 //! One contract every place passes (decision 0035, point 5).
 //!
-//! **`STOE-host`.** A sto is the same sto wherever it runs. This file is the
+//! **`STOE-host`.** A stoe is the same stoe wherever it runs. This file is the
 //! list of what a host does, case by case, and the one way each is checked;
 //! each place runs every case against itself:
 //!
@@ -64,11 +64,11 @@ use stoe_engine::{Engine, Held, MemoryStore, Stepped, Store};
 use stoe_host::Served;
 use stoe_host::keep::{self, Keep, Work};
 
-/// The sto's name, which each event's `source` says.
+/// The stoe's name, which each event's `source` says.
 pub const NAME: &str = "contract";
 
 /// Where a place is reached when it is not reached at all: the Worker's
-/// endpoint, which names its sto ([`NAME`]).
+/// endpoint, which names its stoe ([`NAME`]).
 pub const ENDPOINT: &str = "https://contract.example";
 
 /// The time a place's clock starts at when a case hands it the time, in
@@ -479,7 +479,7 @@ pub trait Place {
 /// An event as the contract compares it: its `type`, `subject` and `data`,
 /// without `duration_ms`, and an ending's `message` up to its first colon.
 /// Its ID must be the time of the place's first event and `n`, the event's
-/// place among those said, its `source` the sto's name, its
+/// place among those said, its `source` the stoe's name, its
 /// `specversion` 1.0 and its `time` RFC 3339.
 ///
 /// # Errors
@@ -679,8 +679,8 @@ fn refused(subject: &str, message: &str) -> Value {
     )
 }
 
-/// The refusal of a post to `nowhere`, a state the sto has not.
-const NOWHERE: &str = "\"nowhere\" is not a state the sto has";
+/// The refusal of a post to `nowhere`, a state the stoe has not.
+const NOWHERE: &str = "\"nowhere\" is not a state the stoe has";
 
 /// **`STOE-arrival`** / **`STOE-start`.** A post is held at the start,
 /// under the ID the store hands out, and is served with its log.
@@ -708,7 +708,7 @@ fn a_post_is_held() -> Case {
 }
 
 /// **`STOE-side-channel`** / **`STOE-arrival`.** A post sent to a state the
-/// sto has not is refused, nothing is held for it, and it is said
+/// stoe has not is refused, nothing is held for it, and it is said
 /// `refused`, by the key its sender gave it; one with no key, by nothing.
 /// A key that is not a Structured Field String is refused before any of
 /// it is read, and nothing is said.
@@ -802,8 +802,8 @@ fn a_post_with_no_token() -> Case {
     }
 }
 
-/// What `GET /health` says of the sto [`WEAVE`] makes: that it runs,
-/// what build of Stoe runs it, and the weave's name and SHA-256.
+/// What `GET /health` says of the stoe [`WEAVE`] makes: that it runs,
+/// what build of stoe runs it, and the weave's name and SHA-256.
 fn health() -> Value {
     let weave = stoe_host::serve::WeaveId::of(NAME, WEAVE.as_bytes());
     stoe_host::serve::Reply::health(&weave).body

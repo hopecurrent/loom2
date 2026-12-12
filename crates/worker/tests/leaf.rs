@@ -31,7 +31,7 @@ const ENDPOINT: &str = "https://runner.test";
 /// The threading the dev example is started with, as it is checked
 /// in, and its weave.
 const DEV: &str = include_str!("../../../examples/dev.json");
-const DEV_WEAVE: &str = include_str!("../../../examples/weaves/dev.sto.json");
+const DEV_WEAVE: &str = include_str!("../../../examples/weaves/dev.stoe.json");
 
 /// The state of each record the host holds: what `GET /held` serves.
 fn states(host: &mut Host<Sqlite>) -> Result<Vec<String>, Box<dyn Error>> {
@@ -66,7 +66,7 @@ impl Containers for StandIn {
 /// A threading with every key a threading has, and a leaf with
 /// every key a leaf has.
 const EVERY_KEY: &str = r#"{
-    "weave": "../../examples/weaves/dev.sto.json",
+    "weave": "../../examples/weaves/dev.stoe.json",
     "port": 3002,
     "listen": "0.0.0.0",
     "data": "dev.journal",
@@ -76,7 +76,7 @@ const EVERY_KEY: &str = r#"{
 }"#;
 
 /// **`STOE-host`.** One threading is read by both hosts. A document
-/// with every key starts a Worker host unchanged: the same sto and the
+/// with every key starts a Worker host unchanged: the same stoe and the
 /// same leaf, a command with its limit. `port`, `listen` and `data` are
 /// read and say nothing to a Worker. So does the dev example's, as it is
 /// checked in for the native host: the same command for each of `work` and
@@ -96,7 +96,7 @@ fn stoe_host_one_threading_is_read_by_both_hosts() -> TestResult {
     let native = threading::settle(Threading::from_json(EVERY_KEY)?)?;
     let config = Config::document(EVERY_KEY, DEV_WEAVE, ENDPOINT)?;
 
-    assert!(native.weave.ends_with("dev.sto.json"));
+    assert!(native.weave.ends_with("dev.stoe.json"));
     assert_eq!(
         config.leaves.names().collect::<Vec<_>>(),
         native.leaves.names().collect::<Vec<_>>()
@@ -380,7 +380,7 @@ fn stoe_command_is_found_on_a_worker_as_on_the_native_host() {
     assert_eq!(as_is.file, None);
 }
 
-/// A sto whose start, `checking`, runs `./check`: `landing` when it
+/// A stoe whose start, `checking`, runs `./check`: `landing` when it
 /// passed, `queued` when it failed.
 const CHECKS: &str = r#"{
     "weavecode": 0.1,
@@ -428,7 +428,7 @@ async fn stoe_verb_command_that_cannot_be_started_has_failed_on_a_worker() -> Te
     assert_eq!(
         host.log(),
         [format!(
-            "sto: command {number}: the command could not be started: status 500"
+            "stoe: command {number}: the command could not be started: status 500"
         )]
     );
     Ok(())

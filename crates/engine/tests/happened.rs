@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use stoe_core::{Exited, Expr};
-use stoe_engine::construct::Sto;
+use stoe_engine::construct::Stoe;
 use stoe_engine::define::Weave;
 use stoe_engine::{Arrival, Ended, Engine, Gone, MemoryStore, Moved, Reason, Started, Verb};
 
@@ -40,8 +40,8 @@ fn engine() -> Result<Engine<Value, MemoryStore<Value>>, String> {
         .parts("changes")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://changes.test".to_string();
-    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    Ok(Engine::new(sto, MemoryStore::new()))
+    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    Ok(Engine::new(stoe, MemoryStore::new()))
 }
 
 fn moved(id: &str, from: &str, to: &str, reason: Reason) -> Moved {

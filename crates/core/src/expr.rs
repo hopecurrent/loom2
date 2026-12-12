@@ -1,6 +1,6 @@
 //! Expressions — the blocks a guard or a condition is built from.
 //!
-//! Decision 0003: a guard is a tree of blocks the engine ships, so a sto's
+//! Decision 0003: a guard is a tree of blocks the engine ships, so a stoe's
 //! weave is data. An expression reads the record as JSON, so it needs no
 //! Rust type for the record, and it reads no time (decision 0019): `after`
 //! covers time.

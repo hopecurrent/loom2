@@ -21,11 +21,11 @@ use stoe_tools::graph::{Drawing, mermaid};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, as it is checked in.
-const DEV: &str = include_str!("../../../examples/weaves/dev.sto.json");
+const DEV: &str = include_str!("../../../examples/weaves/dev.stoe.json");
 
 /// The design loop's weave: 22 states, a ladder of reading states each with
 /// a state to wait in, and 13 ways out on failure to three dead ends.
-const DESIGN_LOOP: &str = include_str!("../../engine/tests/fixtures/design-loop.sto.json");
+const DESIGN_LOOP: &str = include_str!("../../engine/tests/fixtures/design-loop.stoe.json");
 
 /// The first lines of every drawing.
 const HEAD: &str = "stateDiagram-v2\n    direction TB\n";
@@ -97,11 +97,11 @@ fn graph_0026_24_17_draws_each_example() -> TestResult {
         include_str!("../../engine/tests/fixtures/dev.mmd")
     );
     assert_eq!(
-        drawn(include_str!("../../../examples/intake/intake.sto.json"))?,
+        drawn(include_str!("../../../examples/intake/intake.stoe.json"))?,
         include_str!("fixtures/intake.mmd")
     );
     assert_eq!(
-        drawn(include_str!("../../../examples/issues/issues.sto.json"))?,
+        drawn(include_str!("../../../examples/issues/issues.stoe.json"))?,
         include_str!("fixtures/issues.mmd")
     );
     Ok(())

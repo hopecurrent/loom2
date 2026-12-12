@@ -1,7 +1,7 @@
-//! Decision 0026, point 5, item 24.13: `sto dash` shows, for each sto,
+//! Decision 0026, point 5, item 24.13: `stoe dash` shows, for each stoe,
 //! the records that have waited longest in their state, and opens a
-//! record's log, as the sto's `GET /records/{id}` serves it (decision
-//! 0025, point 7). Run as a user runs it, as a process, beside stos
+//! record's log, as the stoe's `GET /records/{id}` serves it (decision
+//! 0025, point 7). Run as a user runs it, as a process, beside stoes
 //! started here; no spec id names the dashboard yet, so each test names
 //! the decision.
 
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
-use stoe_server::sto::RunningSto;
+use stoe_server::stoe::RunningStoe;
 use stoe_server::threading::{self, Threading};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
@@ -61,15 +61,15 @@ impl Drop for Scratch {
     }
 }
 
-/// A sto started here from [`DESK`], guarded by [`SECRET`], and the
+/// A stoe started here from [`DESK`], guarded by [`SECRET`], and the
 /// threading that says where it is.
-struct Sto {
-    running: RunningSto,
+struct Stoe {
+    running: RunningStoe,
     _weave: Scratch,
     threading: Scratch,
 }
 
-async fn sto(name: &str) -> Result<Sto, Failure> {
+async fn stoe(name: &str) -> Result<Stoe, Failure> {
     let weave = Scratch::holding(&format!("{name}.json"), DESK)?;
     let mut document = json!({
         "weave": weave.0,
@@ -83,24 +83,24 @@ async fn sto(name: &str) -> Result<Sto, Failure> {
     let running = host.start().await?;
     document["port"] = json!(running.bound().port());
     let threading = Scratch::holding(&format!("{name}-threading.json"), &document.to_string())?;
-    Ok(Sto {
+    Ok(Stoe {
         running,
         _weave: weave,
         threading,
     })
 }
 
-/// `sto dash`, running, and the address it serves on.
+/// `stoe dash`, running, and the address it serves on.
 struct Dash {
     process: Child,
     url: String,
 }
 
 impl Dash {
-    /// `sto dash` started with `threadings`, the token's variable set
+    /// `stoe dash` started with `threadings`, the token's variable set
     /// when `token` is.
     async fn start(threadings: &[&PathBuf], token: bool) -> Result<Self, Failure> {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_sto"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_stoe"));
         command
             .arg("dash")
             .args(threadings)
@@ -141,10 +141,10 @@ impl Dash {
     }
 }
 
-/// Post `record` to `sto` with the token, and say its ID.
-async fn post(sto: &RunningSto, record: &Value) -> Result<String, Failure> {
+/// Post `record` to `stoe` with the token, and say its ID.
+async fn post(stoe: &RunningStoe, record: &Value) -> Result<String, Failure> {
     let reply: Value = reqwest::Client::new()
-        .post(format!("{}/records", sto.base_url()))
+        .post(format!("{}/records", stoe.base_url()))
         .bearer_auth(SECRET)
         .json(record)
         .send()
@@ -154,12 +154,12 @@ async fn post(sto: &RunningSto, record: &Value) -> Result<String, Failure> {
     Ok(reply["id"].as_str().ok_or("no ID")?.to_string())
 }
 
-/// What `sto` holds, once nothing is left in `posted`.
-async fn checked(sto: &RunningSto) -> Result<Vec<Value>, Failure> {
+/// What `stoe` holds, once nothing is left in `posted`.
+async fn checked(stoe: &RunningStoe) -> Result<Vec<Value>, Failure> {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let held: Vec<Value> = reqwest::Client::new()
-            .get(format!("{}/held", sto.base_url()))
+            .get(format!("{}/held", stoe.base_url()))
             .bearer_auth(SECRET)
             .send()
             .await?
@@ -177,7 +177,7 @@ async fn checked(sto: &RunningSto) -> Result<Vec<Value>, Failure> {
 
 const DAY: u64 = 86_400_000;
 
-/// The time of day `at`, written as a sto writes `since`, in
+/// The time of day `at`, written as a stoe writes `since`, in
 /// milliseconds.
 fn of_day(at: &str) -> Result<u64, Failure> {
     let part = |from: usize, to: usize| -> Result<u64, Failure> {
@@ -192,14 +192,14 @@ async fn closed_port() -> std::io::Result<u16> {
     listener.local_addr().map(|address| address.port())
 }
 
-/// Decision 0026, point 5, item 24.13. For each sto, `GET /stos` says
+/// Decision 0026, point 5, item 24.13. For each stoe, `GET /stoes` says
 /// the five records that have been in their state longest, the longest
 /// first: each with its ID, its state, its `since`, how long it has
 /// waited, and, where its state has an `after` way out in the weave, when
 /// that way out opens, `since` and the time.
 #[tokio::test]
 async fn dash_shows_the_records_waiting_longest() -> TestResult {
-    let desk = sto("longest").await?;
+    let desk = stoe("longest").await?;
     for n in 0..7 {
         let issue = if n % 2 == 0 {
             json!({ "title": format!("issue {n}") })
@@ -215,9 +215,9 @@ async fn dash_shows_the_records_waiting_longest() -> TestResult {
     earliest.sort_by_key(|record| record["since"].as_str().unwrap_or("").to_string());
 
     let dash = Dash::start(&[&desk.threading.0], true).await?;
-    let (status, stos) = dash.get("/stos").await?;
+    let (status, stoes) = dash.get("/stoes").await?;
     assert_eq!(status, 200);
-    let waiting = stos[0]["waiting"].as_array().ok_or("no waiting")?;
+    let waiting = stoes[0]["waiting"].as_array().ok_or("no waiting")?;
     assert_eq!(waiting.len(), 5);
     for (shown, record) in waiting.iter().zip(&earliest) {
         assert_eq!(shown["id"], record["id"]);
@@ -245,16 +245,16 @@ async fn dash_shows_the_records_waiting_longest() -> TestResult {
 }
 
 /// Decision 0026, point 5; decision 0025, point 7; item 24.13. A record
-/// opens its log: `GET /stos/{n}/records/{id}` is what the `n`th sto,
+/// opens its log: `GET /stoes/{n}/records/{id}` is what the `n`th stoe,
 /// counted from 0 in the order the threadings were given, serves at
 /// `GET /records/{id}` with its token, the token never in the answer:
 /// each move with its reason, and the move after a command with the
 /// command, its exit status and the end of its stderr. An ID nothing is
-/// held under is the sto's 404, a sto the dashboard does not watch is
+/// held under is the stoe's 404, a stoe the dashboard does not watch is
 /// 404, and one that does not answer is 502, with why.
 #[tokio::test]
 async fn a_record_opens_its_log() -> TestResult {
-    let desk = sto("log").await?;
+    let desk = stoe("log").await?;
     let bad = post(&desk.running, &json!({ "body": "none" })).await?;
     checked(&desk.running).await?;
     let away = Scratch::holding(
@@ -264,7 +264,7 @@ async fn a_record_opens_its_log() -> TestResult {
     )?;
     let dash = Dash::start(&[&desk.threading.0, &away.0], true).await?;
 
-    let (status, shown) = dash.get(&format!("/stos/0/records/{bad}")).await?;
+    let (status, shown) = dash.get(&format!("/stoes/0/records/{bad}")).await?;
     assert_eq!(status, 200, "{shown}");
     let served: Value = reqwest::Client::new()
         .get(format!("{}/records/{bad}", desk.running.base_url()))
@@ -273,7 +273,7 @@ async fn a_record_opens_its_log() -> TestResult {
         .await?
         .json()
         .await?;
-    assert_eq!(shown, served, "as the sto serves it");
+    assert_eq!(shown, served, "as the stoe serves it");
     assert_eq!(shown["state"], "rejected");
     let log = shown["log"].as_array().ok_or("no log")?;
     assert_eq!(log.len(), 2, "{shown}");
@@ -286,7 +286,7 @@ async fn a_record_opens_its_log() -> TestResult {
     assert_eq!(log[1]["stderr"], "title: missing");
     assert_ne!(log[0]["reason"], log[1]["reason"]);
 
-    let (status, said) = dash.get("/stos/0/records/nothing").await?;
+    let (status, said) = dash.get("/stoes/0/records/nothing").await?;
     assert_eq!(status, 404);
     assert!(
         said["error"]
@@ -297,17 +297,17 @@ async fn a_record_opens_its_log() -> TestResult {
     let mut stream = tokio::net::TcpStream::connect(dash.url.trim_start_matches("http://")).await?;
     stream
         .write_all(
-            b"GET /stos/0/records/%2E%2E HTTP/1.1\r\nhost: dash\r\nconnection: close\r\n\r\n",
+            b"GET /stoes/0/records/%2E%2E HTTP/1.1\r\nhost: dash\r\nconnection: close\r\n\r\n",
         )
         .await?;
     let mut answer = String::new();
     stream.read_to_string(&mut answer).await?;
     assert!(answer.starts_with("HTTP/1.1 404"), "{answer}");
     assert!(answer.contains("no record is held under .."), "{answer}");
-    let (status, said) = dash.get(&format!("/stos/2/records/{bad}")).await?;
+    let (status, said) = dash.get(&format!("/stoes/2/records/{bad}")).await?;
     assert_eq!(status, 404);
-    assert_eq!(said["error"], "dash watches no sto 2");
-    let (status, said) = dash.get(&format!("/stos/1/records/{bad}")).await?;
+    assert_eq!(said["error"], "dash watches no stoe 2");
+    let (status, said) = dash.get(&format!("/stoes/1/records/{bad}")).await?;
     assert_eq!(status, 502);
     assert!(
         said["error"]
@@ -325,10 +325,10 @@ async fn a_record_opens_its_log() -> TestResult {
 /// records said to be waiting, as `held` says why.
 #[tokio::test]
 async fn no_log_without_the_token() -> TestResult {
-    let desk = sto("untold").await?;
+    let desk = stoe("untold").await?;
     let id = post(&desk.running, &json!({ "title": "t" })).await?;
     let dash = Dash::start(&[&desk.threading.0], false).await?;
-    let (status, said) = dash.get(&format!("/stos/0/records/{id}")).await?;
+    let (status, said) = dash.get(&format!("/stoes/0/records/{id}")).await?;
     assert_eq!(status, 502);
     assert!(
         said["error"]
@@ -336,14 +336,14 @@ async fn no_log_without_the_token() -> TestResult {
             .is_some_and(|error| error.contains(VARIABLE)),
         "{said}"
     );
-    let (_, stos) = dash.get("/stos").await?;
-    assert_eq!(stos[0]["waiting"], json!([]));
+    let (_, stoes) = dash.get("/stoes").await?;
+    assert_eq!(stoes[0]["waiting"], json!([]));
     dash.stop().await?;
     desk.running.shutdown().await;
     Ok(())
 }
 
-/// Decision 0026, point 5, item 24.13. A sto whose `GET /records/{id}`
+/// Decision 0026, point 5, item 24.13. A stoe whose `GET /records/{id}`
 /// answers what is not JSON is said to, 502, with the status it answered.
 #[tokio::test]
 async fn a_log_that_is_not_json_is_said() -> TestResult {
@@ -359,7 +359,7 @@ async fn a_log_that_is_not_json_is_said() -> TestResult {
         &json!({ "weave": "odd.json", "port": port }).to_string(),
     )?;
     let dash = Dash::start(&[&threading.0], false).await?;
-    let (status, said) = dash.get("/stos/0/records/1").await?;
+    let (status, said) = dash.get("/stoes/0/records/1").await?;
     assert_eq!(status, 502);
     assert_eq!(
         said["error"],

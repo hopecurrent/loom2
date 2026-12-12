@@ -25,21 +25,21 @@ use support::{Post, Sqlite, carrying, ci, dev};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-const ENDPOINT: &str = "https://sto.test";
+const ENDPOINT: &str = "https://stoe.test";
 
-/// The host for the sto `sto`, `dev` or `ci`, over `sql`. The Worker is
-/// told the sto's name.
-fn host_over(sto: &str, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
-    let weave = if sto == "ci" { ci() } else { dev() };
+/// The host for the stoe `stoe`, `dev` or `ci`, over `sql`. The Worker is
+/// told the stoe's name.
+fn host_over(stoe: &str, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
+    let weave = if stoe == "ci" { ci() } else { dev() };
     let mut config = Config::read(&weave, ENDPOINT);
-    config.name = sto.to_string();
+    config.name = stoe.to_string();
     Host::start(&config, sql.clone())
 }
 
-/// A host for `sto` over a database of its own.
-fn host(sto: &str) -> Result<(Host<Sqlite>, Sqlite), Box<dyn Error>> {
+/// A host for `stoe` over a database of its own.
+fn host(stoe: &str) -> Result<(Host<Sqlite>, Sqlite), Box<dyn Error>> {
     let sql = Sqlite::new()?;
-    Ok((host_over(sto, &sql)?, sql))
+    Ok((host_over(stoe, &sql)?, sql))
 }
 
 /// `POST /records` of `post`'s record, with its key.
@@ -261,7 +261,7 @@ fn stoe_host_that_cannot_start_says_why() -> TestResult {
     // reasons, and both are said.
     let unnamed = Config {
         name: "Not A Name".to_string(),
-        endpoint: "ftp://sto.test".to_string(),
+        endpoint: "ftp://stoe.test".to_string(),
         ..config.clone()
     };
     let reasons = reason(&unnamed);
@@ -293,12 +293,12 @@ fn stoe_host_that_cannot_start_says_why() -> TestResult {
 }
 
 /// **`STOE-http-manifest`** / **`STOE-host`.** A weave has no name
-/// (decision 0020). A Worker names the sto it serves after the endpoint
+/// (decision 0020). A Worker names the stoe it serves after the endpoint
 /// its configuration gives: the first label of its host, which on
 /// workers.dev is the Worker's name. The manifest carries it, and a name
 /// set on the configuration stands over it.
 #[test]
-fn stoe_host_worker_names_its_sto_after_its_endpoint() -> TestResult {
+fn stoe_host_worker_names_its_stoe_after_its_endpoint() -> TestResult {
     assert_eq!(name_of("https://stoe-dev.example.workers.dev"), "stoe-dev");
     assert_eq!(name_of(" https://ci.test/ "), "ci");
     assert_eq!(name_of("http://runner:8787/"), "runner");
@@ -473,7 +473,7 @@ fn stoe_exit_ending_said_at_the_path_moves_the_record_on_a_worker() -> TestResul
     assert_eq!(states(&mut host)?, ["queued"]);
     assert_eq!(
         host.log(),
-        [format!("sto: command {number}: first\nlast words")]
+        [format!("stoe: command {number}: first\nlast words")]
     );
 
     let others = [
@@ -491,7 +491,7 @@ fn stoe_exit_ending_said_at_the_path_moves_the_record_on_a_worker() -> TestResul
         assert_eq!(states(&mut host)?, ["queued"], "{ended}");
         let log = host.log();
         assert_eq!(log.len(), 1, "{ended}");
-        assert!(log[0].starts_with(&format!("sto: command {number}: ")));
+        assert!(log[0].starts_with(&format!("stoe: command {number}: ")));
         assert!(log[0].contains(says), "{}", log[0]);
     }
     Ok(())
@@ -595,7 +595,7 @@ fn stoe_gone_record_is_a_line_in_the_workers_log() -> TestResult {
     assert!(held(&mut host)?.is_empty());
     assert_eq!(
         host.log(),
-        ["sto: a record left \"checking\" for nowhere and is gone"]
+        ["stoe: a record left \"checking\" for nowhere and is gone"]
     );
 
     let (again, alarm) = host.fetch(&post(&change("c1"))?, 4_000);

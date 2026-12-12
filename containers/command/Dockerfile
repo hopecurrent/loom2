@@ -1,8 +1,8 @@
-# The base image for a sto hosted on a Worker.
+# The base image for a stoe hosted on a Worker.
 #
 # A Worker has no shell, so it runs each leaf's command in a container
 # started for that one effect. This image holds the one thing such a
-# container needs of Stoe: `stoe-command`, the entry that takes the command
+# container needs of stoe: `stoe-command`, the entry that takes the command
 # and the effect's record from the Worker, runs the command, and hands back
 # what it wrote.
 #

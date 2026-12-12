@@ -1,29 +1,29 @@
 //! The dashboard's own tests: how a threading is read, reached in-process.
-//! What `sto dash` serves is tested through the binary, in
+//! What `stoe dash` serves is tested through the binary, in
 //! `crates/server/tests/dash.rs`.
 
 use super::*;
 
-/// Decision 0026, point 5. A sto is asked where its threading says it
+/// Decision 0026, point 5. A stoe is asked where its threading says it
 /// listens; one that listens on every interface is asked on loopback, and
 /// an IPv6 address is written in brackets.
 #[test]
-fn a_sto_is_asked_where_it_listens() {
+fn a_stoe_is_asked_where_it_listens() {
     assert_eq!(base_url("127.0.0.1", 3000), "http://127.0.0.1:3000");
     assert_eq!(base_url("0.0.0.0", 3000), "http://127.0.0.1:3000");
     assert_eq!(base_url("::", 80), "http://[::1]:80");
     assert_eq!(base_url("[::]", 80), "http://[::1]:80");
     assert_eq!(base_url("::1", 80), "http://[::1]:80");
     assert_eq!(base_url("[fe80::1]", 80), "http://[fe80::1]:80");
-    assert_eq!(base_url("sto.local", 9), "http://sto.local:9");
+    assert_eq!(base_url("stoe.local", 9), "http://stoe.local:9");
 }
 
 /// Decision 0026, point 5. From a threading the dashboard learns the
-/// sto's address, as a host settles it when the threading says none, the
+/// stoe's address, as a host settles it when the threading says none, the
 /// variable its token is read from, and its weave, beside the threading. A variable that is not
 /// set is said, not read as no token.
 #[test]
-fn a_threading_says_where_the_sto_is_and_its_token() -> Result<(), String> {
+fn a_threading_says_where_the_stoe_is_and_its_token() -> Result<(), String> {
     let file = std::env::temp_dir().join(format!("stoe-dash-unit-{}.json", std::process::id()));
     std::fs::write(
         &file,
@@ -51,11 +51,11 @@ fn a_threading_says_where_the_sto_is_and_its_token() -> Result<(), String> {
     Ok(())
 }
 
-/// Item 24.13. The time a sto writes `since` in is read back to the
+/// Item 24.13. The time a stoe writes `since` in is read back to the
 /// millisecond, the same time `rfc3339` writes; any other form is not
 /// read.
 #[test]
-fn since_is_read_as_a_sto_writes_it() {
+fn since_is_read_as_a_stoe_writes_it() {
     for ms in [0, 1_765_411_352_868, 951_782_400_000, 4_102_444_799_999] {
         assert_eq!(millis_of(&rfc3339(ms)), Some(ms), "{}", rfc3339(ms));
     }
@@ -349,7 +349,7 @@ async fn decision_0037_clickhouse_is_read_as_the_reader_two_variables_hold() {
 }
 
 /// Decision 0026, point 6, item 24.14. From the file, the newest events
-/// of the sto's source first, at most [`RECENT`]; a line that is not an
+/// of the stoe's source first, at most [`RECENT`]; a line that is not an
 /// event is passed over; a file longer than [`TAIL`] is read from its
 /// end, the line cut there passed over; a file that is not there is said.
 #[test]
@@ -402,7 +402,7 @@ fn an_event_is_shaped_for_the_page() {
     );
 }
 
-/// Item 24.18. The dashboard draws every state, as `sto graph` does: a dead
+/// Item 24.18. The dashboard draws every state, as `stoe graph` does: a dead
 /// end reached only by `failed` has its box and its arrow, and the number
 /// held in it on a line of its own, as every other state has.
 #[test]

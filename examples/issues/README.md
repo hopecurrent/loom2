@@ -9,7 +9,7 @@ there, `labels`, an array of strings. `validate` is a small sh script in
 `leaves/` that checks the issue with `jq`, says on stderr every rule it
 breaks, and leaves the issue as it was posted.
 
-- `issues.sto.json` — the weave.
+- `issues.stoe.json` — the weave.
 - `threading.json` — the laptop host's threading: the weave, the port,
   and the image `validate` runs in. It names no leaf: the host finds
   `validate` in `leaves/`, beside the weave.
@@ -39,7 +39,7 @@ a pipeline (`STOE_PLATFORM=linux/amd64 scripts/build-command-image`, then
 Then, from the root:
 
 ```sh
-cargo run --bin sto -- --host examples/issues/threading.json
+cargo run --bin stoe -- --host examples/issues/threading.json
 ```
 
 Because the threading names `"image": "stoe-issues:local"`, the host runs
@@ -73,7 +73,7 @@ issue beside its state:
 The host prints what `validate` said of the second issue on its own stderr:
 
 ```text
-sto: command 2: title: empty
+stoe: command 2: title: empty
 body: missing
 labels: not an array
 ```
@@ -105,7 +105,7 @@ Docker and no Fly.io account.
 ## Deploying
 
 `scripts/deploy` deploys this directory, and asks the place's
-`GET /health` until it serves this `issues.sto.json`. The directory holds both
+`GET /health` until it serves this `issues.stoe.json`. The directory holds both
 `fly.toml` and `wrangler.jsonc`, so it is told which:
 
 ```sh

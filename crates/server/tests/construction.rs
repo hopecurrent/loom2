@@ -1,16 +1,16 @@
-//! Construction: every way a sto cannot be built is a distinct reason, and
+//! Construction: every way a stoe cannot be built is a distinct reason, and
 //! every reason is a construction failure.
 //!
-//! **`STOE-construct`.** A sto MUST NOT start when its table, manifest, or
+//! **`STOE-construct`.** A stoe MUST NOT start when its table, manifest, or
 //! effect set is internally inconsistent, and MUST report every inconsistency.
 
 use std::error::Error;
 
 use serde_json::Value;
-use stoe_core::{Exited, StoManifest, Transition};
+use stoe_core::{Exited, StoeManifest, Transition};
 use stoe_engine::{
     Carry,
-    construct::{ConstructionError, Sto, StoParts},
+    construct::{ConstructionError, Stoe, StoeParts},
     failure::FailureKind,
 };
 
@@ -35,8 +35,8 @@ fn row(from: &str, event: &str, to: &str) -> Transition<Ticket> {
 }
 
 /// A manifest with nothing wrong in it.
-fn manifest(name: &str) -> StoManifest {
-    StoManifest {
+fn manifest(name: &str) -> StoeManifest {
+    StoeManifest {
         name: name.to_string(),
         id: format!("{name}::test"),
         endpoint: "http://127.0.0.1:3000".to_string(),
@@ -44,15 +44,15 @@ fn manifest(name: &str) -> StoManifest {
 }
 
 /// Parts with nothing wrong in them but what `table` brings.
-fn parts<R>(table: Vec<Transition<R>>) -> StoParts<R> {
+fn parts<R>(table: Vec<Transition<R>>) -> StoeParts<R> {
     let mut states = vec!["queued".to_string()];
     for state in table.iter().flat_map(|row| [&row.from, &row.to]) {
         if !states.contains(state) {
             states.push(state.clone());
         }
     }
-    StoParts {
-        manifest: manifest("test-sto"),
+    StoeParts {
+        manifest: manifest("test-stoe"),
         table,
         start: "queued".to_string(),
         states,
@@ -63,14 +63,14 @@ fn parts<R>(table: Vec<Transition<R>>) -> StoParts<R> {
 }
 
 /// The reasons `parts` cannot be built, or an error if they can.
-fn reasons<R>(parts: StoParts<R>) -> Result<Vec<ConstructionError>, &'static str> {
-    match Sto::new(parts) {
-        Ok(_) => Err("the sto was built"),
+fn reasons<R>(parts: StoeParts<R>) -> Result<Vec<ConstructionError>, &'static str> {
+    match Stoe::new(parts) {
+        Ok(_) => Err("the stoe was built"),
         Err(errors) => Ok(errors),
     }
 }
 
-/// **`STOE-construct`.** The dev example makes a sto: five ways out, one
+/// **`STOE-construct`.** The dev example makes a stoe: five ways out, one
 /// timeout, a command in each of its two states with one, and no effect.
 #[test]
 fn stoe_construct_dev_example_constructs() -> TestResult {
@@ -78,13 +78,13 @@ fn stoe_construct_dev_example_constructs() -> TestResult {
         .parts::<Value, ()>("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
-    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
 
-    assert_eq!(sto.table().len(), 5);
-    assert_eq!(sto.manifest().name, "dev");
-    assert_eq!(sto.start(), "queued");
-    assert_eq!(sto.timeouts().len(), 1);
-    let commands: Vec<&str> = sto
+    assert_eq!(stoe.table().len(), 5);
+    assert_eq!(stoe.manifest().name, "dev");
+    assert_eq!(stoe.start(), "queued");
+    assert_eq!(stoe.timeouts().len(), 1);
+    let commands: Vec<&str> = stoe
         .commands()
         .iter()
         .map(|command| command.state.as_str())
@@ -121,7 +121,7 @@ fn stoe_construct_table_faults_are_all_reported_in_row_order() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** A table with no rows makes no sto.
+/// **`STOE-construct`.** A table with no rows makes no stoe.
 #[test]
 fn stoe_construct_empty_table_is_refused() -> TestResult {
     let table: Vec<Transition<Ticket>> = Vec::new();
@@ -135,14 +135,14 @@ fn stoe_construct_empty_table_is_refused() -> TestResult {
 #[test]
 fn stoe_construct_manifest_faults_are_all_reported() -> TestResult {
     let mut parts = parts(vec![row("queued", "claim", "leased")]);
-    parts.manifest.name = "Dev Sto".to_string();
+    parts.manifest.name = "Dev Stoe".to_string();
     parts.manifest.endpoint = "http://127.0.0.1:3000/".to_string();
 
     assert_eq!(
         reasons(parts)?,
         vec![
             ConstructionError::InvalidName {
-                name: "Dev Sto".to_string()
+                name: "Dev Stoe".to_string()
             },
             ConstructionError::InvalidEndpoint {
                 endpoint: "http://127.0.0.1:3000/".to_string()
@@ -159,15 +159,15 @@ fn stoe_construct_manifest_reasons_name_what_is_wrong() {
     let errors = [
         (
             ConstructionError::InvalidName {
-                name: "Dev Sto".to_string(),
+                name: "Dev Stoe".to_string(),
             },
-            "Dev Sto",
+            "Dev Stoe",
         ),
         (
             ConstructionError::InvalidEndpoint {
-                endpoint: "ftp://sto.example".to_string(),
+                endpoint: "ftp://stoe.example".to_string(),
             },
-            "ftp://sto.example",
+            "ftp://stoe.example",
         ),
     ];
 
@@ -252,7 +252,7 @@ fn stoe_construct_table_reasons_name_what_is_wrong() {
 }
 
 /// Parts whose one-row table and manifest have nothing wrong in them.
-fn sound() -> StoParts<Ticket> {
+fn sound() -> StoeParts<Ticket> {
     parts(vec![row("queued", "claim", "leased")])
 }
 
@@ -312,14 +312,14 @@ fn stoe_construct_guarded_rows_are_not_dead() {
     guarded.guard = Some(Box::new(|_ticket, _came_back, _params, _now| None));
     let table = vec![row("queued", "claim", "leased"), guarded];
 
-    assert!(Sto::new(parts(table)).is_ok());
+    assert!(Stoe::new(parts(table)).is_ok());
 }
 
 /// **`STOE-construct`.** A manifest name that is empty, or is not
 /// `[a-z0-9-]+`, is refused.
 #[test]
 fn stoe_construct_invalid_name_is_refused() -> TestResult {
-    for name in ["", "Dev-Sto", "dev sto", "dev_sto"] {
+    for name in ["", "Dev-Stoe", "dev stoe", "dev_stoe"] {
         let mut parts = sound();
         parts.manifest.name = name.to_string();
 
@@ -337,7 +337,7 @@ fn stoe_construct_invalid_name_is_refused() -> TestResult {
 /// `/`, is refused; an https endpoint is sound.
 #[test]
 fn stoe_construct_invalid_endpoint_is_refused() -> TestResult {
-    for endpoint in ["", "ftp://sto.example", "https://sto.example/"] {
+    for endpoint in ["", "ftp://stoe.example", "https://stoe.example/"] {
         let mut parts = sound();
         parts.manifest.endpoint = endpoint.to_string();
 
@@ -350,8 +350,8 @@ fn stoe_construct_invalid_endpoint_is_refused() -> TestResult {
     }
 
     let mut parts = sound();
-    parts.manifest.endpoint = "https://sto.example".to_string();
-    assert!(Sto::new(parts).is_ok());
+    parts.manifest.endpoint = "https://stoe.example".to_string();
+    assert!(Stoe::new(parts).is_ok());
     Ok(())
 }
 
@@ -361,8 +361,8 @@ fn stoe_construct_invalid_endpoint_is_refused() -> TestResult {
 #[test]
 fn stoe_construct_three_faults_are_all_reported_in_order() -> TestResult {
     let mut parts = parts(vec![row("queued", "claim", "")]);
-    parts.manifest.name = "Dev Sto".to_string();
-    parts.manifest.endpoint = "ftp://sto.test".to_string();
+    parts.manifest.name = "Dev Stoe".to_string();
+    parts.manifest.endpoint = "ftp://stoe.test".to_string();
 
     assert_eq!(
         reasons(parts)?,
@@ -372,10 +372,10 @@ fn stoe_construct_three_faults_are_all_reported_in_order() -> TestResult {
                 field: "to"
             },
             ConstructionError::InvalidName {
-                name: "Dev Sto".to_string()
+                name: "Dev Stoe".to_string()
             },
             ConstructionError::InvalidEndpoint {
-                endpoint: "ftp://sto.test".to_string()
+                endpoint: "ftp://stoe.test".to_string()
             },
         ]
     );
@@ -399,13 +399,13 @@ async fn stoe_construct_host_refuses_a_weave_naming_faults_of_both_kinds() -> Te
         &path,
         ("127.0.0.1", 0),
         None,
-        stoe_server::sto::HostConfig::default(),
+        stoe_server::stoe::HostConfig::default(),
     )
     .await;
     let _ = std::fs::remove_file(&path);
 
     let Err(error) = started else {
-        return Err("the sto started".into());
+        return Err("the stoe started".into());
     };
     assert_eq!(
         error.to_string(),

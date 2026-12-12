@@ -5,7 +5,7 @@
 //! host asks beside: the ID a post's key was held under, and a step with
 //! its key as one write (decision 0035, point 2). The store in memory, the
 //! journal in a file and the store in SQLite are held to the same words
-//! here, call by call, so a sto is the same sto whichever keeps it.
+//! here, call by call, so a stoe is the same stoe whichever keeps it.
 
 mod support;
 
@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
-use stoe_engine::construct::Sto;
+use stoe_engine::construct::Stoe;
 use stoe_engine::define::Weave;
 use stoe_engine::{Arrival, Engine, Held, MemoryStore, Outcome};
 use stoe_host::{Keep, Served};
@@ -231,14 +231,14 @@ where
     Ok(())
 }
 
-/// The dev sto, written here, its records kept in `store`.
+/// The dev stoe, written here, its records kept in `store`.
 fn dev<S: Keep<Value>>(store: S) -> Result<Engine<Value, S>, Box<dyn Error>> {
     let mut parts = Weave::from_json(&support::dev())?
         .parts::<Value, ()>("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://dev.test".to_string();
-    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    Ok(Engine::new(sto, store))
+    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    Ok(Engine::new(stoe, store))
 }
 
 /// A work item, posted.

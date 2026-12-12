@@ -216,5 +216,5 @@ object to any line; an objection is a new decision.
   the owner. 22.18 is smaller: a sender names a state, and nothing is
   declared. A new item, 22.40, gives the JSON form its new shape before
   22.14 writes the verbs into it.
-- `specs/sto.md`: `LOOM-words` lists the words above, and
+- `specs/stoe.md`: `LOOM-words` lists the words above, and
   `LOOM-side-channel` says a sender may name any state.

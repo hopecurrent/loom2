@@ -1,10 +1,10 @@
 #!/bin/sh
 # scripts/work — do one piece of work in a git repository.
 #
-# The dev sto's host runs this as the `take` of its start, `queued`
+# The dev stoe's host runs this as the `take` of its start, `queued`
 # (examples/dev.json binds `work` to it):
 #
-#     sto --host examples/dev.json
+#     stoe --host examples/dev.json
 #
 # This is the outside part. It clones the repository, hands a checkout to
 # scripts/work-inside, which runs your agent and the tests, and afterwards
@@ -23,7 +23,7 @@
 #           allowed_paths  not read here: scripts/check reads them
 #
 # stdout  One JSON object, and nothing else: the whole record, which the
-#         sto puts in place of the one it handed over. It is the record's
+#         stoe puts in place of the one it handed over. It is the record's
 #         own fields, unchanged, and the work's:
 #           branch         the branch the work was pushed to
 #           head           the commit at its tip

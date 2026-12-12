@@ -1,14 +1,14 @@
-//! **`STOE-step`.** A dev sto and a ci sto, written here, stepped by hand.
+//! **`STOE-step`.** A dev stoe and a ci stoe, written here, stepped by hand.
 //!
-//! Each test builds the sto, keeps its records in a store in memory, and calls `Engine::step` at times the test chooses. No
+//! Each test builds the stoe, keeps its records in a store in memory, and calls `Engine::step` at times the test chooses. No
 //! test here sleeps, sets a timer or speaks HTTP: what arrives is handed in
 //! as an arrival, and the clock is a number.
 //!
 //! A record a test wants in a given state is held there from the time 0, as
-//! a sto holds the records it starts with; the steps do the rest.
+//! a stoe holds the records it starts with; the steps do the rest.
 //!
 //! **`STOE-timeout`.** A timeout is one more way out (decision 0011): the
-//! dev sto's lease is `after(lease)` on `leased`, and a state with no
+//! dev stoe's lease is `after(lease)` on `leased`, and a state with no
 //! timeout parks its records for as long as nothing arrives for them.
 
 use std::error::Error;
@@ -18,7 +18,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use stoe_core::Expr;
-use stoe_engine::construct::{Sto, StoParts};
+use stoe_engine::construct::{Stoe, StoeParts};
 use stoe_engine::define::Weave;
 use stoe_engine::{Arrival, Engine, MemoryStore, Outcome, Stepped};
 
@@ -26,10 +26,10 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 type Dev = Engine<Value, MemoryStore<Value>>;
 
-/// How long a lease lasts in the dev sto: thirty minutes.
+/// How long a lease lasts in the dev stoe: thirty minutes.
 const LEASE: Duration = Duration::from_secs(30 * 60);
 
-/// The dev sto: a queued work item is leased; a lease that runs out puts
+/// The dev stoe: a queued work item is leased; a lease that runs out puts
 /// it back in the queue; a returned result that is green is the candidate,
 /// or else is refused. `checking` has no way out.
 #[rustfmt::skip]
@@ -47,7 +47,7 @@ fn dev() -> Weave {
         .into()
 }
 
-/// The ci sto: a candidate in `testing` whose merge, type and lint checks
+/// The ci stoe: a candidate in `testing` whose merge, type and lint checks
 /// are all green is admitted, or else is rejected.
 #[rustfmt::skip]
 fn ci() -> Weave {
@@ -65,46 +65,46 @@ fn ci() -> Weave {
         .into()
 }
 
-/// How long the dev sto's lease lasts, in milliseconds: a record held from
+/// How long the dev stoe's lease lasts, in milliseconds: a record held from
 /// the time 0 has been in its state that long at this time.
 fn lease_ms() -> u64 {
     u64::try_from(LEASE.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// The sto `weave` makes, built and checked. A record sent to no
-/// state is placed at the start: in the dev sto, `queued`.
-fn sto<R: Serialize + 'static>(weave: Weave) -> Result<Sto<R>, String> {
-    let mut parts: StoParts<R> = weave.parts("dev").map_err(|errors| format!("{errors:?}"))?;
+/// The stoe `weave` makes, built and checked. A record sent to no
+/// state is placed at the start: in the dev stoe, `queued`.
+fn stoe<R: Serialize + 'static>(weave: Weave) -> Result<Stoe<R>, String> {
+    let mut parts: StoeParts<R> = weave.parts("dev").map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = format!("{}::stepped-test", parts.manifest.name);
-    parts.manifest.endpoint = "http://sto.test".to_string();
-    Sto::new(parts).map_err(|errors| format!("{errors:?}"))
+    parts.manifest.endpoint = "http://stoe.test".to_string();
+    Stoe::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 
-/// The dev sto with nothing held.
+/// The dev stoe with nothing held.
 fn dev_engine() -> Result<Dev, Box<dyn Error>> {
-    Ok(Engine::new(sto(dev())?, MemoryStore::new()))
+    Ok(Engine::new(stoe(dev())?, MemoryStore::new()))
 }
 
 /// The state a record written here is to be held in: what its `state`
-/// field says. The sto keeps the state beside the record (decision 0025,
+/// field says. The stoe keeps the state beside the record (decision 0025,
 /// point 8); the field is only how a test writes it.
 fn state_of(record: &Value) -> String {
     record["state"].as_str().unwrap_or_default().to_string()
 }
 
-/// The dev sto holding `record` alone, under the ID `1`, in the state its
+/// The dev stoe holding `record` alone, under the ID `1`, in the state its
 /// `state` field names, which it entered at the time 0.
 fn dev_holding(record: Value) -> Result<Dev, Box<dyn Error>> {
     let mut store = MemoryStore::new();
     store.insert(state_of(&record), record, 0);
-    Ok(Engine::new(sto(dev())?, store))
+    Ok(Engine::new(stoe(dev())?, store))
 }
 
-/// The ci sto holding `candidate` alone, under the ID `1`.
+/// The ci stoe holding `candidate` alone, under the ID `1`.
 fn ci_holding(candidate: Value) -> Result<Dev, Box<dyn Error>> {
     let mut store = MemoryStore::new();
     store.insert(state_of(&candidate), candidate, 0);
-    Ok(Engine::new(sto(ci())?, store))
+    Ok(Engine::new(stoe(ci())?, store))
 }
 
 /// Step with nothing arriving at `now`, and return the state `1` is left
@@ -129,7 +129,7 @@ where
     engine.store().get("1").map(|held| held.since)
 }
 
-/// A record of the dev sto in `state`, with the fields a work item has and
+/// A record of the dev stoe in `state`, with the fields a work item has and
 /// the one a work-result adds: whether it is green.
 fn record(state: &str, green: bool) -> Value {
     json!({
@@ -152,15 +152,15 @@ fn testing_candidate(lint_ok: bool) -> Value {
     })
 }
 
-/// **`STOE-step`** / **`STOE-host`** / **`STOE-timeout`.** A whole dev sto
+/// **`STOE-step`** / **`STOE-host`** / **`STOE-timeout`.** A whole dev stoe
 /// driven by a hand-held clock, with no sleeping, no timer, no HTTP: this
-/// test is the host. A work item arrives and is claimed; the sto returns
+/// test is the host. A work item arrives and is claimed; the stoe returns
 /// the moment its lease ends, and nothing before that moment moves it. The
 /// runner's result arrives, is held as a record of its own and becomes the
 /// candidate, and the work item stays as it was: no condition reads
 /// another record (decision 0019).
 #[test]
-fn stoe_step_a_whole_dev_sto_is_driven_by_a_hand_held_clock() -> TestResult {
+fn stoe_step_a_whole_dev_stoe_is_driven_by_a_hand_held_clock() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let mut dev = dev_engine()?;
     let state = |dev: &Dev, id: &str| {
@@ -172,7 +172,7 @@ fn stoe_step_a_whole_dev_sto_is_driven_by_a_hand_held_clock() -> TestResult {
     let arrived = dev.step(&[Arrival::handed(item)], &[], T)?;
     assert_eq!(arrived.outcomes, [Outcome::Accepted("1".to_string())]);
     assert_eq!(state(&dev, "1").as_deref(), Some("leased"));
-    // One leased record: the sto returns the moment its lease ends.
+    // One leased record: the stoe returns the moment its lease ends.
     let lease_ends = T + lease_ms();
     assert_eq!(arrived.wake, Some(lease_ends));
 
@@ -212,7 +212,7 @@ fn stoe_ladder_a_step_takes_a_queued_work_item_to_leased() -> TestResult {
 }
 
 /// **`STOE-timeout`.** A leased work item inside its lease does not move,
-/// however many steps run: staying is not an error. The sto returns the moment the lease ends, and
+/// however many steps run: staying is not an error. The stoe returns the moment the lease ends, and
 /// once the item has been leased for the lease length it is queued again:
 /// the lease running out is a timeout, and no one has to report it.
 #[test]

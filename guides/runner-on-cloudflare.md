@@ -1,7 +1,7 @@
 # The runner on Cloudflare
 
-> **The runner sto is gone (plan item 22.19, 2026-12-10).** The examples
-> are one sto now, `dev`: its start, `queued`, takes `work`, and
+> **The runner stoe is gone (plan item 22.19, 2026-12-10).** The examples
+> are one stoe now, `dev`: its start, `queued`, takes `work`, and
 > `checking` runs `check`. On a Worker each of the two commands runs in a
 > container that exists only while it runs, as
 > [`crates/worker/wrangler.jsonc`](../crates/worker/wrangler.jsonc) sets it
@@ -12,12 +12,12 @@
 > rewritten for `dev` in plan item 22.26; until then, read what follows
 > for how a container is reached and what it costs, and not for the steps.
 
-This guide takes the runner sto from your machine to a Cloudflare Worker,
+This guide takes the runner stoe from your machine to a Cloudflare Worker,
 where each piece of work is done in a container that exists only while the
 work runs. Nothing exists, and nothing is billed, between pieces of work.
 
 [`design/hosts.md`](../design/hosts.md) sets this beside the other places a
-sto runs, and says step by step what the Worker does with an effect.
+stoe runs, and says step by step what the Worker does with an effect.
 
 ## Where it stands
 
@@ -38,7 +38,7 @@ containers. **It has not been deployed.** On 2026-12-08 the local run showed:
 Not yet shown: the deploy itself, how long a container takes to start on
 Cloudflare, and the image being built and pushed to Cloudflare's registry.
 
-**Before you deploy:** a sto does not yet check who sent it a record. A
+**Before you deploy:** a stoe does not yet check who sent it a record. A
 runner on the open internet starts a container for anyone who posts a lease to
 it. Hold the deploy until that is in place, or keep the address private.
 
@@ -52,7 +52,7 @@ it. Hold the deploy until that is in place, or keep the address private.
 - A repository token that may read and write the repositories worked on. For
   GitHub, a fine-grained token with read and write on Contents, for those
   repositories only.
-- A dev sto the runner can reach, and that can reach the runner.
+- A dev stoe the runner can reach, and that can reach the runner.
 
 ## How it works
 
@@ -89,7 +89,7 @@ the Worker's configuration, not in the threading or the weave.
 There are two images:
 
 - **The base image**, [`containers/command/Dockerfile`](../containers/command/Dockerfile),
-  is Stoe's. It is Debian with curl and one script,
+  is stoe's. It is Debian with curl and one script,
   [`stoe-command`](../containers/command/stoe-command), as its entry. The
   entry asks the Worker for the command line and the envelope, runs
   `sh -c <command>` in the image's working directory, and sends back the
@@ -105,7 +105,7 @@ There are two images:
   amd64 is native, in a pipeline.
 
 - **Your image** starts `FROM stoe-command:local` and adds what your
-  commands need. It holds nothing else of Stoe's.
+  commands need. It holds nothing else of stoe's.
   [`containers/runner/Dockerfile`](../containers/runner/Dockerfile) is the
   runner's, as a worked example: git, jq, a C toolchain, Node, pi and Rust,
   and `scripts/work` where the threading says it is. In a container
@@ -141,7 +141,7 @@ GIT_TOKEN=your repository token
    `STOE_PLATFORM=linux/amd64 scripts/build-command-image`.
 2. In `crates/worker/wrangler.runner.jsonc`
    set `ENDPOINT` to the address the Worker will have, and in `HOST` the
-   dev sto's address, twice. Give the dev sto this Worker's address as an
+   dev stoe's address, twice. Give the dev stoe this Worker's address as an
    upstream for `work-result`, and in its `notify`.
 3. Log in, and put the two secrets:
 
@@ -179,9 +179,9 @@ The work item's `repository` must be an HTTPS address on `GIT_ORIGIN`, as
    curl https://your-runner-address/.well-known/stoe.json
    ```
 
-2. Post a work item to the dev sto, as in the README's "Run it yourself",
+2. Post a work item to the dev stoe, as in the README's "Run it yourself",
    with `repository` set to an HTTPS address on the git host.
-3. Ask the dev sto where the work stands. It should reach `done`, and the
+3. Ask the dev stoe where the work stands. It should reach `done`, and the
    repository should have a `work/<id>` branch:
 
    ```bash
@@ -219,8 +219,8 @@ whose build downloads something will fail until that host is allowed in
 
 Two limits to know. The agent runs in the same container as the command,
 so it can push to a `work/` branch of that repository itself, and it can
-say the command has ended before it has; the dev sto's gate and the ci
-sto check what comes back, and the runner's word is not trusted for more
+say the command has ended before it has; the dev stoe's gate and the ci
+stoe check what comes back, and the runner's word is not trusted for more
 than that. And a start that is lost because the Worker was dropped between
 the step and the container is not made again: the lease runs out and the
 work is leased again.
@@ -291,7 +291,7 @@ Cloudflare's published prices on 2026-12-08.
 
 ## Why part of it is JavaScript
 
-The sto and its host are Rust, the same crate as before. The class that
+The stoe and its host are Rust, the same crate as before. The class that
 owns a container, and its ways out, are about 350 lines of JavaScript
 in [`crates/worker/runner/index.js`](../crates/worker/runner/index.js):
 workers-rs 0.9 can start and destroy a container but cannot intercept what

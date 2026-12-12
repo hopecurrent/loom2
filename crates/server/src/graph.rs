@@ -1,8 +1,8 @@
-//! `sto graph`: print a weave as Mermaid, DOT or SVG, to be read by a
+//! `stoe graph`: print a weave as Mermaid, DOT or SVG, to be read by a
 //! person (item 24.17).
 //!
 //! The drawing is made by [`stoe_tools::graph`], in this process, from the
-//! weave alone; this file reads the weave, says its faults as `sto check`
+//! weave alone; this file reads the weave, says its faults as `stoe check`
 //! says them, and lays the DOT out as SVG inside the binary.
 
 use std::io::{Read, Write};
@@ -13,7 +13,7 @@ use stoe_tools::graph::Drawing;
 
 use crate::check::print_said;
 
-/// What `sto graph` writes the drawing in (decision 0026).
+/// What `stoe graph` writes the drawing in (decision 0026).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Format {
     /// Mermaid's stateDiagram-v2.
@@ -24,7 +24,7 @@ pub enum Format {
     Svg,
 }
 
-/// `sto graph <weave>`: read the weave, from `stdin` when it is `-`, print
+/// `stoe graph <weave>`: read the weave, from `stdin` when it is `-`, print
 /// it to `out` in `format`, and return 0, every state and every way out
 /// drawn. A weave with faults, or that is not one, prints each fault to
 /// `err` as [`crate::check::check`] prints it to its `out`,
@@ -48,7 +48,7 @@ pub fn draw(
         Ok(text) => text,
         Err(error) => {
             // Nowhere is left to say that stderr could not be written.
-            let _ = writeln!(err, "sto: {weave}: {error}");
+            let _ = writeln!(err, "stoe: {weave}: {error}");
             return 2;
         }
     };
@@ -77,8 +77,8 @@ pub fn draw(
 }
 
 /// The DOT `dot` laid out and drawn as SVG by `layout-rs`, inside the
-/// binary: no program outside it and nothing from the network. `sto
-/// dash` draws each sto's weave with it too.
+/// binary: no program outside it and nothing from the network. `stoe
+/// dash` draws each stoe's weave with it too.
 pub fn svg(dot: &str) -> Result<String, String> {
     let parsed = layout::gv::DotParser::new(dot)
         .process()

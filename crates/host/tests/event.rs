@@ -288,7 +288,7 @@ fn stoe_gone_is_one_line_with_the_state_it_left() {
     };
     assert_eq!(
         gone_line(&gone),
-        r#"sto: a record left "done" for nowhere and is gone"#
+        r#"stoe: a record left "done" for nowhere and is gone"#
     );
 }
 

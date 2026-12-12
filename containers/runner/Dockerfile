@@ -1,10 +1,10 @@
-# A worked example: the image the dev sto on a Worker runs its commands in.
+# A worked example: the image the dev stoe on a Worker runs its commands in.
 #
 # It starts from the base image, which holds the entry that runs a leaf's
 # command (containers/command/Dockerfile; build it first, with
-# scripts/build-command-image). Everything below is the dev sto's own:
+# scripts/build-command-image). Everything below is the dev stoe's own:
 # what its commands, `scripts/work` and `scripts/check`, need to do a piece
-# of work and check it. Nothing below is Stoe's.
+# of work and check it. Nothing below is stoe's.
 #
 # The threading binds `work` to the command `scripts/work` and `check`
 # to `scripts/check`. A command runs in the working directory, /work, so

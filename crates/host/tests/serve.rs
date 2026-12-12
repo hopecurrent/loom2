@@ -1,7 +1,7 @@
 //! What a sender is told of the step that took its record.
 //!
 //! **`STOE-http-submit`.** A store that could not keep the record is the
-//! sto's own failure, replied with 500; a record the gate refused is still
+//! stoe's own failure, replied with 500; a record the gate refused is still
 //! the sender's, replied with 422.
 
 use std::error::Error;
@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use stoe_core::Exited;
-use stoe_engine::construct::{Sto, StoParts};
+use stoe_engine::construct::{Stoe, StoeParts};
 use stoe_engine::define::Weave;
 use stoe_engine::{Engine, Held, MemoryStore, Outcome, StepError, Store};
 use stoe_host::serve;
@@ -65,7 +65,7 @@ fn stoe_http_submit_a_refusal_is_still_a_gate_error() {
 }
 
 /// **`STOE-http-submit`.** A sender is never told a record is held when
-/// the step gave no outcome for it: that is the sto's own failure, 500.
+/// the step gave no outcome for it: that is the stoe's own failure, 500.
 #[test]
 fn stoe_http_submit_no_outcome_is_a_local_failure() {
     let error = verdict::<Full>(Ok(None));
@@ -149,7 +149,7 @@ fn stoe_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
 /// SHA-256 of its bytes, in lower-case hex. A weave handed as parts alone
 /// has no `sha256`.
 #[test]
-fn health_says_the_sto_runs_and_what_it_is() {
+fn health_says_the_stoe_runs_and_what_it_is() {
     use stoe_host::serve::{HEALTH_PATH, HEALTH_TYPE, Reply, WeaveId, release_id, sha256};
 
     // The FIPS 180-2 example: "abc".
@@ -229,15 +229,15 @@ impl Serialize for Unprintable {
 /// not served as `null`: `serve::held` is an error naming it.
 #[test]
 fn stoe_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
-    let mut parts: StoParts<Unprintable> = post()
+    let mut parts: StoeParts<Unprintable> = post()
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
-    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let stoe = Stoe::new(parts).map_err(|errors| format!("{errors:?}"))?;
     let held = Held::new("p1", "shelved", Unprintable {}, 100);
     let mut store = MemoryStore::new();
     let Ok(()) = store.save(held, None);
-    let engine = Engine::new(sto, store);
+    let engine = Engine::new(stoe, store);
 
     let Err(error) = serve::held(&engine) else {
         return Err("a record that cannot be written was served".into());

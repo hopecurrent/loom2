@@ -1,6 +1,6 @@
 #!/bin/sh
 # Taken in `reviewing`. Handed the idea on standard input; prints the idea
-# with `verdict` and `comments` added, and the sto keeps what it prints.
+# with `verdict` and `comments` added, and the stoe keeps what it prints.
 # Every angle looks at the idea, and all they say comes back at once. An
 # angle is a file in angles/. What the owner has ruled for an angle is
 # beside it, in <angle>.rulings, and is read before the angle is asked.

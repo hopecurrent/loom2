@@ -1,8 +1,8 @@
-# Running a sto
+# Running a stoe
 
-A sto is started from a weave's file, `sto <weave>`, or from a threading,
-`sto --host <threading>`. This guide says what a threading holds, what a
-sto serves, how it fails, and where it runs.
+A stoe is started from a weave's file, `stoe <weave>`, or from a threading,
+`stoe --host <threading>`. This guide says what a threading holds, what a
+stoe serves, how it fails, and where it runs.
 [Weavecode](weavecode.md) says what a weave holds.
 
 ## A threading
@@ -10,11 +10,11 @@ sto serves, how it fails, and where it runs.
 A threading is everything a host is told, as data: how one weave is
 deployed in one place. This is [`examples/dev.json`](../examples/dev.json),
 the threading of
-[`examples/weaves/dev.sto.json`](../examples/weaves/dev.sto.json):
+[`examples/weaves/dev.stoe.json`](../examples/weaves/dev.stoe.json):
 
 ```json
 {
-  "weave": "weaves/dev.sto.json",
+  "weave": "weaves/dev.stoe.json",
   "port": 3000,
   "data": "dev.journal",
   "leaves": {
@@ -55,7 +55,7 @@ A host listens on `127.0.0.1` unless it is told another address: anyone
 who can reach the port can post a record, and so have a command run.
 `--listen 0.0.0.0` listens on every interface.
 
-## What a sto serves
+## What a stoe serves
 
 | request | what it does |
 |---|---|
@@ -75,31 +75,31 @@ record posted, refused, moved or gone, and a command started or ended.
 Each carries the fields of its record that the weave names, up to 16 KiB.
 An adapter that fails stops nothing.
 
-`sto dash <threading>…` serves one page on `127.0.0.1:3001` that shows
-each sto's health, its drawing with the records in each state, a record's
+`stoe dash <threading>…` serves one page on `127.0.0.1:3001` that shows
+each stoe's health, its drawing with the records in each state, a record's
 log, and what happened. It reads ClickHouse as the reader
 `CLICKHOUSE_READER_USER` and `CLICKHOUSE_READER_KEY` hold
 ([`adapters/README.md`](../adapters/README.md)).
 
-## When a sto fails
+## When a stoe fails
 
 Three things can fail, and each gets its own reply. **Input** goes back
 to the caller: the record is not held, and the reply says why. A
 **local** failure (the store) fails the step, and no move is kept. A
-**construction** failure stops the process: a sto either starts valid, or
+**construction** failure stops the process: a stoe either starts valid, or
 does not start, and it says every fault it found.
 
 Nothing fails quietly. There is no fourth result that means "nothing
 happened".
 
-## Where a sto runs
+## Where a stoe runs
 
 The same weave runs in each of these places. What differs is the
 threading.
 
 | place | how far it was proved |
 |---|---|
-| a laptop, the `sto` binary | `./check` on every commit; the examples by hand |
+| a laptop, the `stoe` binary | `./check` on every commit; the examples by hand |
 | a laptop, each command in the weave's image | by test, and once with real Docker |
 | Fly.io: the host inside the weave's image | the image run locally the way Fly.io would (`scripts/test-fly-image`); no real deploy |
 | a Cloudflare Worker: one Durable Object, a command in a container | run locally under `wrangler dev`; never on Cloudflare |

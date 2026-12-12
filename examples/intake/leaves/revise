@@ -1,7 +1,7 @@
 #!/bin/sh
 # Taken in `revising`. Handed the idea, with the comments `review` added,
 # on standard input; prints the idea revised, with `round` one more and its
-# verdict and comments gone, and the sto keeps what it prints. It is the
+# verdict and comments gone, and the stoe keeps what it prints. It is the
 # same idea, and goes back to the start. A stand-in reviser: it can deal
 # with one kind of comment, and exits 1 for any other.
 given=$(cat)
