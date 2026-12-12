@@ -510,9 +510,7 @@ pub fn step_record<R>(
 where
     R: Serialize,
 {
-    let at = Times::at(now).entered(held.since);
-    let row = open_row(sto.table, &held.state, held.record(), None, None, &(), at);
-    take(sto, held, row, now)
+    tried(sto, held, None, None, now)
 }
 
 /// **`STOE-exit`.** Step one record at the time `now` when its state's
@@ -548,19 +546,32 @@ pub fn step_after<R>(
 where
     R: Serialize,
 {
+    tried(sto, held, Some(exited), came_back, now)
+}
+
+/// `held`'s ways out tried at the time `now`, after its command ended as
+/// `exited` when it did, the first open one taken: what [`step_record`]
+/// and [`step_after`] share. After a command, a record that takes none is
+/// gone.
+fn tried<R: Serialize>(
+    sto: &Defined<'_, R>,
+    held: Held<R>,
+    exited: Option<Exited>,
+    came_back: Option<&Value>,
+    now: u64,
+) -> Result<RecordStep<R>, Unwritable> {
     let at = Times::at(now).entered(held.since);
     let row = open_row(
         sto.table,
         &held.state,
         held.record(),
-        Some(exited),
+        exited,
         came_back,
         &(),
         at,
     );
-    let gone = row.is_none();
     let mut step = take(sto, held, row, now)?;
-    step.gone = gone;
+    step.gone = exited.is_some() && row.is_none();
     Ok(step)
 }
 

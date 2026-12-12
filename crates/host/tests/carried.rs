@@ -110,12 +110,14 @@ fn said(host: &mut Hosted) -> Vec<String> {
     host.fetch(&post("q", &question(), None), 1_000);
     let asked = host.commands();
     for started in &asked {
-        host.command_ended(started.number, &ran(0, &answer()), 2_000);
+        let (kept, _) = host.command_ended(started.number, &ran(0, &answer()), 2_000);
+        assert_eq!(kept, Ok(()));
     }
     host.fetch(&post("r", &question(), Some("nowhere")), 3_000);
     host.fetch(&post("g", &question(), Some("once")), 4_000);
     for started in host.commands() {
-        host.command_ended(started.number, &ran(1, &json!({})), 5_000);
+        let (kept, _) = host.command_ended(started.number, &ran(1, &json!({})), 5_000);
+        assert_eq!(kept, Ok(()));
     }
     host.deliveries()
         .into_iter()

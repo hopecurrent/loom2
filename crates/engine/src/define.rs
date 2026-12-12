@@ -782,13 +782,10 @@ impl Exit {
 
     /// `"event"` on the way out just written; see [`State::event`].
     #[must_use]
-    pub fn event<F: Into<String>>(
-        mut self,
-        name: &str,
-        fields: impl IntoIterator<Item = F>,
-    ) -> Self {
-        self.state.weave.name_last(name, fields);
-        self
+    pub fn event<F: Into<String>>(self, name: &str, fields: impl IntoIterator<Item = F>) -> Self {
+        Self {
+            state: self.state.event(name, fields),
+        }
     }
 
     /// The next way out after the command; see [`State::completed`].

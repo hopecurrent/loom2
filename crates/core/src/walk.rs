@@ -41,7 +41,10 @@ pub fn way_out<R, P>(
     params: &P,
     at: impl Into<Times>,
 ) -> WayOut {
-    ladder(table, state, record, None, None, params, at.into())
+    opened(
+        table,
+        open_row(table, state, record, None, None, params, at),
+    )
 }
 
 /// **`STOE-exit`** / **`STOE-ladder`.** The way out a step takes for one
@@ -67,15 +70,8 @@ pub fn way_out_after<R, P>(
     params: &P,
     at: impl Into<Times>,
 ) -> WayOut {
-    ladder(
-        table,
-        state,
-        record,
-        Some(exited),
-        came_back,
-        params,
-        at.into(),
-    )
+    let row = open_row(table, state, record, Some(exited), came_back, params, at);
+    opened(table, row)
 }
 
 /// **`STOE-ladder`** / **`STOE-exit`.** Where the row [`way_out`] or
@@ -103,21 +99,9 @@ pub fn open_row<R, P>(
     })
 }
 
-/// The one loop of [`way_out`] and [`way_out_after`]: the first open row out
-/// of `state`, where a row after a command is open only when
-/// `exited` is how it says the command ended. Each guard is handed
-/// `came_back`.
-fn ladder<R, P>(
-    table: &[Transition<R, P>],
-    state: &str,
-    record: &R,
-    exited: Option<Exited>,
-    came_back: Option<&Value>,
-    params: &P,
-    at: Times,
-) -> WayOut {
-    let open = open_row(table, state, record, exited, came_back, params, at);
-    match open.and_then(|index| table.get(index)) {
+/// The way out that is row `row` of `table`, as [`open_row`] found it.
+fn opened<R, P>(table: &[Transition<R, P>], row: Option<usize>) -> WayOut {
+    match row.and_then(|index| table.get(index)) {
         Some(row) => WayOut::Open {
             event: row.event.clone(),
             new_state: row.to.clone(),
