@@ -39,6 +39,9 @@
 > `said`.
 >
 > 2026-12-12: §2.10 for decision 0046 (item 35.2): `STOL-hears` is new.
+>
+> 2026-12-12: §1 and §2.7 for decision 0046 (item 35.3): what a state runs
+> is a **call**, once a leaf. `STOL-leaf` keeps its id, as tests cite it.
 
 A stol is a mechanical gate: it consumes records, checks them against a
 declared set of rules, and produces records that become input for other stols.
@@ -57,12 +60,12 @@ orchestrator. The graph may have cycles.
 | entry state | a state a record may arrive in; the weave names them and the host binds each source and type to one |
 | input | the arriving record, as read for one step by the record it names |
 | guard | a pure predicate: `(record, input, params, now) → error string or pass` |
-| step | the one call into the engine: `(arrivals, now) → (produced, an outcome per arrival, next wake time)` |
+| step | the one function of the engine: `(arrivals, now) → (produced, an outcome per arrival, next wake time)` |
 | host | what calls `step`, does the IO and keeps the records: a binary, a Worker |
 | weave | everything that makes one stol that stol: its states and their ways out, its entry states, what it consumes and produces. Data |
 | threading | what a host is told about where things are, as data |
 | effect | something a transition asks for, returned from `step` for the host to carry out |
-| leaf | where a stol touches something that is not a stol: the command that carries out an effect |
+| call | where a stol touches something that is not a stol: the command that carries out an effect, written `run`, `take` or `query`; once "leaf" |
 | run | a transition's word that it has an effect carried out: `run(effect, [results])` |
 | result | what an effect's command gives back: a record of one of the types its run declares |
 | failure | the record that says an effect's command broke, `failed(effect)`; only the host makes it |
@@ -170,7 +173,7 @@ Overtaken by decision 0019; removed in 22.25.
 
 ### 2.5 Step
 
-**`STOL-step`.** The engine MUST offer one call, `step`: given the records
+**`STOL-step`.** The engine MUST offer one function, `step`: given the records
 that arrived and the time now, and how each command it started ended, it
 returns the records produced, an outcome for each arrival, and the time at
 which it next needs to be called. The engine MUST NOT do IO and MUST NOT
@@ -237,7 +240,7 @@ NOT hold stol logic: it MUST NOT choose transitions, evaluate guards or move
 a record from one state to another. Binding sources to entry states
 (`STOL-entry`) and reading a command's result against its run
 (`STOL-result`) are the host's. A host MAY call `step` more often than
-needed, and MAY lose a call; neither changes where records end up. After a
+needed, and MAY miss one; neither changes where records end up. After a
 crash a host MUST be able to resume from its store alone.
 
 **`STOL-writer`.** At any moment at most one `step` MUST be writing a given
@@ -261,10 +264,10 @@ state each source's records arrive in (`STOL-entry`), where the stol serves,
 where its records are kept, whom to notify, and a command for an effect when
 it names one (`STOL-command`).
 
-### 2.7 Effects, leaves and results
+### 2.7 Effects, calls and results
 
 **`STOL-leaf`.** Where a stol touches something that is not a stol, an
-effect MUST be carried out by a leaf, and a leaf is a command. Anything else
+effect MUST be carried out by a call, and a call is a command. Anything else
 that does work for a weave is a stol, reached as any stol is: by its
 endpoint, through records. The host MUST give the command the effect's record
 on its standard input, and MUST end it when its time limit passes. Where a

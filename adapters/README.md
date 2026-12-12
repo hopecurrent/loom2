@@ -251,7 +251,7 @@ dynamic path of `data`, read as `data.record.<field>`. A path that holds
 values of more than one type is read with a type named, as `::String`:
 
 ```sql
--- What the model calls of each model took in, from weaves that put the
+-- What each model took in, from weaves that put the
 -- model and its usage in the record and say them on a way out:
 -- "says": { "answered": ["model", "usage"] }.
 SELECT data.record.model::String AS model,
