@@ -19,6 +19,9 @@ scripts/duplicates --check
 echo "== clippy, with the workspace's denied lints"
 cargo clippy --workspace --all-targets -- -D warnings
 
+echo "== the documents of the crates build, every link resolved (finding 137)"
+RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --workspace
+
 echo "== stoe-core builds for WebAssembly"
 cargo check -p stoe-core --target wasm32-unknown-unknown
 cargo check -p stoe-engine --target wasm32-unknown-unknown

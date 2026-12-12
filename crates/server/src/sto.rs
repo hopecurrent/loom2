@@ -29,7 +29,7 @@
 //!   not run again when it starts: the state's `after` is the record's way
 //!   out.
 //! - **deliver** (decision 0025). Each event the host says
-//!   ([`Host::deliveries`](shared::Host::deliveries)) is queued for the adapters it names ([`events`]):
+//!   ([`Host::deliveries`](shared::Host::deliveries)) is queued for the adapters it names ([`events`](crate::events)):
 //!   delivering never waits.
 //! - **wake.** One task sleeps until the time the host last asked for, and
 //!   calls [`Host::alarm`](shared::Host::alarm). With no time it calls nothing: a sto with
@@ -98,7 +98,7 @@ pub struct HostConfig {
     /// The token every request but `GET /health` must carry; none serves
     /// every request. The host checks it ([`Host::fetch`](shared::Host::fetch)).
     pub token: Option<Token>,
-    /// Who is told each event the host says ([`events`]): none when empty.
+    /// Who is told each event the host says ([`events`](crate::events)): none when empty.
     pub adapters: Vec<Settled>,
     /// How much of the end of one command's stderr is kept, in bytes, in
     /// the record's log and in the events: the threading's `log_keep`.

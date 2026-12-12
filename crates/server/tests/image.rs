@@ -47,8 +47,17 @@ impl Weave {
         let weave = Self(folder);
         std::fs::write(weave.0.join("weave.json"), written.to_string())?;
         weave.script("leaves/named", "grep -q '\"ok\":true'")?;
+        // A `kill` waits until the `run` of the container it names has
+        // written its line, or 30 seconds, so a host that kills a command
+        // at its limit before the fake has written that line is still seen
+        // to have run it (finding 118). The host waits for `docker kill`
+        // before it kills the client's group.
         let docker = format!(
-            "line=\n\
+            "if [ \"$1\" = kill ]; then\n\
+             n=0\n\
+             until grep -qF \"[--name][$2]\" '{log}' 2>/dev/null || [ $n -ge 600 ]; do sleep 0.05; n=$((n+1)); done\n\
+             fi\n\
+             line=\n\
              e=\n\
              for a in \"$@\"; do\n\
              line=\"$line[$a]\"\n\
@@ -325,15 +334,15 @@ async fn stoe_command_in_an_image_past_its_limit_has_its_container_killed() -> T
 
     let states = settled(&base, &[json!({})], 1, &["slow"]).await?;
     assert_eq!(states, ["no"]);
-    // The fake writes its line when it starts, which on a busy machine may
-    // be after the kill: the two calls are found by what they say.
+    // The fake's `kill` waits for the `run` it names to write its line, so
+    // the two come in this order however busy the machine is.
     let calls = weave.calls();
-    let name = calls
-        .iter()
-        .find_map(|call| name_in(call))
-        .ok_or_else(|| format!("docker run was not called: {calls:?}"))?;
-    assert!(calls.contains(&format!("[kill][{name}]")), "{calls:?}");
     assert_eq!(calls.len(), 2, "{calls:?}");
+    let name = calls
+        .first()
+        .and_then(|call| name_in(call))
+        .ok_or_else(|| format!("docker run was not called first: {calls:?}"))?;
+    assert_eq!(calls.get(1), Some(&format!("[kill][{name}]")), "{calls:?}");
     drop(process);
     Ok(())
 }

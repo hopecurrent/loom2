@@ -343,7 +343,7 @@ where
     }
 
     /// Hold every line `work` writes, and write them, with the key, as one
-    /// line ([`Line::Step`]). When `work` fails, or the line cannot be
+    /// line (`Line::Step`). When `work` fails, or the line cannot be
     /// written, nothing is written and the store holds what it held before.
     fn one_write<E>(
         engine: &mut Engine<R, Self>,
