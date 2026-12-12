@@ -42,6 +42,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use stoe_core::{Exited, Opened};
 
+use crate::carry::{Carried, Carry};
 use crate::construct::{Line, Sto, Verb};
 use crate::record::{
     Arrival, Entry, Held, RecordStep, Unreadable, Unwritable, came_back, place, step_after,
@@ -206,6 +207,13 @@ pub struct Moved {
     /// out of time ([`Ending::timed_out`]); never a reason that is not a
     /// move's.
     pub reason: Reason,
+    /// The name of the way out's `event`, when it has one (decision 0039,
+    /// point 9).
+    pub event: Option<String>,
+    /// The fields the weave names, at its top and on the way out taken,
+    /// that the record has, as it stands after the move: after a `take`
+    /// (decision 0039, point 7). Empty when it names none.
+    pub record: Carried,
 }
 
 /// **`STOE-gone`.** A record a step let go (decision 0025).
@@ -215,6 +223,21 @@ pub struct Gone {
     pub id: String,
     /// The state it left.
     pub from: String,
+    /// The fields the weave names at its top that the record had as it was
+    /// let go, after a `take` (decision 0039).
+    pub record: Carried,
+}
+
+/// An ending a step showed to a record: the command's number, and the
+/// fields the weave names at its top that the record has as the step
+/// left it, after a `take`, so the event that says the command ended
+/// carries them (decision 0039, point 4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    /// The command's number, as its [`Ended`] said it.
+    pub number: u64,
+    /// The named fields of its record, as the step left it.
+    pub record: Carried,
 }
 
 /// What one step came to.
@@ -237,6 +260,10 @@ pub struct Stepped {
     /// command ended a way with no way out written, or none open. Nothing
     /// else of it is said or kept.
     pub gone: Vec<Gone>,
+    /// Each ending shown to a record, in the order the endings were given,
+    /// with the named fields of its record as the step left it. An ending
+    /// shown to nothing is not here.
+    pub shown: Vec<Shown>,
     /// When `step` next needs to be called, in Unix milliseconds: the
     /// earliest wake time among the sto's records. `None` when no record
     /// needs looking at until something arrives.
@@ -413,6 +440,7 @@ where
         let mut outcomes = Vec::with_capacity(arrivals.len());
         let mut gone = Vec::new();
         let mut moved = Vec::new();
+        let mut shown = Vec::new();
         // The records that arrived, moved, or were told their command
         // ended in this step: the timer does not try them again.
         let mut stepped: HashSet<String> = HashSet::new();
@@ -466,7 +494,7 @@ where
             let wake = wake_of(&sto, &as_placed, now);
             self.store.save(as_placed, wake).map_err(StepError::Store)?;
             if step.moved {
-                moved.extend(Moved::logged(state, &mut step, now, None));
+                moved.extend(Moved::logged(state, &mut step, sto.carry, now, None));
                 started.extend(save(&mut self.store, step).map_err(StepError::Store)?);
             }
             outcomes.push(Outcome::Accepted(id));
@@ -509,6 +537,11 @@ where
             }
             let mut step = step_after(&sto, held, exited, brought.as_ref(), now)
                 .map_err(StepError::Unwritable)?;
+            let record = sto.carry.of(step.held.record(), &[]);
+            shown.push(Shown {
+                number: end.number,
+                record: record.clone(),
+            });
             // Nowhere to go: the record is let go, and nothing of it is
             // kept, the record `take` printed and its log included: the log
             // goes when the record goes (decision 0024).
@@ -519,6 +552,7 @@ where
                 gone.push(Gone {
                     id: step.held.id().to_string(),
                     from,
+                    record,
                 });
                 continue;
             }
@@ -526,7 +560,7 @@ where
                 line,
                 ending: &end.ending,
             };
-            moved.extend(Moved::logged(&from, &mut step, now, Some(ran)));
+            moved.extend(Moved::logged(&from, &mut step, sto.carry, now, Some(ran)));
             // A record no exit moved or replaced is as it was: there is
             // nothing to save.
             if step.moved || replaced {
@@ -540,7 +574,7 @@ where
             }
             let from = held.state.clone();
             let mut step = step_record(&sto, held, now).map_err(StepError::Unwritable)?;
-            moved.extend(Moved::logged(&from, &mut step, now, None));
+            moved.extend(Moved::logged(&from, &mut step, sto.carry, now, None));
             started.extend(save(&mut self.store, step).map_err(StepError::Store)?);
         }
 
@@ -549,6 +583,7 @@ where
             outcomes,
             moved,
             gone,
+            shown,
             wake: self.store.next_wake().map_err(StepError::Store)?,
         })
     }
@@ -564,10 +599,13 @@ struct Ran<'a> {
 impl Moved {
     /// The move `step` made out of `from` at `now`, when it made one, also
     /// written in the log of the record it moved (decision 0025, point 6),
-    /// with the command it came after, when it `ran` one.
-    fn logged<R>(
+    /// with the command it came after, when it `ran` one. It carries what
+    /// `carry` names of the record as it stands after the move, and the
+    /// way out's `event` (decision 0039).
+    fn logged<R: Serialize>(
         from: &str,
         step: &mut RecordStep<R>,
+        carry: &Carry,
         now: u64,
         ran: Option<Ran<'_>>,
     ) -> Option<Self> {
@@ -577,11 +615,15 @@ impl Moved {
         if ran.as_ref().is_some_and(|ran| ran.ending.timed_out) && reason == Reason::Failed {
             reason = Reason::TimedOut;
         }
+        let way = step.row.and_then(|row| carry.way(row));
+        let more = way.map_or(&[][..], |way| way.fields.as_slice());
         let moved = Self {
             id: step.held.id().to_string(),
             from: from.to_string(),
             to: step.held.state.clone(),
             reason,
+            event: way.map(|way| way.name.clone()),
+            record: carry.of(step.held.record(), more),
         };
         let mut entry = Entry {
             at: now,

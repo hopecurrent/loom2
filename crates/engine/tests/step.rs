@@ -613,6 +613,7 @@ fn stoe_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         [Gone {
             id: "2".to_string(),
             from: "shelved".to_string(),
+            record: Default::default(),
         }]
     );
     let numbers: Vec<u64> = second.started.iter().map(|s| s.number).collect();

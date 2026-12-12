@@ -40,6 +40,8 @@ import (
 	weavecode!: 1
 	// STOE-start. The state a record that comes in is placed in.
 	start!: #Name
+	// The fields of the record every event about it carries (decision 0039).
+	event?: #Carried
 	// Each state, its command and its ways out. A state that a way out
 	// goes to is a state of the sto even when it is not written here.
 	// A state's name is any string but the empty one, held here by a
@@ -148,12 +150,15 @@ _verbs: ["run", "take", "query"]
 
 // #Way is one way out (decision 0021). Exactly one of `go`, `otherwise`,
 // `completed` and `failed` says where it goes; `go` may have `when` or
-// `after` beside it, `completed` and `failed` may have `when`.
+// `after` beside it, `completed` and `failed` may have `when`. Any may
+// have `event`.
 #Way: #Go | #Otherwise | #Completed | #Failed
 
 #Go: close({
 	// The state the record goes to.
 	go: #Name
+	// What the move that takes this way out says more (decision 0039).
+	event?: #Said
 	// The guard: the way out is open when it holds.
 	when?: #Expr
 	// The way out is open once the record has been in the state this long.
@@ -167,6 +172,8 @@ _verbs: ["run", "take", "query"]
 #Otherwise: close({
 	// The state the record goes to when no way out above is open.
 	otherwise: #Name
+	// What the move that takes this way out says more (decision 0039).
+	event?: #Said
 })
 
 #Completed: close({
@@ -174,6 +181,8 @@ _verbs: ["run", "take", "query"]
 	completed: #Name
 	// The guard: the way out is open when it holds.
 	when?: #Expr
+	// What the move that takes this way out says more (decision 0039).
+	event?: #Said
 })
 
 #Failed: close({
@@ -181,6 +190,25 @@ _verbs: ["run", "take", "query"]
 	failed: #Name
 	// The guard: the way out is open when it holds.
 	when?: #Expr
+	// What the move that takes this way out says more (decision 0039).
+	event?: #Said
+})
+
+// #Carried is the `event` at the top of a weave (decision 0039): the
+// fields of the record, each by its name at the record's top level, that
+// every event about a record carries in `data.record`, those it has.
+#Carried: close({
+	// The fields every event about a record carries.
+	fields!: [...string]
+})
+
+// #Said is a way out's `event` (decision 0039): the move's name, said as
+// `data.event` of the `moved` of that move, and the fields it carries more.
+#Said: close({
+	// The move's name: never an event's `type`.
+	name!: string & !=""
+	// The fields of the record this move carries beside those at the top.
+	fields?: [...string]
 })
 
 // #Expr is a condition (STOE-guard): an object with exactly one key.

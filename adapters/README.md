@@ -4,7 +4,7 @@ An adapter is told each event a host says: a command handed the event on
 its stdin, or an address the event is posted to (decision 0025, point 2).
 A threading lists them under `adapters`. Each event is a CloudEvent,
 version 1.0, as JSON; `adapters/examples.jsonl` holds one of each of the
-six types.
+six types, then four that carry fields of their record (decision 0039).
 
 | file | what it is |
 |---|---|
@@ -12,7 +12,7 @@ six types.
 | `clickhouse/migrations/` | the table `stoe_events`, for the address below, and `stoe_users_in_use`, as the changes that make them, in order |
 | `clickhouse/schema.sql` | what those changes leave in the database, written by dbmate, never by hand |
 | `clickhouse/setup` | makes a ClickHouse ready for the events: the table, the users that write and read, their keys, and the address |
-| `examples.jsonl` | six example events, one of each type |
+| `examples.jsonl` | ten example events: one of each type, then four that carry fields of their record |
 
 ## A file
 
@@ -85,7 +85,8 @@ The proof is a test, not a step run on a service:
 `crates/server/tests/clickhouse.rs` starts a ClickHouse in Docker, runs
 `table`, `users`, `credentials` and `address`, posts every event of
 `examples.jsonl` as a writer, reads each back as a reader with each field
-in its column, and shows the writer may not read, the reader may not
+in its column and what the record carried whole, sums a carried number by
+a carried name, and shows the writer may not read, the reader may not
 write, and a new key leaves the user in use working. `./check` runs it,
 here and in the pipeline.
 
@@ -222,6 +223,31 @@ FROM stoe_events
 WHERE type = 'stoelzl.command.ended'
 GROUP BY data.command;
 ```
+
+### What a weave names
+
+A weave may name fields of its records (decision 0039). An event then
+carries those the record has in `data.record`, the `moved` of a way out
+with an `event` carries that way's name in `data.event`, and an event
+whose named fields were past 16 KiB says `data.record_cut` in place of
+`record`. The table takes them as it is, with no migration: each is a
+dynamic path of `data`, read as `data.record.<field>`. A path that holds
+values of more than one type is read with a type named, as `::String`:
+
+```sql
+-- What the model calls of each model took in, from weaves that put the
+-- model and its usage in the record and name them on a way out.
+SELECT data.record.model::String AS model,
+       sum(data.record.usage.in::UInt64) AS tokens_in,
+       count() AS answers
+FROM stoe_events
+WHERE type = 'stoelzl.record.moved' AND data.event = 'model-answered'
+GROUP BY model
+ORDER BY model;
+```
+
+`data.^record` reads the record's fields as one object. A store with
+fixed columns would map the two keys in its own folder here.
 
 An event sent twice (a retry after a lost answer) may be dropped as a
 repeated insert, where the table keeps a deduplication log as ClickHouse
