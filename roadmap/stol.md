@@ -1142,6 +1142,16 @@ debugger; anything about models. **Not in this repository.**
 `hopecurrent/refine` drops its `test/run` and `test/stand-in` for
 `stol test test/cases`, in a change of its own.
 
+## 34. A Worker runs no command (one item)
+
+Decision 0045. The owner, 2026-12-12: "the worker just plain can't run
+that weave. deploy fail." Its points under "Chosen by the writer" are
+the writer's, and the owner may change any of them.
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [34.1](../design/work/34.1-a-worker-runs-no-command.md) | A Worker runs only a weave whose every state's leaf is a request: one with a command does not start, every such state named, and `scripts/deploy … cloudflare` and `stol check --host` say the same first. The container started for a command is removed from the Worker place | S | — | — | — |
+
 ## Dependency graph
 
 ```

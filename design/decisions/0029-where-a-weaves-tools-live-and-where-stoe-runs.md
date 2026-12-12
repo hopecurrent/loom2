@@ -2,7 +2,8 @@
 
 Date: 2026-12-10. Decided by the owner. Adds to decision 0027, which
 stands: it adds Fly.io beside Cloudflare, and a pipeline in a weave's
-repository.
+repository. Superseded in part by decision 0045, where it gives a Worker a
+container for a command.
 
 ## Context
 
