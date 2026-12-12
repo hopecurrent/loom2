@@ -1158,6 +1158,29 @@ choice, and the owner may change any of them.
 Worker when its record is deleted; lists by anything but the state, or in
 pages; `PUT`.
 
+## 35. A weave says; an adapter hears (four items)
+
+Decision 0046. The owner, 2026-12-12: "i think from a language
+perspective clearly statement is needed", "event doesn't belong in the
+language then", "say is notify, basically. then you gotta GET for the
+meat", and of an adapter with no list, "how about it's told nothing".
+Points 9 to 17 of the decision are the writer's choice, and the owner may
+change any of them. Each item is its own pull request, in this order, and
+each leaves `main` working.
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [35.1](../design/work/35.1-a-weave-says.md) | `says` at the top of a weave defines each name and its fields, `trace` among them for what the six carry; `say` on a way out names one, and a name not defined is a fault at its way out; `event` is refused in words that name `say`. A say goes out as `stol.record.said` after its `moved`; `stol test` checks `said`. The version stays 0.1 | M | ready | — | — |
+| [35.2](../design/work/35.2-an-adapter-hears.md) | `hears` on each adapter, required and not empty: `trace`, one of the six types, or a name a way out of the weave says; `events` is refused. Each event is told only to the adapters that hear it, on the laptop and the Worker. A stol does not start with an adapter that hears nothing or an unknown name; `stol check --host` says both, and warns of a name said that no adapter hears | S | ready | 35.1 | — |
+| [35.3](../design/work/35.3-call-in-the-words.md) | The words: **call** for what a state runs, **leaf** retired for it, **event** only on the wire, **trace** widened, **adapter** its own row; the glossary, the spec, the README, the guides | S | ready | 35.2 | — |
+| [35.4](../design/work/35.4-leaves-are-calls.md) | The rename: the threading's `leaves` is `calls`, the folder `leaves/` is `calls/`, and the Rust names that say "leaf" say "call" | S | ready | 35.3, 34.1 | — |
+
+**Not in these items.** A `say` anywhere but a way out; one key in the
+threading for calls and adapters; a toolbox of calls and adapters with
+stand-ins; carrying a whole record. **Not in this repository.** The design
+loop weave's repository and `hopecurrent/refine` write `say` for `event`,
+give each adapter `hears`, and rename `leaves` once 35.4 is on `main`.
+
 ## Dependency graph
 
 ```
@@ -1219,6 +1242,8 @@ pages; `PUT`.
 31.1 → 31.2
 
 33.1 (anytime)
+
+35.1 → 35.2 → 35.3 → 35.4
 ```
 
 **Parallel lanes.** §2 and §3 share no files: two workers can run them at once.
