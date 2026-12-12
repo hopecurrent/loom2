@@ -4,7 +4,7 @@ Three documents, three jobs, and they do not overlap:
 
 | file | what it is |
 |---|---|
-| `README.md` | the product statement. A claim here that the code does not keep is a bug in the code |
+| `README.md` | the product statement: what Stoe is, how to install it and run it. `guides/` says the rest: weavecode, a threading, the examples. A claim in either that the code does not keep is a bug in the code |
 | `roadmap/sto.md` | the plan: the items, their order, and their state. **It wins over any brief** |
 | `design/glossary.md` | the words, one meaning each, and what is retired |
 
