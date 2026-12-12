@@ -12,7 +12,8 @@ use stol_core::{Exited, Transition};
 use stol_engine::construct::{Stol, StolParts};
 use stol_engine::define::Weave;
 use stol_engine::{
-    Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Outcome, StepError, Store, Verb,
+    Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Outcome, Reason, StepError, Store,
+    Verb,
 };
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -613,6 +614,7 @@ fn stol_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         [Gone {
             id: "2".to_string(),
             from: "shelved".to_string(),
+            reason: Reason::Gone,
             record: Default::default(),
         }]
     );

@@ -1,5 +1,5 @@
 //! A record's log as a host serves it (decisions 0024 and 0025, points 7
-//! and 8): with the record at `GET /records/{id}`, and not at `GET /held`.
+//! and 8): with the record at `GET /records/{id}`, and not at `GET /records`.
 
 use serde_json::{Value, json};
 use stol_core::{Exited, Transition};
@@ -89,7 +89,7 @@ fn log(engine: &MemoryEngine) -> Vec<Entry> {
 /// Decision 0025, points 7 and 8. `GET /records/{id}` serves one record
 /// with its log, `{"id", "state", "since", "log", "record"}`, each entry's
 /// time written as `since` is, and no `state` written into the record.
-/// `GET /held` serves no log. A record not held is a 404.
+/// `GET /records` serves no log. A record not held is a 404.
 #[test]
 fn one_record_is_served_with_its_log_and_held_serves_none() -> Result<(), String> {
     let engine = posted()?;
@@ -118,7 +118,7 @@ fn one_record_is_served_with_its_log_and_held_serves_none() -> Result<(), String
     let read: WithLog = serde_json::from_value(reply.body).map_err(|error| error.to_string())?;
     assert_eq!(read.log.len(), 2);
 
-    let held = serve::held(&engine).map_err(|error| error.to_string())?;
+    let held = serve::held(&engine, None).map_err(|error| error.to_string())?;
     let held = serde_json::to_value(held).map_err(|error| error.to_string())?;
     assert_eq!(held.pointer("/0/log"), None);
 

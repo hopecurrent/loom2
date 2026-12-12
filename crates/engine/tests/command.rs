@@ -10,7 +10,7 @@ use stol_engine::construct::{ConstructionError, Stol, StolParts, Timeout};
 use stol_engine::define::Weave;
 use stol_engine::failure::FailureKind;
 use stol_engine::{
-    Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Started, Verb, step_record,
+    Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Reason, Started, Verb, step_record,
 };
 
 /// A record is queued, and goes at once to `checking`, which has no way out
@@ -631,6 +631,7 @@ fn gone_from_checking() -> Gone {
     Gone {
         id: "1".to_string(),
         from: "checking".to_string(),
+        reason: Reason::Gone,
         record: Default::default(),
     }
 }

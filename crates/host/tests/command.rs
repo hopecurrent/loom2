@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 use stol_core::{Exited, Expr, Guard, Op, Times, Transition, all};
 use stol_engine::construct::{Stol, StolParts, Timeout};
 use stol_engine::define::Weave;
-use stol_engine::{Arrival, Command, Ended, Engine, Gone, MemoryStore, Started, Store, Verb};
+use stol_engine::{
+    Arrival, Command, Ended, Engine, Gone, MemoryStore, Reason, Started, Store, Verb,
+};
 use stol_host::serve;
 
 /// A record is queued, and goes at once to `checking`, which has no way out
@@ -107,6 +109,7 @@ fn gone_from_checking() -> Gone {
     Gone {
         id: "1".to_string(),
         from: "checking".to_string(),
+        reason: Reason::Gone,
         record: Default::default(),
     }
 }
@@ -120,7 +123,7 @@ fn is_gone(engine: &Engine<Value, MemoryStore<Value>>) -> Result<(), String> {
     assert!(commanded.is_none());
     assert!(due.is_empty());
     assert!(store.is_empty());
-    let shown = serve::held(engine).map_err(|error| error.to_string())?;
+    let shown = serve::held(engine, None).map_err(|error| error.to_string())?;
     assert!(shown.is_empty(), "{shown:?}");
     Ok(())
 }
@@ -213,7 +216,7 @@ fn stol_gone_a_record_in_a_state_with_no_command_and_no_way_out_is_held() -> Res
         where_is(&engine),
         at("checking", json!({ "sha": "abc" }), 10)
     );
-    let shown = serve::held(&engine).map_err(|error| error.to_string())?;
+    let shown = serve::held(&engine, None).map_err(|error| error.to_string())?;
     assert_eq!(shown.len(), 1);
     Ok(())
 }
@@ -362,7 +365,7 @@ fn stol_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> {
         where_is(&engine),
         at("checking", json!({ "sha": "abc" }), 20)
     );
-    let shown = serve::held(&engine).map_err(|error| error.to_string())?;
+    let shown = serve::held(&engine, None).map_err(|error| error.to_string())?;
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].state, "checking");
     assert_eq!(shown[0].record, json!({ "sha": "abc" }));

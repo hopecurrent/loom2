@@ -90,7 +90,7 @@ const fn on(reason: Reason) -> Option<&'static str> {
         Reason::After => Some("after"),
         Reason::When => Some("when"),
         Reason::Otherwise => Some("otherwise"),
-        Reason::Posted | Reason::Refused | Reason::Gone => None,
+        Reason::Posted | Reason::Refused | Reason::Gone | Reason::Patched | Reason::Deleted => None,
     }
 }
 
@@ -350,6 +350,7 @@ pub(super) fn run(weave: &Weave, name: &str, text: &str, case: &Case) -> Result<
     let parts = weave.clone().parts::<Value, ()>(name).map_err(reasons)?;
     let told = Told {
         weave: WeaveId::of(name, text.as_bytes()),
+        written: Some(text.to_string()),
         token: None,
         adapters: Vec::new(),
         log_keep: LOG_KEEP,

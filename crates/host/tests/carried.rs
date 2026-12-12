@@ -57,6 +57,7 @@ fn host(weave: &str) -> Result<Hosted, Box<dyn Error>> {
     .adapters;
     let told = Told {
         weave: WeaveId::of("asking", weave.as_bytes()),
+        written: Some(weave.to_string()),
         token: None,
         adapters,
         log_keep: LOG_KEEP,
@@ -243,7 +244,7 @@ fn decision_0039_point_15_past_16_kib_the_record_is_cut() -> TestResult {
     assert!(events[0]["data"].get("record_cut").is_none());
     assert!(events[1]["data"].get("record").is_none());
     assert_eq!(events[1]["data"]["record_cut"], true);
-    let (held, _) = host.fetch(&Request::get("/held"), 2_000);
+    let (held, _) = host.fetch(&Request::get("/records"), 2_000);
     let held: Value = serde_json::from_str(&held.body)?;
     let texts: Vec<usize> = held
         .as_array()

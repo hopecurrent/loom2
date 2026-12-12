@@ -54,7 +54,7 @@ each is held:
 ```sh
 curl -X POST localhost:3000/records -H 'content-type: application/json' -H 'Idempotency-Key: "issue-1"' -d '{"title":"The login page is slow","body":"It takes ten seconds to load.","labels":["bug"]}'
 curl -X POST localhost:3000/records -H 'content-type: application/json' -d '{"title":"","labels":"bug"}'
-curl localhost:3000/held
+curl localhost:3000/records
 ```
 
 The body is the issue itself. `Idempotency-Key` is the post's own ID, a
@@ -93,7 +93,8 @@ Being placed is the first entry, and each move is the next. How much of the
 end of a command's stderr is kept is the threading's `log_keep`, 8 KB when
 it says nothing; an entry that was cut says `"cut": true`. An ID nothing is
 held under is answered 404, `{"error":"no record is held under \"7\""}`.
-`GET /held` lists the issues without their logs.
+`GET /records` lists the issues without their logs, and
+`GET /records?state=rejected` only those in `rejected`.
 
 ## On Fly.io
 

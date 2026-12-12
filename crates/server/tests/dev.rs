@@ -21,7 +21,7 @@ use stol_engine::MemoryStore;
 use stol_engine::define::Weave;
 use stol_host::AsItStands;
 use stol_server::command::Leaves;
-use stol_server::http::{HELD_PATH, RECORDS_PATH};
+use stol_server::http::RECORDS_PATH;
 use stol_server::stol::{self, HostConfig, RunningStol};
 use stol_server::threading;
 
@@ -74,7 +74,7 @@ fn work_item(id: &str) -> Value {
 /// The records the stol at `base` holds, each with its state beside it.
 async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, Failure> {
     Ok(client
-        .get(format!("{base}{HELD_PATH}"))
+        .get(format!("{base}{RECORDS_PATH}"))
         .send()
         .await?
         .json()

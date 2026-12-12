@@ -13,7 +13,7 @@ use std::time::Duration;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
-use stol_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
+use stol_server::http::{MANIFEST_PATH, RECORDS_PATH};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -114,7 +114,7 @@ async fn token_guards_every_request_but_get_health() -> TestResult {
     let client = reqwest::Client::new();
 
     for (method, path) in [
-        ("GET", HELD_PATH),
+        ("GET", RECORDS_PATH),
         ("GET", MANIFEST_PATH),
         ("POST", RECORDS_PATH),
         ("GET", "/nowhere"),
@@ -150,7 +150,7 @@ async fn token_guards_every_request_but_get_health() -> TestResult {
         .await?;
     assert_eq!(posted.status().as_u16(), 201);
     let held: Vec<Value> = client
-        .get(format!("{base}{HELD_PATH}"))
+        .get(format!("{base}{RECORDS_PATH}"))
         .header("authorization", "bearer s3cret")
         .send()
         .await?

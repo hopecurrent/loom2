@@ -1142,6 +1142,22 @@ debugger; anything about models. **Not in this repository.**
 `hopecurrent/refine` drops its `test/run` and `test/stand-in` for
 `stol test test/cases`, in a change of its own.
 
+## 33. A stol serves its records as REST (one item)
+
+Decision 0044. The owner, 2026-12-12: "can we make it rest? what's basic
+CRUD? change about everything.", and, of `GET /held`, "I thought 'GET
+/held' returned things in the 'held' state". Nothing is deployed, so what
+was served may break. Points 6 to 14 of the decision are the writer's
+choice, and the owner may change any of them.
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [33.1](../design/work/33.1-a-stol-serves-records-as-rest.md) | One noun, `records`: `GET /records` and `?state=` in place of `/held`, which is removed; `PATCH /records/{id}`, a JSON Merge Patch that never sets the state, after which the ways out are tried again; `DELETE /records/{id}`, said `gone` with the reason `Deleted`; `GET /weave`. A patch is refused while the record's command runs; a delete is not, and the laptop kills the command. In the host, carried by the laptop and the Worker, with cases in the contract; `stol dash`, the scripts, the guides and the examples ask `/records` | M | built, #304: not on `main` yet | — | — |
+
+**Not in this item.** An event for a patch; ending a container on a
+Worker when its record is deleted; lists by anything but the state, or in
+pages; `PUT`.
+
 ## Dependency graph
 
 ```
@@ -1201,6 +1217,8 @@ debugger; anything about models. **Not in this repository.**
 22.35 → 20.9          22.14 → 20.10.e          22.26 ← 20.8.a
 
 31.1 → 31.2
+
+33.1 (anytime)
 ```
 
 **Parallel lanes.** §2 and §3 share no files: two workers can run them at once.

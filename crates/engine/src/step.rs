@@ -45,7 +45,7 @@ use stol_core::{Exited, Opened};
 use crate::carry::{Carried, Carry};
 use crate::construct::{Line, Stol, Verb};
 use crate::record::{
-    Arrival, Entry, Held, RecordStep, Unreadable, Unwritable, came_back, place, step_after,
+    Arrival, Entry, Held, RecordStep, Unreadable, Unwritable, came_back, merged, place, step_after,
     step_record, taken, wake_of,
 };
 use crate::store::Store;
@@ -149,8 +149,10 @@ pub enum Outcome {
 /// `"Completed"`, `"TimedOut"` and so on.
 ///
 /// A move's reason is one of `Completed`, `Failed`, `TimedOut`, `When`,
-/// `Otherwise` and `After`; `Posted` and `Refused` are an arrival's, and
-/// `Gone` is a record's that is let go.
+/// `Otherwise` and `After`; `Posted` and `Refused` are an arrival's,
+/// `Gone` is a record's that is let go, `Patched` is a patch's in the
+/// record's log, and `Deleted` is a record's that was deleted (decision
+/// 0044).
 ///
 /// A command's time limit is the host's to keep, and the host reports a
 /// command that ran out of time as [`Exited::Failed`]. A host that knows
@@ -179,6 +181,12 @@ pub enum Reason {
     After,
     /// The record's command ended with no way out open, and it is let go.
     Gone,
+    /// A patch was laid over the record (`PATCH /records/{id}`): said in
+    /// the record's log, and of no move.
+    Patched,
+    /// The record was deleted (`DELETE /records/{id}`): it is gone, and
+    /// was not let go by a command's ending.
+    Deleted,
 }
 
 impl From<Opened> for Reason {
@@ -223,6 +231,9 @@ pub struct Gone {
     pub id: String,
     /// The state it left.
     pub from: String,
+    /// Why it is gone: [`Reason::Gone`] for a record let go, its command
+    /// ended with no way out open; [`Reason::Deleted`] for one deleted.
+    pub reason: Reason,
     /// The fields the weave names at its top that the record had as it was
     /// let go, after a `take` (decision 0039).
     pub record: Carried,
@@ -452,7 +463,7 @@ where
                 && !self.stol.states().contains(named)
             {
                 outcomes.push(Outcome::Refused {
-                    reason: format!("{named:?} is not a state the stol has"),
+                    reason: no_such_state(named),
                 });
                 continue;
             }
@@ -552,6 +563,7 @@ where
                 gone.push(Gone {
                     id: step.held.id().to_string(),
                     from,
+                    reason: Reason::Gone,
                     record,
                 });
                 continue;
@@ -587,6 +599,99 @@ where
             wake: self.store.next_wake().map_err(StepError::Store)?,
         })
     }
+
+    /// **`STOL-patch`.** Lay `patch` over the record `held`, a record this
+    /// engine's store holds, as a JSON Merge Patch (RFC 7396), and try the
+    /// ways out of its state again at the time `now`, with the record as
+    /// it now is (decision 0044).
+    ///
+    /// A patch changes fields and nothing beside the record: the ID it is
+    /// held under, the state it is in and since when stay as they were. The
+    /// record reaches another state only by a way out the weave writes,
+    /// which this takes when one is open now: the first, and at most one
+    /// (`STOL-ladder`), as any step does, starting the command of a state
+    /// it enters (`STOL-verb`). No other record is looked at.
+    ///
+    /// The record's log gains an entry for the patch
+    /// ([`Reason::Patched`]), and one for the move when there is one. The
+    /// record is saved, moved or not.
+    ///
+    /// The inner error is a record that, patched, is not one this stol can
+    /// read: nothing is changed.
+    ///
+    /// # Errors
+    ///
+    /// As [`Engine::step`].
+    pub fn patch(
+        &mut self,
+        mut held: Held<R>,
+        patch: &serde_json::Map<String, serde_json::Value>,
+        now: u64,
+    ) -> Result<Result<Stepped, Unreadable>, StepError<S::Error>> {
+        let stol = self.stol.defined();
+        let before = serde_json::to_value(held.record()).map_err(|error| {
+            StepError::Unwritable(Unwritable {
+                record: held.id().to_string(),
+                cause: error.to_string(),
+            })
+        })?;
+        held.record = match place::<R>(&merged(before, patch)) {
+            Ok(record) => record,
+            Err(unreadable) => return Ok(Err(unreadable)),
+        };
+        let from = held.state.clone();
+        held.log.push(Entry::patched(&from, now));
+        let mut step = step_record(&stol, held, now).map_err(StepError::Unwritable)?;
+        let moved = Moved::logged(&from, &mut step, stol.carry, now, None);
+        let started = save(&mut self.store, step).map_err(StepError::Store)?;
+        Ok(Ok(Stepped {
+            started: started.into_iter().collect(),
+            moved: moved.into_iter().collect(),
+            ..self.nothing_else()?
+        }))
+    }
+
+    /// **`STOL-delete`.** The record `held`, a record this engine's store
+    /// holds, is no longer held (decision 0044): it is forgotten as a
+    /// record let go is ([`Store::forget`]), its log with it, and
+    /// [`Stepped::gone`] names it, with [`Reason::Deleted`].
+    ///
+    /// # Errors
+    ///
+    /// [`StepError::Store`] when the store could not let it go.
+    pub fn delete(&mut self, held: &Held<R>) -> Result<Stepped, StepError<S::Error>> {
+        self.store.forget(held.id()).map_err(StepError::Store)?;
+        let gone = Gone {
+            id: held.id().to_string(),
+            from: held.state.clone(),
+            reason: Reason::Deleted,
+            record: self.stol.defined().carry.of(held.record(), &[]),
+        };
+        Ok(Stepped {
+            gone: vec![gone],
+            ..self.nothing_else()?
+        })
+    }
+
+    /// A step that did nothing, with when the stol next needs stepping.
+    fn nothing_else(&self) -> Result<Stepped, StepError<S::Error>> {
+        Ok(Stepped {
+            started: Vec::new(),
+            outcomes: Vec::new(),
+            moved: Vec::new(),
+            gone: Vec::new(),
+            shown: Vec::new(),
+            wake: self.store.next_wake().map_err(StepError::Store)?,
+        })
+    }
+}
+
+/// **`STOL-side-channel`.** Why a state named from outside is refused when
+/// the stol has no such state: said of a post sent to it, and of a list of
+/// records asked for by it.
+#[must_use]
+pub fn no_such_state(named: &str) -> String {
+    format!("{named:?} is not a state the stol has")
 }
 
 /// The command whose ending a move came after: its line as written, when

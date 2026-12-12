@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use stol_host::AsItStands;
-use stol_server::http::{HELD_PATH, RECORDS_PATH};
+use stol_server::http::RECORDS_PATH;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -204,7 +204,7 @@ async fn settled(
     let mut states = Vec::new();
     for _ in 0..4_000 {
         let held: Vec<AsItStands> = client
-            .get(format!("{base}{HELD_PATH}"))
+            .get(format!("{base}{RECORDS_PATH}"))
             .send()
             .await?
             .json()
