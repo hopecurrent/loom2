@@ -100,11 +100,8 @@ be started before the candidate is tagged.
 
 ## What must be settled before the tag
 
-**Open pull requests**, read 2026-12-11 with `gh pr list --state open`:
-
-| | what | note |
-|---|---|---|
-| #247 | a proposed rule on security choices, a draft | not to be merged until the owner decides it. **Its number, 0033, is taken on `main`**; the next free one is 0038 |
+**Open pull requests**: none, read 2026-12-11 with
+`gh pr list --repo hopecurrent/stoe --state open`, after #290 merged.
 
 #270 (decision 0036, briefs 29.1 to 29.9) merged after the first
 writing; #263 and #273 (the ClickHouse table as dbmate migrations, and
