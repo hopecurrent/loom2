@@ -44,6 +44,10 @@ const SECRET: &str = "dash-history-s3cret";
 const VARIABLE: &str = "DASH_HISTORY_TOKEN";
 const KEY: &str = "dash-history-clickhouse-k3y";
 const KEY_VARIABLE: &str = "DASH_HISTORY_CLICKHOUSE_KEY";
+/// The reader `sto dash` reads ClickHouse as, held where it runs in
+/// `CLICKHOUSE_READER_USER` and `CLICKHOUSE_READER_KEY` (finding 134).
+const READER: &str = "stoe_reader_a";
+const READER_KEY: &str = "dash-history-reader-k3y";
 
 /// A directory of its own in the temporary directory, removed when
 /// dropped: the threading, the weave and the events beside each other.
@@ -122,18 +126,36 @@ struct Dash {
 
 impl Dash {
     /// `sto dash` started with `threadings` and `more`, the variables of
-    /// the token and of ClickHouse's key set.
+    /// the token, of the adapter's key and of ClickHouse's reader set.
     async fn start(threadings: &[&PathBuf], more: &[&str]) -> Result<Self, Failure> {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
+        Self::start_as(threadings, more, true).await
+    }
+
+    /// `sto dash` started as [`Dash::start`] starts it, the reader's two
+    /// variables set only when `reader`.
+    async fn start_as(
+        threadings: &[&PathBuf],
+        more: &[&str],
+        reader: bool,
+    ) -> Result<Self, Failure> {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sto"));
+        command
             .arg("dash")
             .args(threadings)
             .args(["--port", "0"])
             .args(more)
             .env(VARIABLE, SECRET)
             .env(KEY_VARIABLE, KEY)
+            .env_remove("CLICKHOUSE_READER_USER")
+            .env_remove("CLICKHOUSE_READER_KEY")
             .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()?;
+            .kill_on_drop(true);
+        if reader {
+            command
+                .env("CLICKHOUSE_READER_USER", READER)
+                .env("CLICKHOUSE_READER_KEY", READER_KEY);
+        }
+        let mut process = command.spawn()?;
         let stdout = process.stdout.take().ok_or("dash has no stdout")?;
         let mut lines = BufReader::new(stdout).lines();
         let url = loop {
@@ -151,7 +173,7 @@ impl Dash {
             .await?
             .text()
             .await?;
-        for secret in [SECRET, KEY] {
+        for secret in [SECRET, KEY, READER_KEY] {
             assert!(!text.contains(secret), "a secret reaches the page: {text}");
         }
         Ok(serde_json::from_str(&text)?)
@@ -382,11 +404,12 @@ async fn clickhouse(status: u16, body: &'static str) -> Result<(u16, Asked), Fai
     Ok((port, asked))
 }
 
-/// The ClickHouse adapter of `adapters/README.md`, at `port` on loopback.
+/// The ClickHouse adapter of `adapters/README.md`, at `port` on loopback,
+/// posting as a writer.
 fn clickhouse_adapter(port: u16) -> Value {
     json!([{
         "url": format!("http://127.0.0.1:{port}/?query=INSERT%20INTO%20stoe_events%20FORMAT%20JSONEachRow&async_insert=1"),
-        "headers": { "X-ClickHouse-User": "stoe_reader", "X-ClickHouse-Key": { "env": KEY_VARIABLE } }
+        "headers": { "X-ClickHouse-User": "stoe_writer_a", "X-ClickHouse-Key": { "env": KEY_VARIABLE } }
     }])
 }
 
@@ -396,7 +419,9 @@ const ROWS: &str = r#"{"id":"e2","type":"stoelzl.record.moved","ms":"17653572055
 
 /// Decision 0026, point 6, item 24.14. For a sto whose threading lists
 /// the ClickHouse adapter, the dashboard asks that adapter's host over
-/// HTTP, with the adapter's own headers, for the newest events in
+/// HTTP, as the reader its two variables hold and never with the
+/// adapter's headers, a writer's (decision 0037, finding 134), for the
+/// newest events in
 /// `stoe_events` whose `source` is the weave's name, and says them as it
 /// says a file's: neither the address nor the key reaches the page. What
 /// ClickHouse refuses is said, with its reason.
@@ -451,8 +476,58 @@ async fn dash_shows_what_happened_from_clickhouse() -> TestResult {
         "{select}"
     );
     assert_eq!(parameter("async_insert"), None, "the insert's own settings");
-    assert_eq!(headers["x-clickhouse-user"], "stoe_reader");
-    assert_eq!(headers["x-clickhouse-key"], KEY);
+    assert_eq!(headers["x-clickhouse-user"], READER);
+    assert_eq!(headers["x-clickhouse-key"], READER_KEY);
+    assert_eq!(headers.get_all("x-clickhouse-key").iter().count(), 1);
+    dash.stop().await?;
+    Ok(())
+}
+
+/// Decision 0037, finding 134. With the reader's variables not set,
+/// ClickHouse is not asked, and the sto's ClickHouse history says which
+/// variables, by name; the file's history beside it, and the rest of the
+/// page, are as ever. No address and no key reaches the page.
+#[tokio::test]
+async fn with_no_reader_the_clickhouse_history_says_which_variable() -> TestResult {
+    let (port, asked) = clickhouse(200, ROWS).await?;
+    let scratch = Scratch::new("no-reader")?;
+    let mut adapters = clickhouse_adapter(port);
+    if let Some(adapters) = adapters.as_array_mut() {
+        adapters.insert(0, json!({ "command": "adapters/append-to-file" }));
+    }
+    scratch.write("desk.json", DESK)?;
+    scratch.write(
+        "events.jsonl",
+        &format!(
+            "{}\n",
+            event(
+                "f1",
+                "desk",
+                "stoelzl.record.posted",
+                "one",
+                &json!({ "to": "posted" })
+            )
+        ),
+    )?;
+    let threading = away(&scratch, &adapters).await?;
+    let dash = Dash::start_as(&[&threading], &[], false).await?;
+    let stos = dash.stos().await?;
+    let text = serde_json::to_string(&stos)?;
+    assert!(!text.contains(&format!(":{port}")), "{text}");
+    let history = &stos[0]["history"];
+    assert_eq!(history[0]["adapter"], "file");
+    assert_eq!(history[0]["events"][0]["id"], "f1", "{history}");
+    assert_eq!(history[1]["adapter"], "clickhouse");
+    assert_eq!(history[1]["events"], json!([]));
+    let error = history[1]["error"].as_str().unwrap_or_default();
+    assert!(
+        error.starts_with(
+            "the environment variables CLICKHOUSE_READER_USER and CLICKHOUSE_READER_KEY are not set"
+        ),
+        "{error}"
+    );
+    assert!(stos[0]["drawing"]["svg"].is_string(), "{}", stos[0]);
+    assert!(asked.lock().map_err(|error| error.to_string())?.is_empty());
     dash.stop().await?;
     Ok(())
 }
