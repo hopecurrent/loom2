@@ -1,0 +1,28 @@
+{
+  "why": "When `sort` fails the brief ends broken.",
+  "post": [
+    {
+      "id": "b1",
+      "title": "A brief",
+      "body": "What to build."
+    }
+  ],
+  "answers": {
+    "sort": {
+      "b1": [
+        {
+          "exit": 1,
+          "stderr": "sort: could not do its work"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "b1": {
+      "trace": [
+        "sorting",
+        "broken"
+      ]
+    }
+  }
+}

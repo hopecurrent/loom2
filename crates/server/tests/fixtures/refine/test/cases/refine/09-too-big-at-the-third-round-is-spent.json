@@ -1,0 +1,70 @@
+{
+  "why": "A work item too big at its third check ends spent: it is not split for ever.",
+  "post": [
+    {
+      "id": "b1",
+      "title": "A brief",
+      "body": "What to build."
+    }
+  ],
+  "answers": {
+    "sort": {
+      "b1": [
+        {
+          "set": {
+            "verdict": "keep"
+          }
+        }
+      ]
+    },
+    "rewrite": {
+      "b1": [
+        {
+          "set": {}
+        },
+        {
+          "set": {}
+        },
+        {
+          "set": {}
+        }
+      ]
+    },
+    "check": {
+      "b1": [
+        {
+          "set": {
+            "result": "breaks",
+            "round": 1
+          }
+        },
+        {
+          "set": {
+            "result": "breaks",
+            "round": 2
+          }
+        },
+        {
+          "set": {
+            "result": "too-big",
+            "round": 3
+          }
+        }
+      ]
+    }
+  },
+  "expect": {
+    "b1": {
+      "trace": [
+        "sorting",
+        "rewriting",
+        "checking",
+        "rewriting",
+        "checking",
+        "rewriting",
+        "checking",
+        "spent"
+      ]
+    }
+  }
+}

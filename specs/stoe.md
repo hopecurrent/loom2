@@ -27,6 +27,8 @@
 > `event`, `name` and `fields`, `STOE-state-only` lets an `event` name a
 > field, and `STOE-carry` is new.
 
+> 2026-12-12: §2.11 added for decision 0042 (item 32.1): `STOE-test`.
+
 A stoe is a mechanical gate: it consumes records, checks them against a
 declared set of rules, and produces records that become input for other stoes.
 Several stoes together form a weave — a directed graph with no central
@@ -393,3 +395,28 @@ MUST have no word for it (decision 0020).
 **`STOE-no-produce`.** A stoe MUST NOT produce records. Nothing in the
 language says that a record leaves: a record reaches a receiver only because
 a state's command sent it.
+
+### 2.11 Tools
+
+**`STOE-test`.** `stoe test <case file or folder>…` MUST run each case on
+the host in process, over a store in memory: it MUST NOT listen, start a
+process, read a clock, tell an adapter or write a file (decision 0042). A
+case is one JSON file with `why`, `post`, `answers`, `expect` and, when it
+names its weave, `weave`; a key it does not know MUST be refused, and each
+record posted MUST have an `id`. A command the host says to start MUST be
+ended at once as `answers.<command>.<id>` says for that call: `set` laid
+over the record and printed, `post` posted to the same stoe, `stderr`, and
+`exit`, 0 when left out. A call with no answer left MUST fail the case and
+be said by the command, the call and the record. When no command waits and
+the host asked to be woken, the time MUST be set to the time it asked for
+and the host woken, so a way out `after` is taken with no wait. A case
+that has not settled after 1000 steps MUST fail and say so. A record
+passes when its trace, the states it entered in order, is `expect.<id>.trace`
+and it holds each field of `expect.<id>.record`. It MUST print one line a
+case, `ok` or `not ok`, each record's trace under it, the trace wanted
+beside one that differs, and for each weave the ways out no case took, each
+told by its state, how it opened and its target; `--json` MUST say the
+same as one object. It MUST exit 0 when every case passed, 1 when one did
+not or a weave has faults, which are printed as `stoe check` prints them
+and whose cases are not run, and 2 when a case or a weave could not be
+read.

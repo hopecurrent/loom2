@@ -1,0 +1,33 @@
+{
+  "weavecode": 0.1,
+  "start": "editing",
+  "event": { "fields": ["weave", "round", "faulty"] },
+  "state": {
+    "editing": {
+      "take": "edit",
+      "move": [
+        { "completed": "checking" },
+        { "failed": "broken" }
+      ]
+    },
+    "checking": {
+      "take": "check",
+      "move": [
+        { "completed": "testing", "when": { "eq": ["faulty", false] } },
+        { "completed": "spent", "when": { "ge": ["round", 3] } },
+        { "completed": "editing" },
+        { "failed": "broken" }
+      ]
+    },
+    "testing": {
+      "take": "test",
+      "move": [
+        { "completed": "shown" },
+        { "failed": "broken" }
+      ]
+    },
+    "shown": {},
+    "spent": {},
+    "broken": {}
+  }
+}

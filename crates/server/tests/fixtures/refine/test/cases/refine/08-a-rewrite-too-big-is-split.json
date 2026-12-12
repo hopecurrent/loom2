@@ -1,0 +1,94 @@
+{
+  "why": "A work item the check finds too big is split, not rewritten again.",
+  "post": [
+    {
+      "id": "b1",
+      "title": "A brief",
+      "body": "What to build."
+    }
+  ],
+  "answers": {
+    "sort": {
+      "b1": [
+        {
+          "set": {
+            "verdict": "keep"
+          }
+        }
+      ],
+      "b1.1": [
+        {
+          "set": {
+            "verdict": "keep"
+          }
+        }
+      ]
+    },
+    "rewrite": {
+      "b1": [
+        {
+          "set": {
+            "size": "M"
+          }
+        }
+      ],
+      "b1.1": [
+        {
+          "set": {
+            "size": "S"
+          }
+        }
+      ]
+    },
+    "check": {
+      "b1": [
+        {
+          "set": {
+            "result": "too-big",
+            "round": 1
+          }
+        }
+      ],
+      "b1.1": [
+        {
+          "set": {
+            "result": "clean",
+            "round": 1
+          }
+        }
+      ]
+    },
+    "split": {
+      "b1": [
+        {
+          "post": [
+            {
+              "id": "b1.1",
+              "parent": "b1",
+              "title": "The first part"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "expect": {
+    "b1": {
+      "trace": [
+        "sorting",
+        "rewriting",
+        "checking",
+        "splitting",
+        "split"
+      ]
+    },
+    "b1.1": {
+      "trace": [
+        "sorting",
+        "rewriting",
+        "checking",
+        "ready"
+      ]
+    }
+  }
+}

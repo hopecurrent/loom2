@@ -35,7 +35,7 @@ use stoe_engine::define::write_duration;
 // `svg` is here for `dash`, which reaches it as `super::svg`.
 use stoe_server::graph::{Format, svg};
 use stoe_server::threading::{self, Threading, WrittenLeaf};
-use stoe_server::{check, command, graph};
+use stoe_server::{check, command, graph, test};
 use tokio::signal::unix::{SignalKind, signal};
 
 mod dash;
@@ -191,6 +191,24 @@ enum Tool {
         #[arg(long, value_enum, default_value_t = Format::Mermaid)]
         format: Format,
     },
+    /// Run a weave's cases, in this process, and say whether every record
+    /// went where its case says: one line a case, `ok` or `not ok`, with
+    /// each record's trace under it, `id: a > b > c`; then the ways out no
+    /// case took. A case is one JSON file: the records posted, how each
+    /// command ends, and each record's trace. No command is run and no time
+    /// is waited for. Exits 0 when every case passed, 1 when one did not or
+    /// a weave has faults, and 2 when a case or a weave cannot be read.
+    Test {
+        /// Each case's file, or a folder: every `.json` under it but a
+        /// weave's.
+        #[arg(value_name = "CASE", required = true)]
+        cases: Vec<PathBuf>,
+        /// Print one JSON object whatever is found: `{"cases": [...],
+        /// "weaves": [...], "unread": [...], "passed", "failed",
+        /// "not_run"}`. The exit statuses are the same.
+        #[arg(long)]
+        json: bool,
+    },
     /// Serve the Language Server Protocol on stdin and stdout: each weave
     /// opened or changed in an editor gets every fault `check` finds, as
     /// diagnostics.
@@ -241,6 +259,10 @@ fn main() -> ExitCode {
                 &mut out,
                 &mut err,
             ))
+        }
+        Some(Tool::Test { cases, json }) => {
+            let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+            ExitCode::from(test::test(&cases, json, &mut out, &mut err))
         }
         Some(Tool::Lsp) => lsp::run(),
         Some(Tool::Dash {

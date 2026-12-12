@@ -1,0 +1,33 @@
+{
+  "why": "A brief sorted as ask ends asking, holding its question.",
+  "post": [
+    {
+      "id": "b1",
+      "title": "A brief",
+      "body": "What to build."
+    }
+  ],
+  "answers": {
+    "sort": {
+      "b1": [
+        {
+          "set": {
+            "verdict": "ask",
+            "question": "Should the host say every fault at once?"
+          }
+        }
+      ]
+    }
+  },
+  "expect": {
+    "b1": {
+      "trace": [
+        "sorting",
+        "asking"
+      ],
+      "record": {
+        "question": "Should the host say every fault at once?"
+      }
+    }
+  }
+}

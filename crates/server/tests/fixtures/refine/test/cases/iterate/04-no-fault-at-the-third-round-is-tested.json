@@ -1,0 +1,89 @@
+{
+  "why": "A weave with no fault at its third check is tested, not spent.",
+  "post": [
+    {
+      "id": "c1",
+      "instruction": "split never makes more than five parts",
+      "weave": "refine/refine.stoe.json",
+      "may_change": [
+        "refine/refine.stoe.json",
+        "refine/prompts/"
+      ],
+      "set": "refine/test/set"
+    }
+  ],
+  "answers": {
+    "edit": {
+      "c1": [
+        {
+          "set": {}
+        },
+        {
+          "set": {}
+        },
+        {
+          "set": {}
+        }
+      ]
+    },
+    "check": {
+      "c1": [
+        {
+          "set": {
+            "faulty": true,
+            "faults": [
+              "refine/refine.stoe.json:9:9: the state `sorted` is not written under `state`"
+            ],
+            "round": 1
+          }
+        },
+        {
+          "set": {
+            "faulty": true,
+            "faults": [
+              "refine/refine.stoe.json:9:9: the state `sorted` is not written under `state`"
+            ],
+            "round": 2
+          }
+        },
+        {
+          "set": {
+            "faulty": false,
+            "faults": [],
+            "round": 3
+          }
+        }
+      ]
+    },
+    "test": {
+      "c1": [
+        {
+          "set": {
+            "trace": {
+              "before": {
+                "20.1": "sorting > splitting > split (15 parts)"
+              },
+              "after": {
+                "20.1": "sorting > splitting > split (5 parts)"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "expect": {
+    "c1": {
+      "trace": [
+        "editing",
+        "checking",
+        "editing",
+        "checking",
+        "editing",
+        "checking",
+        "testing",
+        "shown"
+      ]
+    }
+  }
+}

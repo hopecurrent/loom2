@@ -1123,6 +1123,22 @@ and "I think it's ok to add to it."
 what its calls cost goes, once its commands put what a call cost in the
 record (decision 0039, "Not in this decision").
 
+## 32. A weave is tested (one item)
+
+Decision 0042. The owner, 2026-12-12: "yes move runner into stoe test".
+The runner is the shell script `hopecurrent/refine` tested its two weaves
+with; nothing in it knew those weaves. Points 2 to 12 of the decision are
+the writer's choice, and the owner may change any of them.
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [32.1](../design/work/32.1-stoe-test-runs-a-weaves-cases.md) | `stoe test <case file or folder>…` runs a weave's cases in process, on the host over a store in memory: each command ended at once as the case says, time passing by itself; it prints each record's trace, and the ways out no case took; `--json`; exits 0, 1 or 2 | S | built, in review | — | — |
+
+**Not in this item.** `--real`, which runs the weave's own commands; a
+debugger; anything about models. **Not in this repository.**
+`hopecurrent/refine` drops its `test/run` and `test/stand-in` for
+`stoe test test/cases`, in a change of its own.
+
 ## Dependency graph
 
 ```

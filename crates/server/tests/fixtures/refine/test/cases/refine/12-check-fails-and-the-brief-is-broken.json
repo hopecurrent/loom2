@@ -1,0 +1,46 @@
+{
+  "why": "When `check` fails the brief ends broken.",
+  "post": [
+    {
+      "id": "b1",
+      "title": "A brief",
+      "body": "What to build."
+    }
+  ],
+  "answers": {
+    "sort": {
+      "b1": [
+        {
+          "set": {
+            "verdict": "keep"
+          }
+        }
+      ]
+    },
+    "rewrite": {
+      "b1": [
+        {
+          "set": {}
+        }
+      ]
+    },
+    "check": {
+      "b1": [
+        {
+          "exit": 1,
+          "stderr": "check: could not do its work"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "b1": {
+      "trace": [
+        "sorting",
+        "rewriting",
+        "checking",
+        "broken"
+      ]
+    }
+  }
+}
