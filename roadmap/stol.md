@@ -1190,6 +1190,25 @@ the writer's, and the owner may change any of them.
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
 | [34.1](../design/work/34.1-a-worker-runs-no-command.md) | A Worker runs only a weave whose every state's leaf is a request: one with a command does not start, every such state named, and `scripts/deploy … cloudflare` and `stol check --host` say the same first. The container started for a command is removed from the Worker place | S | — | — | — |
+## 36. The binary's verbs for a record (one item)
+
+No decision yet; the brief is a draft. The owner, 2026-12-12: "sure, crud
+commands for the command line, no problem", and "stol post, stol get,
+stol patch, stol delete seem fine"; and of how they take their arguments,
+"find something that clarifies, add to spec" and "lean toward modern/web
+not unix". The org spec's rules for a command line (`spec/PROTOCOLS.md`,
+section 7) were written that day, in its version 2026-12-12, which
+`spec/` is at; the brief names the rule behind each choice.
+The choices are the writer's, and the owner may change any of them.
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [36.1](../design/work/36.1-verbs-for-records.md) | `stol post`, `stol get`, `stol patch` and `stol delete` each send one request to a running stol, `POST`, `GET`, `PATCH` and `DELETE` of `/records` as decision 0044 serves them, and print the body of its reply unchanged. One positional argument, the record's ID; the body from `--input` or standard input; `--state`, `--key`; the stol found at `127.0.0.1:3000`, by `--host <threading>`, or by `--address` or `STOL_ADDRESS`; the token from a variable, never a flag; exits 0, 1 or 2. The guides write the verbs where they wrote `curl` for a record | S | draft | 33.1 | the owner, on the brief's choices |
+
+**Not in this item.** A verb that serves, and what becomes of
+`stol <weave>` (finding 149); waiting until a record reaches a state
+(29.6); `scripts/deploy` calling the verbs; an MCP server over the same
+four; a skill for an agent.
 
 ## Dependency graph
 
@@ -1254,6 +1273,8 @@ the writer's, and the owner may change any of them.
 33.1 (anytime)
 
 35.1 → 35.2 → 35.3 → 35.4
+
+33.1 → 36.1
 ```
 
 **Parallel lanes.** §2 and §3 share no files: two workers can run them at once.
