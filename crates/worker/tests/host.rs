@@ -350,8 +350,8 @@ fn stol_worker_requests_a_weave_with_commands_is_refused_with_every_one() -> Tes
     let refused = Host::start(&config, sql.clone()).err().unwrap_or_default();
     assert_eq!(
         refused,
-        "a Worker makes requests and runs no command, and these states of the weave run a \
-         command: asking: query \"ask\", checking: run \"check\", fetching: take \"./fetch\". \
+        "a Worker makes requests and runs no command, and these calls of the weave are \
+         commands: asking: query \"ask\", checking: run \"check\", fetching: take \"./fetch\". \
          Deploy this weave to a place that runs commands: a container or a laptop"
     );
     assert!(

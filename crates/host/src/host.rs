@@ -103,7 +103,7 @@ pub struct Told {
     /// every request.
     pub token: Option<Token>,
     /// The threading's adapters, as it writes them: a [`Delivery`] names
-    /// those that take its event by their place in this list.
+    /// those that hear its event by their place in this list.
     pub adapters: Vec<Adapter>,
     /// How much of the end of one command's stderr is kept, in bytes, in
     /// the record's log and in the events: the threading's `log_keep`.
@@ -120,6 +120,23 @@ pub fn placed<R>(mut parts: StolParts<R>, endpoint: &str) -> Result<Stol<R>, Str
     parts.manifest.id = format!("{}::{endpoint}", parts.manifest.name);
     parts.manifest.endpoint = endpoint.to_string();
     Stol::new(parts).map_err(reasons)
+}
+
+/// **`STOL-hears`.** Whether `adapters` hear only what `stol` may tell
+/// them: a name an adapter hears that no way out of its weave says stops
+/// the host's start, as it would never be told it (decision 0046, point
+/// 12). A threading is read only with each adapter hearing something.
+///
+/// # Errors
+///
+/// Each name heard that the weave never says, with its adapter, on one
+/// line ([`reasons`]).
+pub fn heard<R>(stol: &Stol<R>, adapters: &[Adapter]) -> Result<(), String> {
+    let unheard = crate::threading::unheard(adapters, &stol.carry().said());
+    if unheard.is_empty() {
+        return Ok(());
+    }
+    Err(reasons(unheard))
 }
 
 /// Each reason a weave is not a stol, on one line.
@@ -220,7 +237,7 @@ impl Ran {
     }
 }
 
-/// One event to hand to the threading's adapters that take its type.
+/// One event to hand to the threading's adapters that hear it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Delivery {
     /// The event.
@@ -228,7 +245,7 @@ pub struct Delivery {
     /// The event as one CloudEvent, as JSON, with its ID, its source and
     /// its time: what each adapter is handed.
     pub body: String,
-    /// The adapters that take it, each by its place in [`Told::adapters`].
+    /// The adapters that hear it, each by its place in [`Told::adapters`].
     pub to: Vec<usize>,
 }
 
@@ -761,13 +778,13 @@ where
     }
 
     /// The events to hand to adapters since this was last asked: one
-    /// [`Delivery`] for each event that an adapter takes, in the order the
+    /// [`Delivery`] for each event that an adapter hears, in the order the
     /// events were said.
     pub fn deliveries(&mut self) -> Vec<Delivery> {
         std::mem::take(&mut self.deliveries)
     }
 
-    /// Say `event`, at the time `now`, to each adapter that takes its type.
+    /// Say `event`, at the time `now`, to each adapter that hears it.
     ///
     /// Its ID is the time this host first said an event and how many it
     /// has said since, `<ms>-<n>`: unique to the stol, as a host started
@@ -777,7 +794,7 @@ where
             .adapters
             .iter()
             .enumerate()
-            .filter(|(_, adapter)| adapter.takes(event.kind))
+            .filter(|(_, adapter)| adapter.hears(event))
             .map(|(index, _)| index)
             .collect();
         if to.is_empty() {

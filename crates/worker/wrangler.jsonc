@@ -43,19 +43,20 @@
     // key. Its `weave` is not read: the weave is WEAVE. A Worker runs no
     // command, so its `leaves`, `image` and `variables` say nothing here.
     //
-    // Each event the stol says is posted to each of `adapters` that takes
-    // its type, as on the laptop. An adapter here is a "url", and one that
-    // names a "command" stops the start. A header's secret, and the
-    // address itself, is named, never written: { "env": "NAME" } is the
-    // Worker's secret NAME (`wrangler secret put NAME`), or else its
-    // variable (decision 0031). The log says an address read so by its
-    // variable's name, never the address. A post that fails is one line in
-    // the log, and stops nothing. For example:
+    // Each event the stol says is posted to each of `adapters` that hears
+    // it, as on the laptop: "trace" for the six, one of their types, or a
+    // name a way out of the weave says (decision 0046). A Worker runs no command: an adapter here
+    // is a "url", and one that names a "command" stops the start. A
+    // header's secret, and the address itself, is named, never written:
+    // { "env": "NAME" } is the Worker's secret NAME (`wrangler secret put
+    // NAME`), or else its variable (decision 0031). The log says an
+    // address read so by its variable's name, never the address. A post
+    // that fails is one line in the log, and stops nothing. For example:
     //
     //   "adapters": [
     //     { "url": { "env": "EVENTS_URL" },
     //       "headers": { "Authorization": { "env": "EVENTS_KEY" } },
-    //       "events": ["stol.record.moved", "stol.record.gone"] }
+    //       "hears": ["stol.record.moved", "stol.record.gone"] }
     //   ]
     "HOST": {}
   },

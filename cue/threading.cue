@@ -61,21 +61,26 @@ import (
 	env: string
 })
 
-// #Adapter is a command handed each event, or an address each event is
-// posted to; `events` names the kinds it takes, all of them when left out.
+// #Adapter is a command handed each event it hears, or an address each
+// event it hears is posted to (decision 0046). `events`, which named the
+// kinds before, is refused: no key but these is read.
 #Adapter: close({
 	// The command line each event is handed to, on its stdin.
 	command: string
-	// The kinds of event the adapter takes; all six when left out.
-	events?: [...#EventType]
+	hears:   #Hears
 }) | close({
 	// The address each event is posted to, or the variable that holds it.
 	url: string | #FromEnv
 	// Each header's value, or the variable that holds it.
 	headers?: [string]: string | #FromEnv
-	// The kinds of event the adapter takes; all six when left out.
-	events?: [...#EventType]
+	hears:    #Hears
 })
+
+// #Hears is what an adapter is told, never nothing: `trace`, the six; one
+// of the six, by its type; or a name a way out of the weave says, which
+// holds no `.`.
+#Hears: [#Heard, ...#Heard]
+#Heard: "trace" | #EventType | =~"^[^.]+$"
 
 // The six kinds of event (crates/engine/src/event.rs, `Kind::type_name`).
 #EventType: "stol.record.posted" | "stol.record.refused" |
@@ -102,4 +107,18 @@ import (
 	if len(_unused) > 0 {
 		error(strings.Join(_unused, "\n"))
 	}
+
+	// A name an adapter hears that no way out says: the stol does not
+	// start with it (decision 0046, point 12).
+	_never: [for adapter in *threading.adapters | [] for name in adapter.hears
+		if name != "trace" && !list.Contains(_types, name) && !list.Contains(weave._said, name) {
+		"an adapter hears \"\(name)\", which no way out of the weave says"
+	}]
+	if len(_never) > 0 {
+		error(strings.Join(_never, "\n"))
+	}
 }
+
+// The six types, as a list.
+_types: ["stol.record.posted", "stol.record.refused", "stol.record.moved",
+	"stol.record.gone", "stol.command.started", "stol.command.ended"]

@@ -200,13 +200,13 @@ fn clickhouse_is_known_by_the_table_it_inserts_into() {
 fn a_threading_says_where_its_events_are() -> Result<(), String> {
     let document = stol_host::threading::Threading::from_json(
         r#"{ "adapters": [
-            { "command": "adapters/append-to-file" },
-            { "command": "STOL_EVENTS_FILE=events.jsonl adapters/append-to-file" },
-            { "command": "STOL_EVENTS_FILE=/abs/e.jsonl adapters/append-to-file" },
-            { "command": "notify" },
-            { "url": "https://hook.example/" },
+            { "command": "adapters/append-to-file", "hears": ["trace"] },
+            { "command": "STOL_EVENTS_FILE=events.jsonl adapters/append-to-file", "hears": ["trace"] },
+            { "command": "STOL_EVENTS_FILE=/abs/e.jsonl adapters/append-to-file", "hears": ["trace"] },
+            { "command": "notify", "hears": ["trace"] },
+            { "url": "https://hook.example/", "hears": ["trace"] },
             { "url": "http://ch:8123/?query=INSERT%20INTO%20stol_events", "headers": {
-                "X-ClickHouse-User": "reader", "X-ClickHouse-Key": { "env": "KEY" } } }
+                "X-ClickHouse-User": "reader", "X-ClickHouse-Key": { "env": "KEY" } }, "hears": ["trace"] }
         ] }"#,
     )
     .map_err(|error| error.to_string())?;
@@ -257,8 +257,8 @@ async fn decision_0031_point_2_the_dashboard_reads_an_address_from_its_variable(
 -> Result<(), String> {
     let document = stol_host::threading::Threading::from_json(
         r#"{ "adapters": [
-            { "url": { "env": "CH_URL" }, "headers": { "X-ClickHouse-Key": { "env": "KEY" } } },
-            { "url": { "env": "HOOK_URL" } }
+            { "url": { "env": "CH_URL" }, "headers": { "X-ClickHouse-Key": { "env": "KEY" } }, "hears": ["trace"] },
+            { "url": { "env": "HOOK_URL" }, "hears": ["trace"] }
         ] }"#,
     )
     .map_err(|error| error.to_string())?;

@@ -40,8 +40,11 @@ import (
 	weavecode!: 0.1
 	// STOL-start. The state a record that comes in is placed in.
 	start!: #Name
-	// The fields of the record every event about it carries (decision 0039).
-	event?: #Carried
+	// Each name the weave may say, and the fields of the record it is said
+	// with; `trace` the fields every one of the six carries (decision 0046).
+	// `event`, which decision 0039 wrote here, is refused as a field not
+	// allowed.
+	says?: [#SayName]: [...string]
 	// Each state, its command and its ways out. A state that a way out
 	// goes to is a state of the stol even when it is not written here.
 	// A state's name is any string but the empty one, held here by a
@@ -62,6 +65,7 @@ import (
 		for s, body in state {
 			(s): [for w in (*body.move | []) {
 				exited:  *[for k in ["completed", "failed"] if w[k] != _|_ {k}][0] | ""
+				say:     *w.say | ""
 				to:      *[for k in ["go", "otherwise", "completed", "failed"] if w[k] != _|_ {w[k]}][0] | ""
 				guarded: w.when != _|_
 				after:   w.after != _|_
@@ -71,6 +75,11 @@ import (
 	}
 
 	_targets: [for _, rows in _rows for w in rows {w.to}]
+
+	// Each name a way out says (decision 0046), read by #WeaveAndThreading.
+	_said: [for _, rows in _rows for w in rows if w.say != "" {w.say}]
+
+	_says: *says | {}
 
 	// The checks the stol makes before it is built (STOL-construct),
 	// worded as it words them.
@@ -103,6 +112,14 @@ import (
 		// command.
 		for s, rows in _rows for w in rows if w.exited == "" && len(_cmds[s]) > 0 && !w.after {
 			"state \"\(s)\" has a command, and its way out to \"\(w.to)\" is not after it: only completed, failed and after may leave a state with a command"
+		},
+		// UnknownSay: a way out says `trace`, or a name `says` does not
+		// define (decision 0046, point 5).
+		for s, rows in _rows for w in rows if w.say == "trace" {
+			"state \"\(s)\": the way out to \"\(w.to)\" says \"trace\", which the stol says itself; a way out says a name of its own, defined under `says`"
+		},
+		for s, rows in _rows for w in rows if w.say != "" && w.say != "trace" && _says[w.say] == _|_ {
+			"state \"\(s)\": the way out to \"\(w.to)\" says \"\(w.say)\", which `says` does not define; define it at the top, as in \"says\": { \"\(w.say)\": [] }"
 		},
 	]
 	// `start != ""` holds only once a weave is read: the weave on its
@@ -151,14 +168,15 @@ _verbs: ["run", "take", "query"]
 // #Way is one way out (decision 0021). Exactly one of `go`, `otherwise`,
 // `completed` and `failed` says where it goes; `go` may have `when` or
 // `after` beside it, `completed` and `failed` may have `when`. Any may
-// have `event`.
+// have `say` (decision 0046); `event`, which decision 0039 wrote here, is
+// refused as a field not allowed.
 #Way: #Go | #Otherwise | #Completed | #Failed
 
 #Go: close({
 	// The state the record goes to.
 	go: #Name
-	// What the move that takes this way out says more (decision 0039).
-	event?: #Said
+	// The name the stol says when this way out is taken (decision 0046).
+	say?: #SayName
 	// The guard: the way out is open when it holds.
 	when?: #Expr
 	// The way out is open once the record has been in the state this long.
@@ -172,8 +190,8 @@ _verbs: ["run", "take", "query"]
 #Otherwise: close({
 	// The state the record goes to when no way out above is open.
 	otherwise: #Name
-	// What the move that takes this way out says more (decision 0039).
-	event?: #Said
+	// The name the stol says when this way out is taken (decision 0046).
+	say?: #SayName
 })
 
 #Completed: close({
@@ -181,8 +199,8 @@ _verbs: ["run", "take", "query"]
 	completed: #Name
 	// The guard: the way out is open when it holds.
 	when?: #Expr
-	// What the move that takes this way out says more (decision 0039).
-	event?: #Said
+	// The name the stol says when this way out is taken (decision 0046).
+	say?: #SayName
 })
 
 #Failed: close({
@@ -190,26 +208,13 @@ _verbs: ["run", "take", "query"]
 	failed: #Name
 	// The guard: the way out is open when it holds.
 	when?: #Expr
-	// What the move that takes this way out says more (decision 0039).
-	event?: #Said
+	// The name the stol says when this way out is taken (decision 0046).
+	say?: #SayName
 })
 
-// #Carried is the `event` at the top of a weave (decision 0039): the
-// fields of the record, each by its name at the record's top level, that
-// every event about a record carries in `data.record`, those it has.
-#Carried: close({
-	// The fields every event about a record carries.
-	fields!: [...string]
-})
-
-// #Said is a way out's `event` (decision 0039): the move's name, said as
-// `data.event` of the `moved` of that move, and the fields it carries more.
-#Said: close({
-	// The move's name: never an event's `type`.
-	name!: string & !=""
-	// The fields of the record this move carries beside those at the top.
-	fields?: [...string]
-})
+// #SayName is a name a weave may say (decision 0046, point 13): not empty,
+// and with no `.`, so that it is never an event's `type`.
+#SayName: =~"^[^.]+$"
 
 // #Expr is a condition (STOL-guard): an object with exactly one key.
 #Expr: #Field | #Query | #Compare | #All | #Any | #Not

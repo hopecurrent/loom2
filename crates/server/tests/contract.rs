@@ -103,7 +103,8 @@ impl Laptop {
         }
         let events = scratch.quoted("events");
         let written: Adapter = serde_json::from_value(json!({
-            "command": format!("cat >> {events}; echo >> {events}")
+            "command": format!("cat >> {events}; echo >> {events}"),
+            "hears": ["trace"]
         }))?;
         let config = HostConfig {
             leaves,

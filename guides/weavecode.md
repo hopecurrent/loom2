@@ -53,7 +53,7 @@ takes an issue in and checks that it follows a format:
 | `weavecode` | the weavecode version, `0.1`. Required: a weave that says any other, `1` included, is refused |
 | `start` | the state a posted record is placed in. A post may name another, `POST /records?state=<state>`, and a state the weave does not have is refused |
 | `state` | the states, by name. Each may have one command and its ways out |
-| `event` | `{ "fields": ["repo", "issue"] }` names fields of the record that every event about it carries, as `data.record` |
+| `says` | each name the weave may say, with the fields of the record it is said with: `{ "answered": ["model", "usage"] }`. `trace` names the fields every one of the stol's six events carries |
 | `$schema` | the address of the JSON Schema, for an editor; a stol does not read it |
 
 ## A state's command
@@ -89,9 +89,39 @@ A condition is built from `field`, `query`, `eq`, `ne`, `lt`, `le`, `gt`,
 A record with no way out open after its command ends is gone, and the
 host says so in one line.
 
-A way out may have `"event": { "name": "answered", "fields": ["usage"] }`:
-the move that takes it says `name` as `data.event`, and carries those
-fields too.
+## Saying
+
+A weave has three kinds of thing: calls (`run`, `take`, `query`), control
+flow (`go`, `when`, `after`, `completed`, `failed`, `otherwise`), and one
+statement, `say`. A way out may say a name that `says` defines:
+
+```json
+{
+  "weavecode": 0.1,
+  "says": { "answered": ["model", "usage"], "refused": ["reason"] },
+  "start": "asking",
+  "state": {
+    "asking": {
+      "take": "ask",
+      "move": [
+        { "completed": "done",   "say": "answered" },
+        { "failed":    "broken", "say": "refused" }
+      ]
+    },
+    "done": {}, "broken": {}
+  }
+}
+```
+
+When a record takes that way out, the stol says the name, with the fields
+`says` gives it, to whoever hears it. It is a notice: nothing in the weave
+waits for it, and no way out is chosen by it. Who hears it fetches the
+record from the stol, at `GET /records/{id}`, for anything more. A `say`
+of a name `says` does not define is a fault, and so is a `say` of `trace`,
+which the stol says itself. A name is not empty and holds no `.`.
+
+`event`, which a weave wrote in both places before, is refused, with words
+that say what to write.
 
 ## Checking and drawing a weave
 
@@ -100,7 +130,9 @@ it:
 
 - `stol check <weave>` prints every fault, `file:line:column: message`,
   then each warning. `--json` prints them as data; `--host <threading>`
-  also says each command the host would not find.
+  also says each command the host would not find, each name an adapter
+  hears that no way out says, and warns of each name said that no adapter
+  hears.
 - `stol graph <weave>` draws every state and every way out, as Mermaid, or
   with `--format dot` or `--format svg`.
 - `stol lsp` is a language server: an editor gets the faults as a weave is

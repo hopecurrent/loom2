@@ -85,7 +85,7 @@ async fn a_record_keeps_its_log_on_the_laptop() -> TestResult {
                 kept.display(),
                 append_to_file().display()
             ),
-            "events": ["stol.command.ended", "stol.record.moved"]
+            "hears": ["stol.command.ended", "stol.record.moved"]
         }]
     });
     let document = Threading::from_json(&threading.to_string())?;

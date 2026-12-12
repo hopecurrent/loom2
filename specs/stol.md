@@ -32,6 +32,16 @@
 > 2026-12-12: §2.4 for decision 0044 (item 33.1): `STOL-http-held` is
 > `GET /records` and its `?state=`, and `/held` is removed;
 > `STOL-patch`, `STOL-delete` and `STOL-http-weave` are new.
+>
+> 2026-12-12: §2.10 and §2.11 for decision 0046 (item 35.1): `STOL-words`
+> has `says` and `say` in place of `event`, `name` and `fields`;
+> `STOL-carry` reads `says.trace`; `STOL-say` is new; `STOL-test` checks
+> `said`.
+>
+> 2026-12-12: §2.10 for decision 0046 (item 35.2): `STOL-hears` is new.
+>
+> 2026-12-12: §1 and §2.7 for decision 0046 (item 35.3): what a state runs
+> is a **call**, once a leaf. `STOL-leaf` keeps its id, as tests cite it.
 
 A stol is a mechanical gate: it consumes records, checks them against a
 declared set of rules, and produces records that become input for other stols.
@@ -50,12 +60,12 @@ orchestrator. The graph may have cycles.
 | entry state | a state a record may arrive in; the weave names them and the host binds each source and type to one |
 | input | the arriving record, as read for one step by the record it names |
 | guard | a pure predicate: `(record, input, params, now) → error string or pass` |
-| step | the one call into the engine: `(arrivals, now) → (produced, an outcome per arrival, next wake time)` |
+| step | the one function of the engine: `(arrivals, now) → (produced, an outcome per arrival, next wake time)` |
 | host | what calls `step`, does the IO and keeps the records: a binary, a Worker |
 | weave | everything that makes one stol that stol: its states and their ways out, its entry states, what it consumes and produces. Data |
 | threading | what a host is told about where things are, as data |
 | effect | something a transition asks for, returned from `step` for the host to carry out |
-| leaf | where a stol touches something that is not a stol: the command that carries out an effect |
+| call | where a stol touches something that is not a stol: the command that carries out an effect, written `run`, `take` or `query`; once "leaf" |
 | run | a transition's word that it has an effect carried out: `run(effect, [results])` |
 | result | what an effect's command gives back: a record of one of the types its run declares |
 | failure | the record that says an effect's command broke, `failed(effect)`; only the host makes it |
@@ -163,7 +173,7 @@ Overtaken by decision 0019; removed in 22.25.
 
 ### 2.5 Step
 
-**`STOL-step`.** The engine MUST offer one call, `step`: given the records
+**`STOL-step`.** The engine MUST offer one function, `step`: given the records
 that arrived and the time now, and how each command it started ended, it
 returns the records produced, an outcome for each arrival, and the time at
 which it next needs to be called. The engine MUST NOT do IO and MUST NOT
@@ -230,7 +240,7 @@ NOT hold stol logic: it MUST NOT choose transitions, evaluate guards or move
 a record from one state to another. Binding sources to entry states
 (`STOL-entry`) and reading a command's result against its run
 (`STOL-result`) are the host's. A host MAY call `step` more often than
-needed, and MAY lose a call; neither changes where records end up. After a
+needed, and MAY miss one; neither changes where records end up. After a
 crash a host MUST be able to resume from its store alone.
 
 **`STOL-writer`.** At any moment at most one `step` MUST be writing a given
@@ -254,10 +264,10 @@ state each source's records arrive in (`STOL-entry`), where the stol serves,
 where its records are kept, whom to notify, and a command for an effect when
 it names one (`STOL-command`).
 
-### 2.7 Effects, leaves and results
+### 2.7 Effects, calls and results
 
 **`STOL-leaf`.** Where a stol touches something that is not a stol, an
-effect MUST be carried out by a leaf, and a leaf is a command. Anything else
+effect MUST be carried out by a call, and a call is a command. Anything else
 that does work for a weave is a stol, reached as any stol is: by its
 endpoint, through records. The host MUST give the command the effect's record
 on its standard input, and MUST end it when its time limit passes. Where a
@@ -400,7 +410,7 @@ Overtaken by decision 0019; removed in 22.25.
 of its own states. A record MUST NOT name another record or be its input.
 
 **`STOL-state-only`.** The engine MUST read nothing of a record but its
-`state`, unless a condition or an `event` in the weave names a field. It MUST read
+`state`, unless a condition or `says` in the weave names a field. It MUST read
 nothing of an envelope. The ID a record is held under is the store's to hand
 out, and the engine MUST NOT look inside it.
 
@@ -414,27 +424,52 @@ and the host MUST NOT be told which record the command is for.
 **`STOL-words`.** The language MUST have these words and no other: `start`;
 `state`, `move`, `go`, `when`, `otherwise`, `after`; `run`, `take`, `query`,
 `completed`, `failed`; `field`, a comparison (`eq`, `ne`, `lt`, `le`, `gt`,
-`ge`), `all`, `any`, `not`; `event`, `name`, `fields`. It MUST be written as
-JSON (decision 0020). A weave MUST say its weavecode version at its top,
+`ge`), `all`, `any`, `not`; `says`, `say`. It MUST be written as
+JSON (decision 0020). `event` MUST be refused where it is written, at the
+top or on a way out, in words that say to write `says` or `say`
+(decision 0046). A weave MUST say its weavecode version at its top,
 `"weavecode": 0.1`, and a stol MUST refuse a weave that says none or any
 other, `1` included (decision 0025, point 12; decision 0039, point 17).
 
-**`STOL-carry`.** A weave MAY name fields of its records, as
-`"event": { "fields": [...] }` at its top, and a way out MAY have
-`"event": { "name": "...", "fields": [...] }`; `event` MUST NOT be read on
-a state, and a way out's `name` MUST NOT be empty (decision 0039). A field
-is named by its name at the record's top level. Every event about a record
-MUST carry, in `data.record`, the fields named at the top that the record
-has, with their values whole, as the record is when the event is said: a
-`moved`, an `ended` and a `gone` after a `take`. `refused` MUST carry them
-from what was posted. The `moved` of a way out with an `event` MUST also
-carry that way's fields, and its `name` as `data.event`; the name MUST NOT
-be an event's `type`, and no type is added to the six. A named field the
-record has not MUST be left out, and `record` MUST be left out when it
-would be empty. When the named fields write as more than 16 KiB of JSON,
-`record` MUST be left out of that event and `data` MUST say
-`"record_cut": true`; the record itself is not touched. A weave with no
-`event` MUST say each event as it did before decision 0039, byte for byte.
+**`STOL-carry`.** A weave MAY name fields of its records under `says`, as
+`"says": { "trace": [...] }`: the fields every event of the trace (the
+six) carries (decisions 0039 and 0046). A field is named by its name at
+the record's top level. Every event of the trace MUST carry, in
+`data.record`, the fields `says.trace` names that the record has, with
+their values whole, as the record is when the event is said: a `moved`,
+an `ended` and a `gone` after a `take`. `refused` MUST carry them from
+what was posted. A named field the record has not MUST be left out, and
+`record` MUST be left out when it would be empty. When the named fields
+write as more than 16 KiB of JSON, `record` MUST be left out of that event
+and `data` MUST say `"record_cut": true`; the record itself is not
+touched. A weave with no `says` MUST say each event as it did before
+decision 0039, byte for byte.
+
+**`STOL-say`.** A weave MAY define, under `says` at its top, each name it
+may say and the fields of the record it is said with; a name MUST NOT be
+empty or hold a `.`. A way out MAY have `"say": "<name>"`. A stol MUST
+refuse a weave whose way out says a name `says` does not define, or says
+`trace`, each a fault at its way out (decision 0046). When a record takes
+a way out that says a name, the host MUST say, just after the `moved` of
+that move, one event of the type `stol.record.said`, whose `subject` is
+the record's ID and whose `data` holds `say`, the name, `from` and `to`,
+the way taken, and `record`, the fields `says` defines for the name that
+the record has, after the move, cut as `STOL-carry` cuts it. It MUST carry
+no field of `says.trace` it does not name itself, and the `moved` MUST
+carry no name. Nothing in the weave reads what is said, and no way out
+is chosen by it.
+
+**`STOL-hears`.** Each adapter a threading lists MUST say what it hears,
+as `"hears": [...]`, a list that is not empty, each name in it `trace`,
+one of the six types, or a name a way out of the weave says (decision
+0046). The host MUST tell each event only to the adapters that hear it:
+an event of the six to an adapter that hears `trace` or its type, and a
+`stol.record.said` to one that hears its `say`. A stol MUST NOT start
+with an adapter that hears nothing, that writes `events`, or that hears a
+name no way out of its weave says; the words MUST name the adapter or
+the key. `stol check --host` MUST say each of these as a fault of the
+threading, in its own file, and MUST warn, at the way out, of a name a way
+out says that no adapter hears.
 
 **`STOL-side-channel`.** A sender MAY name the state a record is placed in,
 and a record sent with no state named MUST be placed at the start. A record
@@ -462,7 +497,9 @@ the host asked to be woken, the time MUST be set to the time it asked for
 and the host woken, so a way out `after` is taken with no wait. A case
 that has not settled after 1000 steps MUST fail and say so. A record
 passes when its trace, the states it entered in order, is `expect.<id>.trace`
-and it holds each field of `expect.<id>.record`. It MUST print one line a
+and it holds each field of `expect.<id>.record`, and, when
+`expect.<id>.said` is written, the names said for it (`STOL-say`) are
+those, in order (decision 0046). It MUST print one line a
 case, `ok` or `not ok`, each record's trace under it, the trace wanted
 beside one that differs, and for each weave the ways out no case took, each
 told by its state, how it opened and its target; `--json` MUST say the

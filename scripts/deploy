@@ -173,7 +173,7 @@ worker_refuses() {
         | "\($state): \(.key) \(.value | if type == "array" then (.[0] // "") else . end | tojson)"]
         | sort | join(", ")' "$1") || stop "$1 is not JSON"
     [ -z "$states" ] && return 0
-    printf 'a Worker makes requests and runs no command, and these states of the weave run a command: %s. Deploy this weave to a place that runs commands: a container or a laptop' "$states"
+    printf 'a Worker makes requests and runs no command, and these calls of the weave are commands: %s. Deploy this weave to a place that runs commands: a container or a laptop' "$states"
 }
 
 # Every variable a threading names: its token, an adapter's address and

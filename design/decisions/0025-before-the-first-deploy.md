@@ -21,6 +21,9 @@ use this answer where possible".
    Each is a program handed the event on its stdin, or an address the
    event is posted to, and may name the kinds of event it takes. A Worker
    takes only addresses.
+   (Superseded in part by decision 0046: an adapter names what it hears,
+   under `hears`, which it must write; the six are heard as `trace`, or each
+   by its type.)
 
 3. **The first adapter writes to ClickHouse Cloud.**
 

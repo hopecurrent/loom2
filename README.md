@@ -111,8 +111,9 @@ command's reasons included.
 
 A stol says what happens as six events, CloudEvents, to the adapters its
 threading lists: a record posted, refused, moved or gone, a command
-started or ended. A weave's `event` key names fields of the record that
-its events carry ([adapters](adapters/README.md)).
+started or ended. A weave may say more: a way out's `say` says a name of
+the weave's own when a record takes it, defined once under `says` at its
+top ([adapters](adapters/README.md)).
 
 A weave can run commands. Do not run a weave you do not trust.
 

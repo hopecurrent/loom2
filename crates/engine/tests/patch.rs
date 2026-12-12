@@ -17,7 +17,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 const ASKING: &str = r#"{
   "weavecode": 0.1,
   "start": "asking",
-  "event": { "fields": ["q"] },
+  "says": { "trace": ["q"] },
   "state": {
     "asking": { "move": [{ "when": { "ne": ["answer", null] }, "go": "answered" }] },
     "answered": { "run": "tell", "move": [{ "completed": "parked" }] },

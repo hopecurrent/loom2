@@ -103,7 +103,8 @@ struct OnWorker {
 /// that takes every event.
 fn threading() -> String {
     let mut threading = contract::threading();
-    threading["adapters"] = json!([{ "url": format!("{}/events", contract::ENDPOINT) }]);
+    threading["adapters"] =
+        json!([{ "url": format!("{}/events", contract::ENDPOINT), "hears": ["trace"] }]);
     threading.to_string()
 }
 
@@ -265,8 +266,8 @@ fn stol_worker_requests_the_contracts_weave_is_refused_on_the_worker() -> TestRe
         .unwrap_or_default();
     assert_eq!(
         refused,
-        "a Worker makes requests and runs no command, and these states of the weave run a \
-         command: absent: run \"/no/such/program\", completes: run \"completes\", \
+        "a Worker makes requests and runs no command, and these calls of the weave are \
+         commands: absent: run \"/no/such/program\", completes: run \"completes\", \
          doomed: run \"fails\", fails: run \"fails\", lingers: run \"lingers\", outlives: run \"outlives\". \
          Deploy this weave to a place that runs commands: a container or a laptop"
     );

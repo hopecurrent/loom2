@@ -266,18 +266,26 @@ pub fn warnings(text: &str) -> Vec<Fault> {
 }
 
 /// A fault of kind `code` saying `message` of the key at `path` in
-/// `weave`, each step a key of an object: placed at the last key's opening quote, or at 1:1
-/// when the weave has no such key. What the host refuses a weave for that
+/// `weave`, each step a key of an object or the index of a list's item:
+/// placed at the last key's opening quote, or at the item, or at 1:1 when
+/// the weave has no such key. What the host refuses a weave for that
 /// it learns elsewhere, as a command it cannot find, is said here.
 #[must_use]
 pub fn at(weave: &str, path: &[&str], code: &'static str, message: String) -> Fault {
     let found = Reader::new(weave).value().and_then(|tree| {
-        let (first, rest) = path.split_first()?;
-        let mut member = tree.member(first)?;
-        for key in rest {
-            member = member.value.member(key)?;
+        let mut node = &tree;
+        let mut at = None;
+        for key in path {
+            if let Some(member) = node.member(key) {
+                at = Some(member.at);
+                node = &member.value;
+            } else {
+                // A list is stepped into by the index of an item, at the item.
+                node = node.items().get(key.parse::<usize>().ok()?)?;
+                at = Some(node.at);
+            }
         }
-        Some(member.at)
+        at
     });
     let (line, column) = line_and_column(weave, found.unwrap_or_default());
     Fault {
@@ -329,6 +337,7 @@ fn code(error: &ConstructionError) -> &'static str {
         ConstructionError::NoCommand { .. } => "no-command",
         ConstructionError::DeadAfterCommand { .. } => "dead-after-command",
         ConstructionError::BesideCommand { .. } => "beside-command",
+        ConstructionError::UnknownSay { .. } => "unknown-say",
     }
 }
 
@@ -346,10 +355,27 @@ fn about(tree: &Node, error: &ConstructionError) -> Option<(usize, Vec<String>)>
         | ConstructionError::NoCommand { row, .. }
         | ConstructionError::DeadAfterCommand { row, .. }
         | ConstructionError::BesideCommand { row, .. } => way_out(tree, *row),
+        ConstructionError::UnknownSay { row, .. } => say_of(tree, *row),
         ConstructionError::EmptyTable
         | ConstructionError::InvalidName { .. }
         | ConstructionError::InvalidEndpoint { .. } => None,
     }
+}
+
+/// The `say` of the way out that is the table's row `row`: the key, or the
+/// way out when the key cannot be found in it.
+fn say_of(tree: &Node, row: usize) -> Option<(usize, Vec<String>)> {
+    let (at, path) = way_out(tree, row)?;
+    let found = (|| {
+        let index: usize = path.get(3)?.parse().ok()?;
+        let ways = tree.member("state")?.value.member(path.get(1)?)?;
+        let way = ways.value.member("move")?.value.items().get(index)?;
+        way.member("say")
+    })();
+    Some(match found {
+        Some(say) => (say.at, [path, vec!["say".to_string()]].concat()),
+        None => (at, path),
+    })
 }
 
 /// The key under `state` that writes `state`.

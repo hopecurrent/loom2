@@ -1,1 +1,1 @@
-{"adapters":[{"command":"x","headers":{"a":"b"}}]}
+{"adapters":[{"command":"x","headers":{"a":"b"}, "hears": ["trace"]}]}

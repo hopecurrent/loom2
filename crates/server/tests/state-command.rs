@@ -520,7 +520,7 @@ async fn decision_0035_a_post_refused_when_its_write_fails_is_said_refused() -> 
     let said = scratch.at("events");
     let written: Adapter = serde_json::from_value(json!({
         "command": format!("cat >> '{0}'; echo >> '{0}'", said.display()),
-        "events": ["stol.record.refused"]
+        "hears": ["stol.record.refused"]
     }))?;
     let config = HostConfig {
         adapters: vec![written.settle(|_| None)?],
