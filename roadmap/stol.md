@@ -1189,7 +1189,7 @@ the writer's, and the owner may change any of them.
 
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
-| [34.1](../design/work/34.1-a-worker-runs-no-command.md) | A Worker runs only a weave whose every state's leaf is a request: one with a command does not start, every such state named, and `scripts/deploy … cloudflare` and `stol check --host` say the same first. The container started for a command is removed from the Worker place | S | — | — | — |
+| [34.1](../design/work/34.1-a-worker-runs-no-command.md) | A Worker runs only a weave whose every state's leaf is a request: one with a command does not start, every such state named, and `scripts/deploy … cloudflare` and `stol check --host` say the same first. The container started for a command is removed from the Worker place | S | done, #306 | — | — |
 ## 36. The binary's verbs (two items)
 
 The owner, 2026-12-12: "sure, crud commands for the command line, no
