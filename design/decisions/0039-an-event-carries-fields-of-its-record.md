@@ -66,18 +66,26 @@ The owner's words, each on 2026-12-11.
    events about the record at any time in the weave. that was more the
    'say' from before (but call it 'event', or why not?)"
 
+4. **Every event carries the fields.** Asked whether the events of a
+   command should carry them, or only the events of a record: "all events
+   carry the field."
+
+5. **The weavecode version is 0.1.** Of whether the version stays as it
+   is with the two keys new: "'weavecode version' not 'weavecode' for the
+   versioning. might as well call it 0.1". The word for the number is
+   "weavecode version". Decision 0025, point 12, wrote it as 1.
+
 ## Proposed
 
 The writer's shape. Each point is open until the owner says.
 
-4. **One key, `event`, in two places.**
+6. **One key, `event`, in two places.**
 
    At the top of a weave, it names the fields every event about a record
    carries:
 
    ```json
-   { "weavecode": 1,
-     "start": "open",
+   { "start": "open",
      "event": { "fields": ["repo", "issue"] },
      "state": { } }
    ```
@@ -89,17 +97,17 @@ The writer's shape. Each point is open until the owner says.
      "event": { "name": "model-answered", "fields": ["model", "usage"] } }
    ```
 
-5. **A way's `event` is said when the way is taken**, with the record as
+7. **A way's `event` is said when the way is taken**, with the record as
    it is then, so after a `take`; and `completed` and `failed` may say
    different things. The key is not on a state: there, with `take` beside
    it, it is not plain whether the event is said before the answer is in
    the record or after.
 
-6. **No seventh type.** The sto already says `stoelzl.record.moved` for
+8. **No seventh type.** The sto already says `stoelzl.record.moved` for
    each way taken. A way's `event` makes that one event carry more. A way
    with no `event`, in a weave with none, says what it says today.
 
-7. **In `data`, two keys more.**
+9. **In `data`, two keys more.**
    - `record`: an object of the named fields and their values, as the
      record is when the event is said. Left out when it would be empty.
    - `event`: the way's `name`. Only on the `moved` of a way that has
@@ -113,22 +121,22 @@ The writer's shape. Each point is open until the owner says.
                            "model": "m", "usage": { "in": 4100 } } } }
    ```
 
-8. **A field is named as a condition names it**: by its name at the
+10. **A field is named as a condition names it**: by its name at the
    record's top level. Its value is carried whole, whatever JSON it is.
    A named field the record has not is left out, and is not a fault.
 
-9. **Which events carry the weave's fields**: every one about a record
-   the sto holds, so `posted`, `moved`, `gone`, `command.started` and
-   `command.ended`. `refused` carries none, as no record was held.
+11. **`refused` carries them from what was posted**, when that is a JSON
+    object, as no record was held. The owner's "all events" is read to
+    reach it; this reading is the writer's.
 
-10. **The name is the weave's, and is only in `data`.** It is never an
+12. **The name is the weave's, and is only in `data`.** It is never an
     event's `type`, so no weave can say one of Stoe's six.
 
-11. **Every adapter is told the same event.** What a weave names is in
+13. **Every adapter is told the same event.** What a weave names is in
     the weave, not in an adapter's entry in a threading. A threading says
     where events go.
 
-12. **Nothing of this is ClickHouse's.** The table takes the two keys as
+14. **Nothing of this is ClickHouse's.** The table takes the two keys as
     it is, with no migration. A store with fixed columns would map them
     in its own folder under `adapters/`.
 
@@ -152,10 +160,11 @@ The writer's shape. Each point is open until the owner says.
   None is written here.
 - **Whether a record's field may be kept out of every event**, whatever a
   weave names: a record may hold what should not be copied to a store.
-- **Whether `weavecode` stays 1.** The two keys are new, and a sto built
-  before them refuses a weave that has them.
-- **Point 9**: whether `command.started` and `command.ended` should carry
-  the fields, or only the events of a record.
+- **How 0.1 is written in a weave.** Today a weave says
+  `"weavecode": 1`, and `GET /health` replies it as `version`. Whether
+  the key keeps its name and holds `0.1`, as a number or as a string, is
+  not said. Every weave, `cue/weavecode.cue` and every sto change with
+  it, and a sto built before refuses the new weave.
 
 ## Consequences, if decided
 
