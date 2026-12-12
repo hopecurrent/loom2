@@ -55,11 +55,11 @@ fn asking(trace: Option<Value>, say: Option<(&str, Value)>) -> String {
     weave.to_string()
 }
 
-/// The host of `weave`, called `asking`, with one adapter that takes every
-/// event.
+/// The host of `weave`, called `asking`, with one adapter that hears the
+/// trace and each name the weaves here say.
 fn host(weave: &str) -> Result<Hosted, Box<dyn Error>> {
     let adapters = Threading::from_json(
-        &json!({ "adapters": [{ "url": "https://adapter.test/events" }] }).to_string(),
+        &json!({ "adapters": [{ "url": "https://adapter.test/events", "hears": ["trace", "answered", "refused"] }] }).to_string(),
     )?
     .adapters;
     let told = Told {

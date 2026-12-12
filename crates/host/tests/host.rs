@@ -611,7 +611,8 @@ fn stol_step_request_does_not_move_an_alarm_that_is_soon_enough() -> TestResult 
 fn finding_126_a_refused_post_keeps_the_moves_of_records_due() -> TestResult {
     let weave = minute();
     let every = Threading::from_json(
-        &json!({ "adapters": [{ "url": "https://adapter.test/events" }] }).to_string(),
+        &json!({ "adapters": [{ "url": "https://adapter.test/events", "hears": ["trace"] }] })
+            .to_string(),
     )?
     .adapters;
     let mut host = host_told("minute", &weave, told("minute", &weave, every))?;
@@ -654,8 +655,8 @@ fn stol_exit_ending_moves_the_record_and_is_delivered() -> TestResult {
     let weave = checks();
     let adapters = Threading::from_json(
         &json!({ "adapters": [
-            { "url": "https://one.test", "events": ["stol.record.moved"] },
-            { "url": "https://every.test" }
+            { "url": "https://one.test", "hears": ["stol.record.moved"] },
+            { "url": "https://every.test", "hears": ["trace"] }
         ] })
         .to_string(),
     )?
@@ -727,7 +728,7 @@ fn stol_exit_an_ending_with_no_status_has_failed() -> TestResult {
     };
     let weave = checks();
     let every = Threading::from_json(
-        &json!({ "adapters": [{ "url": "https://every.test" }] }).to_string(),
+        &json!({ "adapters": [{ "url": "https://every.test", "hears": ["trace"] }] }).to_string(),
     )?
     .adapters;
     for (ran, message, reason) in [
@@ -797,7 +798,7 @@ fn stol_exit_an_ending_for_no_record_moves_nothing() -> TestResult {
 fn stol_exit_the_host_builds_an_ending_from_what_a_place_hands_it() -> TestResult {
     let weave = checks();
     let every = Threading::from_json(
-        &json!({ "adapters": [{ "url": "https://every.test" }] }).to_string(),
+        &json!({ "adapters": [{ "url": "https://every.test", "hears": ["trace"] }] }).to_string(),
     )?
     .adapters;
     let kept_little = Told {

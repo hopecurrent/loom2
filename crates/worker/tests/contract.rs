@@ -139,7 +139,8 @@ impl OnWorker {
     /// adapter that takes every event.
     fn open(case: &Case) -> Result<Self, Box<dyn Error>> {
         let mut threading = contract::threading();
-        threading["adapters"] = json!([{ "url": format!("{}/events", contract::ENDPOINT) }]);
+        threading["adapters"] =
+            json!([{ "url": format!("{}/events", contract::ENDPOINT), "hears": ["trace"] }]);
         let mut config =
             Config::document(&threading.to_string(), contract::WEAVE, contract::ENDPOINT)?;
         config.token = case.token.and_then(Token::new);

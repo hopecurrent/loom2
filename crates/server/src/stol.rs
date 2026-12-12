@@ -455,6 +455,12 @@ where
     let bound = listener.local_addr()?;
     let base_url = base_url(&listener)?;
     let stol = shared::placed(parts, &base_url).map_err(std::io::Error::other)?;
+    let adapters: Vec<_> = config
+        .adapters
+        .iter()
+        .map(|adapter| adapter.written().clone())
+        .collect();
+    shared::heard(&stol, &adapters).map_err(std::io::Error::other)?;
     let manifest = stol.manifest().clone();
     store
         .next_wake()
@@ -469,11 +475,7 @@ where
         },
         written: config.weave,
         token: config.token,
-        adapters: config
-            .adapters
-            .iter()
-            .map(|adapter| adapter.written().clone())
-            .collect(),
+        adapters,
         log_keep: config.log_keep.unwrap_or(LOG_KEEP),
     };
     let mut host = Host::new(stol, store, told);

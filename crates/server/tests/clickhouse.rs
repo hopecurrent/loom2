@@ -212,7 +212,7 @@ async fn dash_reads(
             "headers": {
                 "X-ClickHouse-User": { "env": "CLICKHOUSE_USER" },
                 "X-ClickHouse-Key": { "env": "CLICKHOUSE_KEY" }
-            }
+            }, "hears": ["trace"]
         }]
     });
     let path = std::env::temp_dir().join(format!(

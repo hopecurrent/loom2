@@ -37,6 +37,8 @@
 > has `says` and `say` in place of `event`, `name` and `fields`;
 > `STOL-carry` reads `says.trace`; `STOL-say` is new; `STOL-test` checks
 > `said`.
+>
+> 2026-12-12: §2.10 for decision 0046 (item 35.2): `STOL-hears` is new.
 
 A stol is a mechanical gate: it consumes records, checks them against a
 declared set of rules, and produces records that become input for other stols.
@@ -441,6 +443,18 @@ the record has, after the move, cut as `STOL-carry` cuts it. It MUST carry
 no field of `says.trace` it does not name itself, and the `moved` MUST
 carry no name. Nothing in the weave reads what is said, and no way out
 is chosen by it.
+
+**`STOL-hears`.** Each adapter a threading lists MUST say what it hears,
+as `"hears": [...]`, a list that is not empty, each name in it `trace`,
+one of the six types, or a name a way out of the weave says (decision
+0046). The host MUST tell each event only to the adapters that hear it:
+an event of the six to an adapter that hears `trace` or its type, and a
+`stol.record.said` to one that hears its `say`. A stol MUST NOT start
+with an adapter that hears nothing, that writes `events`, or that hears a
+name no way out of its weave says; the words MUST name the adapter or
+the key. `stol check --host` MUST say each of these as a fault of the
+threading, in its own file, and MUST warn, at the way out, of a name a way
+out says that no adapter hears.
 
 **`STOL-side-channel`.** A sender MAY name the state a record is placed in,
 and a record sent with no state named MUST be placed at the start. A record

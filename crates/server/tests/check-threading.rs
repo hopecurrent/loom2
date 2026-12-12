@@ -334,3 +334,102 @@ fn check_0026_json_says_a_missing_command_as_a_fault() -> TestResult {
     );
     Ok(())
 }
+
+/// The weave decision 0046, point 5, writes, its command a script in
+/// `leaves/`.
+const ASKING: &str = r#"{
+  "weavecode": 0.1,
+  "says": { "answered": ["model"], "refused": ["reason"] },
+  "start": "asking",
+  "state": {
+    "asking": {
+      "take": "ask",
+      "move": [
+        { "completed": "done", "say": "answered" },
+        { "failed": "broken", "say": "refused" }
+      ]
+    },
+    "done": {}, "broken": {}
+  }
+}
+"#;
+
+/// **`STOL-hears`.** Decision 0046, point 12. A name an adapter hears that
+/// no way out of the weave says is a fault of the threading, placed at the
+/// name in its own file, and the status is 1; a name a way out says that no
+/// adapter hears is a warning at that way out's `say`, and stops nothing.
+/// With `--json`, the threading's faults are `threading_faults`.
+#[test]
+fn check_0046_says_what_is_heard_and_never_said_and_what_is_said_and_never_heard() -> TestResult {
+    let folder = Folder::new("hears")?;
+    folder.write("weave.json", ASKING)?;
+    folder.script("leaves/ask")?;
+    folder.write(
+        "threading.json",
+        r#"{ "weave": "weave.json",
+  "adapters": [
+    { "url": "https://a.test", "hears": ["trace", "answerd"] }
+  ] }"#,
+    )?;
+
+    let output = folder.stol(&["check", "--host", "threading.json"])?;
+
+    assert_eq!(
+        text(&output.stdout),
+        "threading.json:3:51: the adapter hears \"answerd\", which no way out of the weave says, so it would never be told it: hear \"trace\", one of the six types, or a name a way out says; the stol would not start\n\
+         weave.json:9:32: warning: \"answered\" is said here and no adapter of the threading hears it: an adapter hears it with \"hears\": [\"answered\"]\n\
+         weave.json:10:31: warning: \"refused\" is said here and no adapter of the threading hears it: an adapter hears it with \"hears\": [\"refused\"]\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+
+    let output = folder.stol(&["check", "--json", "--host", "threading.json"])?;
+    let said: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(said["faults"], serde_json::json!([]));
+    assert_eq!(said["threading_faults"][0]["code"], "never-said");
+    assert_eq!(said["threading_faults"][0]["path"], "/adapters/0/hears/1");
+    assert_eq!(said["warnings"][0]["code"], "unheard-say");
+    assert_eq!(said["warnings"][0]["path"], "/state/asking/move/0/say");
+    assert_eq!(output.status.code(), Some(1));
+
+    folder.write(
+        "threading.json",
+        r#"{ "weave": "weave.json",
+  "adapters": [
+    { "url": "https://a.test", "hears": ["answered", "refused", "stol.record.gone"] }
+  ] }"#,
+    )?;
+    let output = folder.stol(&["check", "--host", "threading.json"])?;
+    assert_eq!(text(&output.stdout), "");
+    assert_eq!(output.status.code(), Some(0));
+    Ok(())
+}
+
+/// **`STOL-hears`.** Decision 0046, point 6. An adapter that hears nothing,
+/// or still writes `events`, is a fault of the threading, said in its own
+/// file in the words the host would not start with.
+#[test]
+fn check_0046_an_adapter_that_hears_nothing_is_a_fault_of_the_threading() -> TestResult {
+    let folder = Folder::new("hears-nothing")?;
+    folder.write("weave.json", ASKING)?;
+    for (adapter, words) in [
+        (
+            r#"{ "url": "https://a.test" }"#,
+            "an adapter says what it hears, and is told only that",
+        ),
+        (
+            r#"{ "url": "https://a.test", "events": ["stol.record.moved"] }"#,
+            "\"events\" is not read: an adapter says what it hears",
+        ),
+    ] {
+        folder.write(
+            "threading.json",
+            &format!(r#"{{ "weave": "weave.json", "adapters": [{adapter}] }}"#),
+        )?;
+        let output = folder.stol(&["check", "--host", "threading.json"])?;
+        let printed = text(&output.stdout);
+        assert!(printed.starts_with("threading.json:1:"), "{printed}");
+        assert!(printed.contains(words), "{printed}");
+        assert_eq!(output.status.code(), Some(1));
+    }
+    Ok(())
+}

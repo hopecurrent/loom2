@@ -18,7 +18,7 @@ use stol_engine::define::read_duration;
 
 use stol_engine::Line;
 
-use crate::event::{self, Kind, LOG_KEEP};
+use crate::event::{self, Event, Kind, LOG_KEEP};
 
 /// How long a command may run when its leaf writes no limit: thirty minutes.
 ///
@@ -517,18 +517,20 @@ impl FromEnv {
     }
 }
 
-/// **Decision 0025, point 2.** One adapter a threading lists: who is told
-/// each event the host says, or only the types it names.
+/// **Decision 0025, point 2, and `STOL-hears`.** One adapter a threading
+/// lists, and what it hears (decision 0046): it is told only those events.
 ///
 /// ```json
-/// { "command": "adapters/append-to-file" }
+/// { "command": "adapters/append-to-file", "hears": ["trace"] }
 /// { "url": "https://…", "headers": { "X-Key": { "env": "KEY" } },
-///   "events": ["stol.record.moved"] }
-/// { "url": { "env": "CLICKHOUSE_URL" } }
+///   "hears": ["stol.record.moved", "answered"] }
+/// { "url": { "env": "CLICKHOUSE_URL" }, "hears": ["trace"] }
 /// ```
 ///
 /// An adapter is a `command` or a `url`, never both and never neither; only
-/// a `url` has `headers`; `events`, when written, names types of the six.
+/// a `url` has `headers`; `hears` is required and not empty, each name in
+/// it `trace`, one of the six types, or a name the weave says ([`Heard`]).
+/// `events`, which said the types before decision 0046, is refused.
 /// A `url` is the address, or the variable that holds it (decision 0031,
 /// point 2): an address read from a variable is never said, its variable's
 /// name is ([`Adapter::label`]).
@@ -538,9 +540,48 @@ impl FromEnv {
 pub struct Adapter {
     /// Where the event goes.
     pub to: AdapterTo,
-    /// The kinds of event it takes; none takes all six.
-    pub events: Option<Vec<Kind>>,
+    /// What it hears, in the order written: never empty.
+    pub hears: Vec<Heard>,
 }
+
+/// **`STOL-hears`.** One name an adapter hears (decision 0046, points 6, 7
+/// and 12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Heard {
+    /// `trace`: the six events the stol itself says of a record.
+    Trace,
+    /// One of the six, by its type, as `stol.record.moved`.
+    Kind(Kind),
+    /// A name a way out of the weave says.
+    Say(String),
+}
+
+impl Heard {
+    /// The name as the threading writes it.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Trace => TRACE,
+            Self::Kind(kind) => kind.type_name(),
+            Self::Say(name) => name,
+        }
+    }
+
+    /// Whether `event` is one this name hears.
+    #[must_use]
+    pub fn hears(&self, event: &Event) -> bool {
+        match self {
+            Self::Trace => event.kind != Kind::Said,
+            Self::Kind(kind) => event.kind == *kind,
+            Self::Say(name) => {
+                event.kind == Kind::Said && event.data.say.as_deref() == Some(name.as_str())
+            }
+        }
+    }
+}
+
+/// The name the six are heard by.
+const TRACE: &str = stol_engine::define::TRACE;
 
 /// Where an adapter's events go.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -648,12 +689,11 @@ impl Adapter {
         }
     }
 
-    /// Whether the adapter takes events of `kind`.
+    /// **`STOL-hears`.** Whether the adapter hears `event`: whether a name
+    /// it hears hears it.
     #[must_use]
-    pub fn takes(&self, kind: Kind) -> bool {
-        self.events
-            .as_ref()
-            .is_none_or(|events| events.contains(&kind))
+    pub fn hears(&self, event: &Event) -> bool {
+        self.hears.iter().any(|heard| heard.hears(event))
     }
 
     /// Each header an address is posted with, its value read, a variable
@@ -733,7 +773,7 @@ impl std::fmt::Debug for Settled {
         formatter
             .debug_struct("Adapter")
             .field("to", &self.written.label())
-            .field("events", &self.written.events)
+            .field("hears", &self.written.hears)
             .field("headers", &names)
             .finish()
     }
@@ -750,7 +790,11 @@ struct WrittenAdapter {
     #[serde(default)]
     headers: Option<BTreeMap<String, serde_json::Value>>,
     #[serde(default)]
-    events: Option<Vec<String>>,
+    hears: Option<Vec<String>>,
+    /// The key the kinds an adapter took were written under before
+    /// decision 0046: known, so that it is refused in words.
+    #[serde(default)]
+    events: Option<serde_json::Value>,
 }
 
 impl TryFrom<WrittenAdapter> for Adapter {
@@ -781,23 +825,79 @@ impl TryFrom<WrittenAdapter> for Adapter {
                     .collect::<Result<_, _>>()?,
             },
         };
-        let events = written
-            .events
-            .map(|events| events.iter().map(|name| kind_of(name)).collect())
-            .transpose()?;
-        Ok(Self { to, events })
+        if written.events.is_some() {
+            return Err(
+                "\"events\" is not read: an adapter says what it hears, as in \"hears\": [\"trace\"] for the six events the stol says of a record, or [\"stol.record.moved\"] for one of them"
+                    .to_string(),
+            );
+        }
+        let hears = written.hears.unwrap_or_default();
+        if hears.is_empty() {
+            return Err(
+                "an adapter says what it hears, and is told only that: write \"hears\", as in \"hears\": [\"trace\"] for the six events the stol says of a record"
+                    .to_string(),
+            );
+        }
+        let hears = hears
+            .iter()
+            .map(|name| heard(name))
+            .collect::<Result<_, _>>()?;
+        Ok(Self { to, hears })
     }
 }
 
-/// The kind of event whose type is `name`, or why there is none.
-fn kind_of(name: &str) -> Result<Kind, String> {
-    Kind::of_type(name).ok_or_else(|| {
+/// What the name `name` hears, or why it hears nothing: `trace`, a type of
+/// the six, or any other name with no `.` in it, which a way out may say.
+fn heard(name: &str) -> Result<Heard, String> {
+    if name == TRACE {
+        return Ok(Heard::Trace);
+    }
+    if let Some(kind) = Kind::of_type(name) {
+        return Ok(Heard::Kind(kind));
+    }
+    if name.is_empty() || name.contains('.') {
         let types: Vec<&str> = Kind::ALL.iter().map(|kind| kind.type_name()).collect();
-        format!(
-            "{name:?} is not an event type: the types are {}",
+        return Err(format!(
+            "an adapter hears {name:?}, which is not one: it hears \"trace\", one of the types {}, or a name a way out of the weave says",
             types.join(", ")
-        )
-    })
+        ));
+    }
+    Ok(Heard::Say(name.to_string()))
+}
+
+/// **`STOL-hears`.** Each name the adapters hear that the stol never says,
+/// with the adapter that hears it, in the words a host refuses to start
+/// with: a name no way out of the weave says, given in `said`, is never
+/// heard (decision 0046, point 12). None when each is said.
+#[must_use]
+pub fn unheard(adapters: &[Adapter], said: &[&str]) -> Vec<String> {
+    adapters
+        .iter()
+        .flat_map(|adapter| {
+            adapter.hears.iter().filter_map(move |heard| match heard {
+                Heard::Say(name) if !said.contains(&name.as_str()) => Some(format!(
+                    "adapter {}: it hears {name:?}, which no way out of the weave says; an adapter hears \"trace\", one of the six types, or a name a way out says",
+                    adapter.label()
+                )),
+                _ => None,
+            })
+        })
+        .collect()
+}
+
+/// Each name a way out says, of those in `said`, that no adapter of
+/// `adapters` hears: said, and told no one (decision 0046, point 12).
+#[must_use]
+pub fn unhearing<'a>(adapters: &[Adapter], said: &[&'a str]) -> Vec<&'a str> {
+    said.iter()
+        .copied()
+        .filter(|name| {
+            !adapters
+                .iter()
+                .flat_map(|adapter| &adapter.hears)
+                .any(|heard| matches!(heard, Heard::Say(heard) if heard == name))
+        })
+        .collect()
 }
 
 /// An adapter's `url` as it is written: a string, or `{ "env": "NAME" }`.

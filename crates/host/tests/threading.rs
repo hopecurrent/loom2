@@ -389,9 +389,9 @@ fn decision_0025_an_adapter_is_settled_once_and_its_debug_says_no_value()
 -> Result<(), serde_json::Error> {
     let threading = Threading::from_json(
         r#"{ "adapters": [
-            { "url": "https://example.test/in?key=q", "headers": { "X-Key": { "env": "KEY" }, "X-Open": "o" } },
-            { "url": { "env": "HOOK_URL" }, "events": ["stol.record.moved"] },
-            { "command": "adapters/append-to-file" }
+            { "url": "https://example.test/in?key=q", "headers": { "X-Key": { "env": "KEY" }, "X-Open": "o" }, "hears": ["trace"] },
+            { "url": { "env": "HOOK_URL" }, "hears": ["stol.record.moved"] },
+            { "command": "adapters/append-to-file", "hears": ["trace"] }
         ] }"#,
     )?;
     let lookup = |name: &str| match name {

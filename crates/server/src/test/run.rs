@@ -24,7 +24,7 @@ use stol_host::event::{Kind, LOG_KEEP};
 use stol_host::host::{End, Host, Told, placed, reasons};
 use stol_host::request::Request;
 use stol_host::serve::{Served, WeaveId};
-use stol_host::threading::{Adapter, AdapterTo};
+use stol_host::threading::{Adapter, AdapterTo, Heard};
 
 use super::case::{self, Case, Expect};
 
@@ -383,12 +383,16 @@ impl Place<'_> {
     }
 }
 
-/// The adapter a case's stol is told of, so that the host says what a
-/// weave says: it is never run, and only what it is told is read.
-fn stand_in() -> Adapter {
+/// The adapter a case's stol is told of, hearing each name in `said`, so
+/// that the host says what a weave says: it is never run, and only what it
+/// is told is read.
+fn stand_in(said: &[&str]) -> Adapter {
     Adapter {
         to: AdapterTo::Command("stol test".to_string()),
-        events: None,
+        hears: said
+            .iter()
+            .map(|name| Heard::Say((*name).to_string()))
+            .collect(),
     }
 }
 
@@ -400,7 +404,7 @@ pub(super) fn run(weave: &Weave, name: &str, text: &str, case: &Case) -> Result<
         weave: WeaveId::of(name, text.as_bytes()),
         written: Some(text.to_string()),
         token: None,
-        adapters: vec![stand_in()],
+        adapters: vec![stand_in(&parts.carry.said())],
         log_keep: LOG_KEEP,
     };
     let mut place = Place {

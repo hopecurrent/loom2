@@ -16,8 +16,10 @@
 //!   `adapters` are read when the host starts. A Worker has no shell, so it
 //!   takes only an address: an adapter that names a `command` stops the
 //!   start, in words (`address`): the refusal is the Worker's,
-//!   not the host's (decision 0035, point 3). For each event the host says
-//!   and each address that takes it there is one [`Post`]
+//!   not the host's (decision 0035, point 3). An adapter that hears a name
+//!   no way out of the weave says stops the start too, in the host's words
+//!   ([`shared::heard`], decision 0046). For each event the host says
+//!   and each address that hears it there is one [`Post`]
 //!   ([`Host::posts`]). The Worker posts each off to one side: a post that
 //!   fails or is slow stops nothing, fails no request and moves no record,
 //!   and is one line in its log. No event is kept.
@@ -231,16 +233,18 @@ impl<Q: Sql> Host<Q> {
             .parts::<Value, ()>(&config.name)
             .map_err(shared::reasons)?;
         let stol = shared::placed(parts, &config.endpoint)?;
+        let adapters: Vec<_> = config
+            .adapters
+            .iter()
+            .map(|address| address.written().clone())
+            .collect();
+        shared::heard(&stol, &adapters).map_err(|error| format!("HOST: {error}"))?;
         let store = SqlStore::open(sql).map_err(|error| format!("record store: {error}"))?;
         let told = Told {
             weave: WeaveId::of(&config.name, config.weave.as_bytes()),
             written: Some(config.weave.clone()),
             token: config.token.clone(),
-            adapters: config
-                .adapters
-                .iter()
-                .map(|address| address.written().clone())
-                .collect(),
+            adapters,
             log_keep: config.log_keep,
         };
         Ok(Self {
@@ -309,7 +313,7 @@ impl<Q: Sql> Host<Q> {
     }
 
     /// The events to post since this was last asked: one [`Post`] for each
-    /// event and each address that takes its type, in the order the events
+    /// event and each address that hears it, in the order the events
     /// were said. The Worker posts each, and waits for none.
     pub fn posts(&mut self) -> Vec<Post> {
         let mut posts = Vec::new();

@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$defs": {
         "Adapter": {
-            "description": "#Adapter is a command handed each event, or an address each event is\nposted to; `events` names the kinds it takes, all of them when left out.",
+            "description": "#Adapter is a command handed each event it hears, or an address each\nevent it hears is posted to (decision 0046). `events`, which named the\nkinds before, is refused: no key but these is read.",
             "anyOf": [
                 {
                     "type": "object",
@@ -12,29 +12,19 @@
                             "type": "string",
                             "description": "The command line each event is handed to, on its stdin."
                         },
-                        "events": {
-                            "type": "array",
-                            "description": "The kinds of event the adapter takes; all six when left out.",
-                            "items": {
-                                "$ref": "#/$defs/EventType"
-                            }
+                        "hears": {
+                            "$ref": "#/$defs/Hears"
                         }
                     },
                     "required": [
-                        "command"
+                        "command",
+                        "hears"
                     ]
                 },
                 {
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
-                        "events": {
-                            "type": "array",
-                            "description": "The kinds of event the adapter takes; all six when left out.",
-                            "items": {
-                                "$ref": "#/$defs/EventType"
-                            }
-                        },
                         "headers": {
                             "type": "object",
                             "description": "Each header's value, or the variable that holds it.",
@@ -49,6 +39,9 @@
                                 ]
                             }
                         },
+                        "hears": {
+                            "$ref": "#/$defs/Hears"
+                        },
                         "url": {
                             "description": "The address each event is posted to, or the variable that holds it.",
                             "anyOf": [
@@ -62,6 +55,7 @@
                         }
                     },
                     "required": [
+                        "hears",
                         "url"
                     ]
                 }
@@ -96,6 +90,33 @@
             "required": [
                 "env"
             ]
+        },
+        "Heard": {
+            "anyOf": [
+                {
+                    "const": "trace"
+                },
+                {
+                    "$ref": "#/$defs/EventType"
+                },
+                {
+                    "type": "string",
+                    "pattern": "^[^.]+$"
+                }
+            ]
+        },
+        "Hears": {
+            "type": "array",
+            "description": "#Hears is what an adapter is told, never nothing: `trace`, the six; one\nof the six, by its type; or a name a way out of the weave says, which\nholds no `.`.",
+            "items": {
+                "$ref": "#/$defs/Heard"
+            },
+            "prefixItems": [
+                {
+                    "$ref": "#/$defs/Heard"
+                }
+            ],
+            "minItems": 1
         },
         "Leaf": {
             "type": "object",

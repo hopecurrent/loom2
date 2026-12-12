@@ -266,18 +266,26 @@ pub fn warnings(text: &str) -> Vec<Fault> {
 }
 
 /// A fault of kind `code` saying `message` of the key at `path` in
-/// `weave`, each step a key of an object: placed at the last key's opening quote, or at 1:1
-/// when the weave has no such key. What the host refuses a weave for that
+/// `weave`, each step a key of an object or the index of a list's item:
+/// placed at the last key's opening quote, or at the item, or at 1:1 when
+/// the weave has no such key. What the host refuses a weave for that
 /// it learns elsewhere, as a command it cannot find, is said here.
 #[must_use]
 pub fn at(weave: &str, path: &[&str], code: &'static str, message: String) -> Fault {
     let found = Reader::new(weave).value().and_then(|tree| {
-        let (first, rest) = path.split_first()?;
-        let mut member = tree.member(first)?;
-        for key in rest {
-            member = member.value.member(key)?;
+        let mut node = &tree;
+        let mut at = None;
+        for key in path {
+            if let Some(member) = node.member(key) {
+                at = Some(member.at);
+                node = &member.value;
+            } else {
+                // A list is stepped into by the index of an item, at the item.
+                node = node.items().get(key.parse::<usize>().ok()?)?;
+                at = Some(node.at);
+            }
         }
-        Some(member.at)
+        at
     });
     let (line, column) = line_and_column(weave, found.unwrap_or_default());
     Fault {

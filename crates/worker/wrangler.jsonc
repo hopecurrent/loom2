@@ -53,8 +53,9 @@
     // container, in the image's working directory. Keep the limit of
     // `work` no longer than the 30 minutes `queued` waits for it.
     //
-    // Each event the stol says is posted to each of `adapters` that takes
-    // its type, as on the laptop. A Worker has no shell: an adapter here
+    // Each event the stol says is posted to each of `adapters` that hears
+    // it, as on the laptop: "trace" for the six, one of their types, or a
+    // name a way out of the weave says (decision 0046). A Worker has no shell: an adapter here
     // is a "url", and one that names a "command" stops the start. A
     // header's secret, and the address itself, is named, never written:
     // { "env": "NAME" } is the Worker's secret NAME (`wrangler secret put
@@ -65,7 +66,7 @@
     //   "adapters": [
     //     { "url": { "env": "EVENTS_URL" },
     //       "headers": { "Authorization": { "env": "EVENTS_KEY" } },
-    //       "events": ["stol.record.moved", "stol.record.gone"] }
+    //       "hears": ["stol.record.moved", "stol.record.gone"] }
     //   ]
     "HOST": {
       "leaves": {

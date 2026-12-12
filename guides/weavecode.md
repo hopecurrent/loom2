@@ -130,7 +130,9 @@ it:
 
 - `stol check <weave>` prints every fault, `file:line:column: message`,
   then each warning. `--json` prints them as data; `--host <threading>`
-  also says each command the host would not find.
+  also says each command the host would not find, each name an adapter
+  hears that no way out says, and warns of each name said that no adapter
+  hears.
 - `stol graph <weave>` draws every state and every way out, as Mermaid, or
   with `--format dot` or `--format svg`.
 - `stol lsp` is a language server: an editor gets the faults as a weave is

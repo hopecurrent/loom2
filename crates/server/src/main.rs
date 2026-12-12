@@ -20,8 +20,9 @@
 //! `stol check <weave>` serves nothing: it prints every fault the host
 //! would refuse the weave for (decision 0026, point 2), then each warning:
 //! what the host starts but is likely a slip. `stol check --host
-//! <threading>` checks the weave a threading names, and each command the
-//! host would not find: that is [`stol_server::check`]. `stol graph <weave>`
+//! <threading>` checks the weave a threading names, each command the
+//! host would not find, and what its adapters hear: that is
+//! [`stol_server::check`]. `stol graph <weave>`
 //! serves nothing either: it prints the weave as Mermaid, to be read by a
 //! person (item 24.17): that is [`stol_server::graph`].
 
