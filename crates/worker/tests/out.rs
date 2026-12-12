@@ -5,7 +5,7 @@
 //! lookup of secrets, so every case is here. The secrets are stand-ins, and
 //! no message may hold one.
 
-use stoe_worker::out::{Onward, WayOut, onward, ways_out};
+use stoe_worker::out::{Onward, WayOut, onward, ways_out, withheld};
 
 const WAYS: &str = r#"[{ "at": "http://memory.stoe.internal",
     "to": "CLICKHOUSE_LOOM_URL", "bearer": "CLICKHOUSE_LOOM_TOKEN" }]"#;
@@ -232,5 +232,155 @@ fn no_message_holds_a_secret() {
                 holds_no_secret(&refusal.reason);
             }
         }
+    }
+}
+
+/// The secret that holds the address set to `address`, the key set.
+fn at(address: &'static str) -> impl Fn(&str) -> Option<String> {
+    move |name: &str| match name {
+        "CLICKHOUSE_LOOM_URL" => Some(address.to_string()),
+        other => both(other),
+    }
+}
+
+/// Decision 0031, point 3, and issue 246, point 2: a secret that holds a
+/// plain `http://` address is refused with 502, so the key never travels
+/// in the clear; the refusal names the secret and not its value. `http://`
+/// is taken only to this machine, a stand-in under `wrangler dev`.
+#[test]
+fn an_http_address_is_taken_only_to_this_machine() {
+    let asked = "http://memory.stoe.internal/v1/health";
+    for address in [
+        "http://memory.example.com",
+        "HTTP://memory.example.com/memory",
+        "http://memory.example.com:8123/",
+        "http://localhost.memory.example.com/",
+        "http://localhost@memory.example.com/",
+        "http://127.0.0.1.memory.example.com/",
+        "http://localhost:80@memory.example.com/",
+        "http://[::1].memory.example.com/",
+        "http://localhost:port/",
+    ] {
+        let refusal = onward(WAYS, asked, at(address)).err();
+        assert_eq!(
+            refusal.as_ref().map(|refusal| refusal.status),
+            Some(502),
+            "{address}"
+        );
+        let reason = refusal.map(|refusal| refusal.reason).unwrap_or_default();
+        assert!(
+            reason.starts_with("the secret CLICKHOUSE_LOOM_URL holds an http address"),
+            "{reason}"
+        );
+        holds_no_secret(&reason);
+    }
+    for (address, onto) in [
+        (
+            "https://memory.example.com",
+            "https://memory.example.com/v1/health",
+        ),
+        (
+            "HTTPS://memory.example.com:8443/",
+            "HTTPS://memory.example.com:8443/v1/health",
+        ),
+        ("http://localhost", "http://localhost/v1/health"),
+        (
+            "http://LocalHost:8787/memory",
+            "http://LocalHost:8787/memory/v1/health",
+        ),
+        ("http://127.0.0.1:8123", "http://127.0.0.1:8123/v1/health"),
+        ("http://[::1]:8123/", "http://[::1]:8123/v1/health"),
+        ("http://[::1]", "http://[::1]/v1/health"),
+    ] {
+        assert_eq!(
+            onward(WAYS, asked, at(address)).map(|onward| onward.url),
+            Ok(onto.to_string()),
+            "{address}"
+        );
+    }
+}
+
+/// Decision 0031, point 3, and issue 246, point 3: a redirect is not
+/// followed (`runner/index.js` asks with `redirect: "manual"`), and its
+/// `Location`, which may show the address, is not handed back to the
+/// container. Every other header of the answer is.
+#[test]
+fn a_redirects_location_is_not_handed_back() {
+    for name in ["location", "Location", "LOCATION", " location "] {
+        assert!(withheld(name), "{name}");
+    }
+    for name in [
+        "content-type",
+        "content-length",
+        "cache-control",
+        "x-clickhouse-summary",
+        "locations",
+    ] {
+        assert!(!withheld(name), "{name}");
+    }
+}
+
+/// Decision 0031, point 3, and issue 246, point 4: with a path in the
+/// secret's address, a request does not reach outside it.
+///
+/// Before this was built, each request below went on as written:
+/// `https://example.com/memory/../other`, `.../memory/%2e%2e/other`,
+/// `.../memory/..%2fother`, `.../memory/..\other`. `fetch` reads `..`,
+/// `%2e%2e` and `\` as the URL standard says, so the first, the second and
+/// the fourth reached `https://example.com/other`, outside `/memory`. Now
+/// a path with a `..` part, read after its escapes are decoded, is refused
+/// with 403 and nothing is sent.
+#[test]
+fn a_path_does_not_climb_out_of_the_address() {
+    let under = at("https://example.com/memory");
+    for path in [
+        "/../other",
+        "/v1/../../other",
+        "/%2e%2e/other",
+        "/%2E%2E/other",
+        "/.%2e/other",
+        "/..%2fother",
+        "/..%5cother",
+        "/..\\other",
+        "/..",
+        "/v1/..?q=1",
+    ] {
+        let asked = format!("http://memory.stoe.internal{path}");
+        let refusal = onward(WAYS, &asked, &under).err();
+        assert_eq!(
+            refusal.as_ref().map(|refusal| refusal.status),
+            Some(403),
+            "{path}"
+        );
+        let reason = refusal.map(|refusal| refusal.reason).unwrap_or_default();
+        assert_eq!(
+            reason,
+            "the path asked of the way out at http://memory.stoe.internal has a .. part"
+        );
+        holds_no_secret(&reason);
+    }
+    // Refused before a secret is read: no secret set, still 403.
+    let refusal = onward(WAYS, "http://memory.stoe.internal/../other", none).err();
+    assert_eq!(refusal.map(|refusal| refusal.status), Some(403));
+
+    // A doubled slash stays under the path, as does a dot that is not two,
+    // a `..` within a part, a `%` that escapes nothing, and a `..` in the
+    // query: each goes on as written.
+    for path in [
+        "//other",
+        "/v1//other",
+        "/./other",
+        "/...",
+        "/v1..x/a..",
+        "/%zz/%2/%",
+        "/v1?up=../other",
+        "/v1?%2e%2e",
+    ] {
+        let asked = format!("http://memory.stoe.internal{path}");
+        assert_eq!(
+            onward(WAYS, &asked, &under).map(|onward| onward.url),
+            Ok(format!("https://example.com/memory{path}")),
+            "{path}"
+        );
     }
 }
