@@ -44,7 +44,8 @@ where
     let parts = Weave::from_json(ASKING)?
         .parts::<R, ()>("asking")
         .map_err(reasons)?;
-    let adapter: Adapter = serde_json::from_value(json!({ "url": "https://events.test" }))?;
+    let adapter: Adapter =
+        serde_json::from_value(json!({ "url": "https://events.test", "hears": ["trace"] }))?;
     let told = Told {
         weave: WeaveId::of("asking", ASKING.as_bytes()),
         written: Some(ASKING.to_string()),

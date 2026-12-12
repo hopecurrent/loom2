@@ -1,8 +1,19 @@
 # Adapters
 
-An adapter is told each event a host says: a command handed the event on
+An adapter is told each event it hears: a command handed the event on
 its stdin, or an address the event is posted to (decision 0025, point 2).
-A threading lists them under `adapters`. Each event is a CloudEvent,
+A threading lists them under `adapters`, each with what it `hears`
+(decision 0046):
+
+| in `hears` | what the adapter is told |
+|---|---|
+| `"trace"` | the six events the stol says of a record |
+| `"stol.record.moved"` | that one of the six, by its type |
+| `"answered"` | `stol.record.said`, each time a way out of the weave says `answered` |
+
+`hears` is required. A stol does not start with an adapter that hears
+nothing, or that hears a name no way out of its weave says; `stol check
+--host` says both, and warns of a name said that no adapter hears. Each event is a CloudEvent,
 version 1.0, as JSON; `adapters/examples.jsonl` holds one of each of the
 six types, then four that carry fields of their record (decision 0039).
 
@@ -17,7 +28,7 @@ six types, then four that carry fields of their record (decision 0039).
 ## A file
 
 ```json
-"adapters": [ { "command": "adapters/append-to-file" } ]
+"adapters": [ { "command": "adapters/append-to-file", "hears": ["trace"] } ]
 ```
 
 The file is `events.jsonl` in the directory the host runs in, or the one
@@ -123,10 +134,14 @@ Then, in the threading:
     "headers": {
       "X-ClickHouse-User": { "env": "CLICKHOUSE_USER" },
       "X-ClickHouse-Key": { "env": "CLICKHOUSE_KEY" }
-    }
+    },
+    "hears": ["trace"]
   }
 ]
 ```
+
+Add to `hears` each name your weave says that you want in the table, as
+`"hears": ["trace", "answered"]`.
 
 `CLICKHOUSE_URL` holds the address events are posted to, your service's
 host name in place of `abc123.eu-west-1.aws.clickhouse.cloud`:

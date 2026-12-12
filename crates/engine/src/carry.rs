@@ -51,6 +51,18 @@ impl Carry {
         self.ways.get(row).and_then(Option::as_ref)
     }
 
+    /// Each name a way out says, once, in the order of the table's rows.
+    #[must_use]
+    pub fn said(&self) -> Vec<&str> {
+        let mut said: Vec<&str> = Vec::new();
+        for say in self.ways.iter().flatten() {
+            if !said.contains(&say.name.as_str()) {
+                said.push(&say.name);
+            }
+        }
+        said
+    }
+
     /// The fields of `record` the weave names under `says.trace`, and
     /// `more`, with
     /// their values: those `record` has, by name. Empty when

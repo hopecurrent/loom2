@@ -179,21 +179,21 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
         "port": 0,
         "leaves": { "work": { "command": WORK, "limit": "1s" } },
         "adapters": [
-            { "command": "exit 3" },
-            { "command": "sleep 60" },
-            { "command": scratch.0.join("no-such-adapter") },
-            { "url": "http://127.0.0.1:9/nowhere" },
+            { "command": "exit 3", "hears": ["trace"] },
+            { "command": "sleep 60", "hears": ["trace"] },
+            { "command": scratch.0.join("no-such-adapter"), "hears": ["trace"] },
+            { "url": "http://127.0.0.1:9/nowhere", "hears": ["trace"] },
             {
                 "command": format!(
                     "STOL_EVENTS_FILE='{}' '{}'",
                     kept.display(),
                     append_to_file().display()
-                )
+                ), "hears": ["trace"]
             },
             {
                 "url": url,
                 "headers": { "X-Key": { "env": "EVENTS_KEY" }, "X-Plain": "plain" },
-                "events": ["stol.record.moved", "stol.command.ended"]
+                "hears": ["stol.record.moved", "stol.command.ended"]
             }
         ]
     });
@@ -381,8 +381,8 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
         "weave": weave,
         "port": 0,
         "adapters": [
-            { "command": "echo nope >&2; exit 3", "events": ["stol.record.posted"] },
-            { "url": refusing, "events": ["stol.record.posted"] }
+            { "command": "echo nope >&2; exit 3", "hears": ["stol.record.posted"] },
+            { "url": refusing, "hears": ["stol.record.posted"] }
         ]
     });
     let threading = scratch.write("host.json", &threading.to_string())?;
@@ -441,7 +441,7 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
 fn events_a_header_whose_variable_is_not_set_stops_the_start() -> TestResult {
     let threading = json!({
         "weave": "desk.json",
-        "adapters": [{ "url": "https://example.test/in?q=1", "headers": { "X-Key": { "env": "NOT_SET" }, "X-Open": "o" } }]
+        "adapters": [{ "url": "https://example.test/in?q=1", "headers": { "X-Key": { "env": "NOT_SET" }, "X-Open": "o" }, "hears": ["trace"] }]
     });
     let document = Threading::from_json(&threading.to_string())?;
     let refused = threading::settle_with(document.clone(), |_| None)
@@ -479,10 +479,10 @@ async fn decision_0031_point_2_an_adapters_address_is_read_from_a_variable() -> 
         "weave": draft,
         "port": 0,
         "adapters": [
-            { "url": { "env": "STOL_TEST_EVENTS_URL" }, "headers": { "X-Plain": "p" }, "events": posted },
-            { "url": { "env": "STOL_TEST_REFUSING_URL" }, "events": posted },
-            { "url": { "env": "STOL_TEST_DOWN_URL" }, "events": posted },
-            { "url": refusing, "events": posted }
+            { "url": { "env": "STOL_TEST_EVENTS_URL" }, "headers": { "X-Plain": "p" }, "hears": posted },
+            { "url": { "env": "STOL_TEST_REFUSING_URL" }, "hears": posted },
+            { "url": { "env": "STOL_TEST_DOWN_URL" }, "hears": posted },
+            { "url": refusing, "hears": posted }
         ]
     });
     let threading = scratch.write("host.json", &threading.to_string())?;
@@ -566,7 +566,7 @@ fn decision_0031_point_2_an_address_whose_variable_is_not_set_stops_the_start() 
     let scratch = Scratch::new("address-not-set")?;
     let threading = json!({
         "weave": "desk.json",
-        "adapters": [{ "url": { "env": "STOL_TEST_NOT_SET_URL" } }]
+        "adapters": [{ "url": { "env": "STOL_TEST_NOT_SET_URL" }, "hears": ["trace"] }]
     });
     let document = Threading::from_json(&threading.to_string())?;
     let refused = threading::settle_with(document.clone(), |_| None)
@@ -650,4 +650,45 @@ async fn listening(process: &mut tokio::process::Child) -> Result<String, Failur
             return Ok(url.to_string());
         }
     }
+}
+
+/// **`STOL-hears`.** Decision 0046, points 6 and 12. The laptop does not
+/// start with an adapter that hears nothing, nor with one that hears a
+/// name no way out of its weave says; the words name what is wrong.
+#[test]
+fn stol_hears_a_threading_whose_adapter_hears_nothing_does_not_start() -> TestResult {
+    let scratch = Scratch::new("hears-nothing")?;
+    scratch.write(
+        "asking.json",
+        r#"{ "weavecode": 0.1, "says": { "answered": [] }, "start": "asking",
+             "state": { "asking": { "move": [{ "otherwise": "done", "say": "answered" }] },
+                        "done": {} } }"#,
+    )?;
+    for (adapters, words) in [
+        (
+            json!([{ "command": "cat" }]),
+            "an adapter says what it hears, and is told only that",
+        ),
+        (
+            json!([{ "command": "cat", "hears": [] }]),
+            "an adapter says what it hears, and is told only that",
+        ),
+        (
+            json!([{ "command": "cat", "hears": ["answerd"] }]),
+            "adapter cat: it hears \"answerd\", which no way out of the weave says",
+        ),
+    ] {
+        let threading = scratch.write(
+            "host.json",
+            &json!({ "weave": "asking.json", "port": 0, "adapters": adapters }).to_string(),
+        )?;
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_stol"))
+            .arg("--host")
+            .arg(&threading)
+            .output()?;
+        assert!(!output.status.success(), "{adapters}: it started");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(words), "{adapters}: {stderr}");
+    }
+    Ok(())
 }

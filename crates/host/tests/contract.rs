@@ -49,14 +49,15 @@ struct Alone {
 }
 
 impl Alone {
-    /// The host for `case`, with one adapter that takes every event.
+    /// The host for `case`, with one adapter that hears the trace.
     fn open(case: &Case) -> Result<Self, Box<dyn Error>> {
         let parts = Weave::from_json(contract::WEAVE)?
             .parts::<Value, ()>(contract::NAME)
             .map_err(reasons)?;
         let stol = placed(parts, contract::ENDPOINT)?;
         let adapter: Adapter = serde_json::from_value(json!({
-            "url": format!("{}/events", contract::ENDPOINT)
+            "url": format!("{}/events", contract::ENDPOINT),
+            "hears": ["trace"]
         }))?;
         let told = Told {
             weave: WeaveId::of(contract::NAME, contract::WEAVE.as_bytes()),

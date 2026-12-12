@@ -1,1 +1,1 @@
-{"adapters":[{"command":"x","url":"https://a.example"}]}
+{"adapters":[{"command":"x","url":"https://a.example", "hears": ["trace"]}]}

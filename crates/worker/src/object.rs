@@ -20,7 +20,7 @@
 //! address: one that names a command stops the start, as a Worker has no
 //! shell. A header's `{ "env": "NAME" }` is the Worker's secret, or else
 //! its variable, `NAME`. Each event the host says is posted to each address
-//! that takes its type, through `ctx.waitUntil` on the object's state: the
+//! that hears it, through `ctx.waitUntil` on the object's state: the
 //! post is under way at once, the reply waits for none, and the object is
 //! not evicted while one is in flight, for up to 15 minutes (Cloudflare's
 //! `DurableObjectState` and Durable Object lifecycle documents). Each post

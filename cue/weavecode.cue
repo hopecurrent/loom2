@@ -76,6 +76,9 @@ import (
 
 	_targets: [for _, rows in _rows for w in rows {w.to}]
 
+	// Each name a way out says (decision 0046), read by #WeaveAndThreading.
+	_said: [for _, rows in _rows for w in rows if w.say != "" {w.say}]
+
 	_says: *says | {}
 
 	// The checks the stol makes before it is built (STOL-construct),

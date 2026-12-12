@@ -61,12 +61,12 @@ fn host_with(adapters: &Value, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
     Host::start(&config, sql.clone())
 }
 
-/// One address that takes every event, with a header read from a secret
+/// One address that hears the trace, with a header read from a secret
 /// and one written.
 fn every() -> Value {
     json!([{
         "url": "https://hooks.test/events?key=q",
-        "headers": { "X-Key": { "env": "HOOK_KEY" }, "X-Team": "stol" }
+        "headers": { "X-Key": { "env": "HOOK_KEY" }, "X-Team": "stol" }, "hears": ["trace"]
     }])
 }
 
@@ -195,14 +195,14 @@ fn decision_0025_a_worker_posts_each_of_the_six_events_to_its_address() -> TestR
     Ok(())
 }
 
-/// **Decision 0025, point 2.** An address takes only the types its
-/// `events` names; one that names none takes all six. Each event goes to
-/// every address that takes it.
+/// **Decision 0025, point 2; `STOL-hears`.** An address is posted only
+/// the events it hears: `trace` is all six, a type is that one. Each event
+/// goes to every address that hears it.
 #[test]
-fn decision_0025_each_event_is_posted_to_every_address_that_takes_its_type() -> TestResult {
+fn decision_0025_each_event_is_posted_to_every_address_that_hears_it() -> TestResult {
     let adapters = json!([
-        { "url": "https://all.test/" },
-        { "url": "https://moves.test/", "events": ["stol.record.moved", "stol.record.gone"] }
+        { "url": "https://all.test/", "hears": ["trace"] },
+        { "url": "https://moves.test/", "hears": ["stol.record.moved", "stol.record.gone"] }
     ]);
     let mut host = host_with(&adapters, &Sqlite::new()?)?;
     host.fetch(&post("c1", json!({ "green": false }))?, 2_000);
@@ -231,7 +231,7 @@ fn decision_0025_each_event_is_posted_to_every_address_that_takes_its_type() -> 
 #[test]
 fn decision_0025_a_command_adapter_is_refused_at_start_on_a_worker() {
     let threading = json!({
-        "adapters": [{ "url": "https://all.test/" }, { "command": "adapters/append-to-file" }]
+        "adapters": [{ "url": "https://all.test/", "hears": ["trace"] }, { "command": "adapters/append-to-file", "hears": ["trace"] }]
     })
     .to_string();
     let error = Config::document(&threading, &changes(), ENDPOINT)
@@ -240,6 +240,31 @@ fn decision_0025_a_command_adapter_is_refused_at_start_on_a_worker() {
     assert!(error.starts_with("HOST: "), "{error}");
     assert!(error.contains("\"adapters/append-to-file\""), "{error}");
     assert!(error.contains("a Worker has no shell"), "{error}");
+}
+
+/// **`STOL-hears`.** Decision 0046, points 6 and 12. A Worker does not
+/// start with an adapter that hears nothing, nor with one that hears a name
+/// no way out of its weave says; the words begin `HOST: `, as each of the
+/// threading's do.
+#[test]
+fn stol_hears_a_worker_does_not_start_with_an_adapter_that_hears_nothing() -> TestResult {
+    for (adapters, words) in [
+        (
+            json!([{ "url": "https://all.test/" }]),
+            "an adapter says what it hears, and is told only that",
+        ),
+        (
+            json!([{ "url": "https://all.test/", "hears": ["answered"] }]),
+            "it hears \"answered\", which no way out of the weave says",
+        ),
+    ] {
+        let error = host_with(&adapters, &Sqlite::new()?)
+            .err()
+            .unwrap_or_default();
+        assert!(error.starts_with("HOST: "), "{error}");
+        assert!(error.contains(words), "{error}");
+    }
+    Ok(())
 }
 
 /// **Decision 0025: "A secret is never written in a threading".** A
@@ -265,7 +290,7 @@ fn decision_0025_a_header_reads_a_worker_secret_and_one_not_set_stops_the_start(
     );
 
     let unset = json!({
-        "adapters": [{ "url": "https://hooks.test/", "headers": { "X-Key": { "env": "NOT_SET" } } }]
+        "adapters": [{ "url": "https://hooks.test/", "headers": { "X-Key": { "env": "NOT_SET" } }, "hears": ["trace"] }]
     })
     .to_string();
     let error = Config::document_in(&unset, &changes(), ENDPOINT, secrets)
@@ -302,7 +327,7 @@ fn decision_0031_point_2_a_worker_reads_an_adapters_address_from_a_variable() ->
     let threading = json!({
         "adapters": [{
             "url": { "env": "CLICKHOUSE_URL" },
-            "headers": { "X-Key": { "env": "HOOK_KEY" } }
+            "headers": { "X-Key": { "env": "HOOK_KEY" } }, "hears": ["trace"]
         }]
     })
     .to_string();

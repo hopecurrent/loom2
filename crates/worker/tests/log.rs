@@ -48,7 +48,7 @@ fn changes() -> String {
 fn host(sql: &Sqlite) -> Result<Host<Sqlite>, String> {
     let threading = json!({
         "log_keep": "8b",
-        "adapters": [{ "url": "https://hooks.test/events" }]
+        "adapters": [{ "url": "https://hooks.test/events", "hears": ["trace"] }]
     });
     let config = Config {
         token: Token::new("t0ken"),

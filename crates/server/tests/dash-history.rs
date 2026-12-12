@@ -242,7 +242,12 @@ async fn dash_shows_what_happened_from_the_file_adapter() -> TestResult {
         file.display(),
         append_to_file().display()
     );
-    let (running, threading) = stol(&scratch, &json!([{ "command": line }]), None).await?;
+    let (running, threading) = stol(
+        &scratch,
+        &json!([{ "command": line, "hears": ["trace"] }]),
+        None,
+    )
+    .await?;
     let good = post(&running, &json!({ "title": "t" })).await?;
     // posted, command started, command ended, moved.
     let written = lines(&file, 4).await?;
@@ -280,7 +285,7 @@ async fn the_file_is_beside_the_threading_when_its_entry_names_none() -> TestRes
     let scratch = Scratch::new("beside")?;
     let threading = away(
         &scratch,
-        &json!([{ "command": "adapters/append-to-file" }, { "command": "notify" }]),
+        &json!([{ "command": "adapters/append-to-file", "hears": ["trace"] }, { "command": "notify", "hears": ["trace"] }]),
     )
     .await?;
     let moved = json!({ "from": "posted", "to": "rejected", "reason": "Failed" });
@@ -330,7 +335,7 @@ async fn events_stands_over_the_file_the_threading_names() -> TestResult {
     let scratch = Scratch::new("over")?;
     let threading = away(
         &scratch,
-        &json!([{ "command": "STOL_EVENTS_FILE=named.jsonl adapters/append-to-file" }]),
+        &json!([{ "command": "STOL_EVENTS_FILE=named.jsonl adapters/append-to-file", "hears": ["trace"] }]),
     )
     .await?;
     scratch.write(
@@ -409,7 +414,7 @@ async fn clickhouse(status: u16, body: &'static str) -> Result<(u16, Asked), Fai
 fn clickhouse_adapter(port: u16) -> Value {
     json!([{
         "url": format!("http://127.0.0.1:{port}/?query=INSERT%20INTO%20stol_events%20FORMAT%20JSONEachRow&async_insert=1"),
-        "headers": { "X-ClickHouse-User": "stol_writer_a", "X-ClickHouse-Key": { "env": KEY_VARIABLE } }
+        "headers": { "X-ClickHouse-User": "stol_writer_a", "X-ClickHouse-Key": { "env": KEY_VARIABLE } }, "hears": ["trace"]
     }])
 }
 
@@ -493,7 +498,10 @@ async fn with_no_reader_the_clickhouse_history_says_which_variable() -> TestResu
     let scratch = Scratch::new("no-reader")?;
     let mut adapters = clickhouse_adapter(port);
     if let Some(adapters) = adapters.as_array_mut() {
-        adapters.insert(0, json!({ "command": "adapters/append-to-file" }));
+        adapters.insert(
+            0,
+            json!({ "command": "adapters/append-to-file", "hears": ["trace"] }),
+        );
     }
     scratch.write("desk.json", DESK)?;
     scratch.write(
@@ -563,7 +571,7 @@ async fn a_stol_with_no_adapter_dash_reads_says_so() -> TestResult {
     let scratch = Scratch::new("none")?;
     let threading = away(
         &scratch,
-        &json!([{ "command": "notify" }, { "url": "https://hook.example/" }]),
+        &json!([{ "command": "notify", "hears": ["trace"] }, { "url": "https://hook.example/", "hears": ["trace"] }]),
     )
     .await?;
     let dash = Dash::start(&[&threading], &[]).await?;

@@ -32,7 +32,7 @@ the threading of
 | `data` | the file the records are kept in, so a restart loses none; memory when no one says |
 | `leaves` | each command by name: what runs, and its time limit (thirty minutes when none is written) |
 | `token` | the variable holding the one shared token, `{ "env": "STOL_TOKEN" }`; every request but `GET /health` then needs `Authorization: Bearer <token>` |
-| `adapters` | where the six events go: a command, or an address ([`adapters/`](../adapters)) |
+| `adapters` | who is told the events: a command, or an address, each with what it `hears`: `"trace"` for the six, one of their types, or a name the weave says ([`adapters/`](../adapters)) |
 | `log_keep` | how much of a command's stderr a record's log keeps; 8 KB when no one says |
 | `image` | the weave's image: on a laptop each command runs in a new container of it |
 | `variables` | the variables a laptop hands that container |
@@ -93,10 +93,13 @@ kill one (the laptop does; a Worker lets its container run to its end),
 and its ending moves nothing. A delete is said as the event `gone`, with
 the reason `Deleted`. `PUT` is not served.
 
-Six events, as CloudEvents, go to the adapters the threading lists: a
-record posted, refused, moved or gone, and a command started or ended.
-Each carries the fields of its record that the weave names, up to 16 KiB.
-An adapter that fails stops nothing.
+Six events, as CloudEvents, go to the adapters that hear `trace` or
+their type: a record posted, refused, moved or gone, and a command
+started or ended. What a way out says goes, as `stol.record.said`, to the
+adapters that hear its name. Each carries the fields of its record that
+the weave names, up to 16 KiB. An adapter that fails stops nothing; a
+stol does not start with an adapter that hears nothing, or hears a name
+its weave never says, and `stol check --host` says both.
 
 `stol dash <threading>…` serves one page on `127.0.0.1:3001` that shows
 each stol's health, its drawing with the records in each state, a record's
