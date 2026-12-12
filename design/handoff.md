@@ -8,12 +8,15 @@ Brought up to date twice on 2026-12-11. In the morning, after the sweeps
 23.15 to 23.17 and sections 24 and 25 landed, "The names" and "The plan"
 were written; they stand as of then. In the evening, for the first
 release, the date line and "Where Stoe stands" were rewritten against
-`main` at `352a12d`: they say what is true now. Every other section is
+`main` at `352a12d`, and late that night again at `df703b0`, for the
+first release candidate: they say what is true now. Every other section is
 as written on 2026-12-10, with the notes of the morning of 2026-12-11
 inside it, and is history.
 
-For the first release, what is decided, what is open and the steps:
-`design/release.md`. The draft notes: `design/releases/v0.1.0.md`.
+For the first release candidate, `v0.1.0-rc.1` (decision 0040), what
+is settled, what is left and the steps: `design/release.md`. Its notes:
+`design/releases/v0.1.0-rc.1.md`. The draft notes of the release itself:
+`design/releases/v0.1.0.md`.
 
 ## Section 28, 2026-12-11, late: the host is one
 
@@ -47,8 +50,8 @@ one host written twice. Now:
   It does not see the same logic in another shape (finding 127): the
   contract is the proof.
 
-What a host does that changed is in `design/release.md`, "What changed
-in section 28".
+What a host does that changed is in `design/releases/v0.1.0-rc.1.md`,
+"What changed when the host was written once".
 
 ## The names
 
@@ -65,7 +68,8 @@ Five sweeps have run, each alone:
 
 - **23.15 (#222).** A way out after a command is `completed`, not
   `passed` (a read error that says so). A weave must say `"weavecode": 1`
-  at the top, or it is refused.
+  at the top, or it is refused. (Since 31.2, #290, it is
+  `"weavecode": 0.1`, and `1` is refused.)
 - **23.16 (#223).** The binary is `sto`, the crates `stoe-core`,
   `stoe-engine`, `stoe-server`, `stoe-worker`. The laptop host's stderr
   begins `sto: `. A threading names its weave with the key `draft`; `loom`
@@ -92,13 +96,15 @@ Five sweeps have run, each alone:
 
 ## Where Stoe stands
 
-Read on 2026-12-11 against `main` at `352a12d`.
+Read on 2026-12-11, late, against `main` at `df703b0`.
 
 **Nothing is deployed.** Every proof is on a laptop: `./check`, Docker,
 `wrangler dev`. No tag, no release, no published image or binary. The
 owner, 2026-12-11: "I think we're ready for a release cut now. the
 release will start doing deployments, etc off main and see what needs to
-be brought back in". What that leaves open is in `design/release.md`.
+be brought back in", and later "ok. after that it's release candidate
+time". The candidate, its tag and its pre-release are what is left
+(`design/release.md`, decision 0040); the deploys come after the tag.
 
 The parts (decision 0034, section 27): `stoe-core`, `stoe-engine` (the
 sto and nothing else), `stoe-host` (what every host is told and says,
@@ -111,6 +117,8 @@ What a host does, on a laptop and on a Worker alike unless said:
 - **One host, written once** (decision 0035). The Worker runs the host
   in `stoe-host` (28.4, #268), and so does the laptop (28.5, #276). 28.6
   to 28.9 merged after (#277, #279, #280, #281): see "Section 28" above.
+  28.10, a deadline the sto keeps on a command (decision 0038), waits
+  for after the first release.
 - `POST /records` takes the record itself, any JSON object. The post's
   own ID is the `Idempotency-Key` header, a quoted string; the same key
   again gets the same reply and places nothing (23.19).
@@ -121,8 +129,9 @@ What a host does, on a laptop and on a Worker alike unless said:
   the threading's `log_keep` says, 8 KB when it says nothing (23.5 to
   23.7).
 - One shared token guards every request but `GET /health` (23.2).
-  `GET /health` says running, the build, the weavecode version, and the
-  weave's name and SHA-256 (23.3). The manifest is at
+  `GET /health` says running, the build, the weavecode version
+  (`"version": 0.1`, a number, since 31.2), and the weave's name and
+  SHA-256 (23.3). The manifest is at
   `/.well-known/stoe.json` (23.23e).
 - Six events, as CloudEvents, go to the adapters a threading lists: a
   command or an address on a laptop, an address on a Worker. An
@@ -130,7 +139,10 @@ What a host does, on a laptop and on a Worker alike unless said:
   never says it (26.1). `adapters/` holds a file adapter and the
   ClickHouse adapter: the table as dbmate migrations (#263), and
   `adapters/clickhouse/setup`, which makes a ClickHouse ready (#273,
-  decision 0037).
+  decision 0037). An event's `data` holds what decision 0025 says, and
+  since 31.1 (#288, decision 0039) `record`, the fields of the record
+  the weave's `event` names, and on a way out's move `event`, its name;
+  past 16 KiB, `record_cut`.
 - A weave says `"weavecode": 0.1`, the weavecode version (31.2); a way
   out after a command is `completed` or `failed` (23.15). A threading names its weave with
   `weave`, found from the threading's folder (23.23a, 25.5a). A weave's
@@ -143,8 +155,11 @@ What a host does, on a laptop and on a Worker alike unless said:
   container of the weave's image (23.21), handed the variables the
   threading's `variables` names (26.2). On a Worker, a command's
   container reaches what the deployment's `WAYS_OUT` names, through the
-  Worker, which adds the address and the key (26.3); four points of that
-  are open in issue #246.
+  Worker, which adds the address and the key (26.3). Since 26.4 (#289)
+  it takes only `https://`, withholds a redirect's `Location` and refuses
+  a path with `..`; issue #246 is closed. Any method and path still goes
+  on with the key, and an answer's body may still show the address
+  (finding 141).
 - Fly.io: one image, the laptop host inside the weave's image
   (`containers/host/Dockerfile`, `examples/issues/fly.toml`,
   `threading.fly.json`), run locally the way Fly.io would by
@@ -152,11 +167,14 @@ What a host does, on a laptop and on a Worker alike unless said:
 - `scripts/deploy <directory> fly|cloudflare` deploys a weave's
   directory and asks its `GET /health` (23.18); `scripts/setup`
   installs what it runs (23.25). It has made dry runs only. Section 29
-  (decision 0036), a deploy that checks itself and a sto that watches,
-  is written and not built.
+  (decision 0036), a leaf that is a request, a deploy that checks itself
+  and a sto that watches, is written and not built; it is left for the
+  design loop to build (decision 0040).
 - The binary says what a weave does (section 24): `sto check`
   (`--json`, `--host`), `sto graph` (Mermaid, DOT, SVG; every state and
-  every way out, 24.18), `sto lsp`, `sto dash <threading>…`. `./check`
+  every way out, 24.18), `sto lsp`, `sto dash <threading>…`, which reads
+  history from the file adapter or from ClickHouse as a reader,
+  `CLICKHOUSE_READER_USER` and `CLICKHOUSE_READER_KEY` (30.2, #287). `./check`
   checks and draws every example weave, runs `cue/check --test` (24.16),
   and fails when what is written twice across the crates rises (28.1).
 - `examples/issues/` is the easy example; `examples/weaves/dev.sto.json`
@@ -164,8 +182,8 @@ What a host does, on a laptop and on a Worker alike unless said:
   example, written with `query`.
 
 Not yet: a VS Code extension (24.10, 24.11); who may send a record
-beyond the one token (18.2); 13.8, the first deployed sto. 68 rows of
-`quality/findings.md` are `open`. None of the 241 merged pull requests
+beyond the one token (18.2); 13.8, the first deployed sto. 67 rows of
+`quality/findings.md` are `open`. None of the 259 merged pull requests
 carries a review on GitHub.
 
 ## The plan
@@ -343,7 +361,7 @@ What it means for the plan:
   threading, no longer starts.
 - A token variable that is named but empty stops the laptop host.
 - In the health reply `version` is the text `"1"`, as the health format
-  writes versions.
+  writes versions. (Since 31.2, #290, it is the number `0.1`.)
 - An unquoted `Idempotency-Key` is refused 400. The same key with a
   different body is treated as the same post.
 - The ClickHouse table keeps `data` as one JSON column with typed paths;

@@ -18,7 +18,9 @@ check and draw a weave.
 Stoe has not been released, and nothing is published: no binary, no
 image. It is built from a checkout. It runs on a laptop; no deploy to
 Fly.io or Cloudflare has been made yet
-([where a sto runs](guides/running-a-sto.md#where-a-sto-runs)).
+([where a sto runs](guides/running-a-sto.md#where-a-sto-runs)). The
+first release candidate, `v0.1.0-rc.1`, is being readied, to deploy
+from ([its notes](design/releases/v0.1.0-rc.1.md)).
 
 ## Install
 
@@ -69,9 +71,14 @@ command's reasons included.
 | `sto check <weave>` | prints every fault in a weave, and starts nothing |
 | `sto graph <weave>` | draws a weave, as Mermaid, DOT or SVG |
 | `sto lsp` | a language server for weaves, for an editor |
-| `sto dash <threading>…` | one page that shows each sto and the records it holds |
+| `sto dash <threading>…` | one page that shows each sto, the records it holds, and its events from a file or ClickHouse |
 
 `sto --help` says every flag.
+
+A sto says what happens as six events, CloudEvents, to the adapters its
+threading lists: a record posted, refused, moved or gone, a command
+started or ended. A weave's `event` key names fields of the record that
+its events carry ([adapters](adapters/README.md)).
 
 A weave can run commands. Do not run a weave you do not trust.
 
