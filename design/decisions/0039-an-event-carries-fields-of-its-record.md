@@ -7,24 +7,24 @@ Would add to decisions 0025 and 0037, which stand.
 
 ## Context
 
-Read from the tree on 2026-12-11:
+The words here are the glossary's (`design/glossary.md`); what a weave
+may hold is `specs/sto.md`, 2.9 and 2.10, and `cue/weavecode.cue`; what
+an event holds is decision 0025. This decision changes none of them
+except where "Proposed" says.
 
-- An event is a CloudEvent about one record. There are six types, and
-  `data` holds what applies of `from`, `to`, `reason`, `message`,
-  `command`, `exit`, `stderr`, `duration_ms` (decision 0025). Nothing in
-  an event comes from the record's own fields, or from what a command
-  answered.
-- What a command answers already comes back to the weave: `take` replaces
-  the record with it, and `query` hands it to the conditions of the ways
-  out (`cue/weavecode.cue`). A leaf that is a request answers the same
-  way (decision 0036).
-- A condition names a field of the record by its name, at the record's
-  top level (`crates/core/src/expr.rs`).
-- A way out is one of `go`, `otherwise`, `completed`, `failed`. Each time
-  a record takes one, the sto says `stoelzl.record.moved`.
-- An adapter is told every event. The ClickHouse table keeps `data` as
-  JSON, and keeps a field it was not told of
-  (`adapters/clickhouse/migrations/`).
+What bears on it, read from the tree on 2026-12-11:
+
+- Nothing in an event comes from the record's own fields, or from what a
+  command answered (decision 0025: `data` holds what applies of `from`,
+  `to`, `reason`, `message`, `command`, `exit`, `stderr`,
+  `duration_ms`).
+- What a command answers already comes back to the weave, by `take` and
+  `query`; a leaf that is a request answers the same way (decision
+  0036).
+- Each time a record takes a way out, the sto says
+  `stoelzl.record.moved`.
+- The ClickHouse table keeps `data` as JSON, and keeps a field it was not
+  told of (`adapters/clickhouse/migrations/`).
 
 So a weave may take a model's answer into its record, choose a way out by
 it and finish, and the store shows that the record moved and nothing of
@@ -89,12 +89,11 @@ The writer's shape. Each point is open until the owner says.
      "event": { "name": "model-answered", "fields": ["model", "usage"] } }
    ```
 
-5. **A point in a weave is a way out.** A weave has two kinds of place, a
-   state and a way out. On a state, with `take` beside it, it is not
-   plain whether the event is said before the answer is in the record or
-   after. On a way out it is said when the way is taken, with the record
-   as it is then, so after a `take`; and `completed` and `failed` may say
-   different things.
+5. **A way's `event` is said when the way is taken**, with the record as
+   it is then, so after a `take`; and `completed` and `failed` may say
+   different things. The key is not on a state: there, with `take` beside
+   it, it is not plain whether the event is said before the answer is in
+   the record or after.
 
 6. **No seventh type.** The sto already says `stoelzl.record.moved` for
    each way taken. A way's `event` makes that one event carry more. A way
