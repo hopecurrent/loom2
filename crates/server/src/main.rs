@@ -199,7 +199,9 @@ enum Tool {
     /// name: its health, whether it runs the weave here, and its drawing
     /// with the records held in each state, asked again every few seconds.
     /// It asks each sto, with its token, and changes nothing on any.
-    /// What happened it reads from where each sto's adapters wrote it.
+    /// What happened it reads from where each sto's adapters wrote it:
+    /// ClickHouse as the reader `CLICKHOUSE_READER_USER` and
+    /// `CLICKHOUSE_READER_KEY` hold.
     Dash {
         /// Each sto's threading: where it listens, its token's variable,
         /// its weave.
